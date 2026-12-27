@@ -10,10 +10,7 @@ test:
 dev:
 	cd apps/desktop && npm run tauri dev
 
-# Optional: pass DEV_SIGN_IDENTITY="LazyScreenRecorder Dev" to sign with a Keychain identity
-# (needed if you want macOS TCC permissions to persist across rebuilds). Empty = ad-hoc sign to avoid
-# blocking on Keychain/SecurityAgent prompts.
-DEV_SIGN_IDENTITY ?=
+DEV_SIGN_IDENTITY ?= LazyScreenRecorder Local
 
 # Build a real standalone macOS .app bundle (fast local test without DMG overhead)
 build-app:
@@ -24,17 +21,11 @@ build-app:
 		-o apps/desktop/src-tauri/target/release/bundle/macos/LazyScreenRecorder.app/Contents/MacOS/lsr-macos-recorder \
 		-framework AVFoundation -framework CoreGraphics -framework CoreMedia \
 		-framework CoreVideo -framework ScreenCaptureKit -framework VideoToolbox
-	@if [ -n "$(DEV_SIGN_IDENTITY)" ] && security find-identity -p codesigning | grep -q "$(DEV_SIGN_IDENTITY)"; then \
-		echo "Signing LazyScreenRecorder.app with $(DEV_SIGN_IDENTITY)..."; \
-		codesign --force --deep --sign "$(DEV_SIGN_IDENTITY)" apps/desktop/src-tauri/target/release/bundle/macos/LazyScreenRecorder.app; \
-	else \
-		echo "Ad-hoc signing LazyScreenRecorder.app..."; \
-		codesign --force --deep --sign - apps/desktop/src-tauri/target/release/bundle/macos/LazyScreenRecorder.app; \
-	fi
+	DEV_SIGN_IDENTITY="$(DEV_SIGN_IDENTITY)" ./scripts/sign-macos-app.sh apps/desktop/src-tauri/target/release/bundle/macos/LazyScreenRecorder.app
 
 # Build a distributable macOS DMG installer into dist/
 build-dmg:
-	OUT_DIR="$(CURDIR)/dist" SIGN_IDENTITY="$(if $(DEV_SIGN_IDENTITY),$(DEV_SIGN_IDENTITY),-)" ./scripts/package-macos.sh
+	OUT_DIR="$(CURDIR)/dist" DEV_SIGN_IDENTITY="$(DEV_SIGN_IDENTITY)" ./scripts/package-macos.sh
 
 # Build and launch the standalone macOS .app bundle (restarting any older running instance)
 open-app: build-app

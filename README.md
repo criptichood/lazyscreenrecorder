@@ -123,7 +123,15 @@ The Rust workspace (`lsr-core`, `lsr-capture`, `lsr-media`, `lsr-cli`) is compil
 3. Press `Cmd+Option+S` (or click **New Snip**) to capture and annotate, or switch to **Screen Recorder** to set up a recording.
 4. In Snip, `Cmd+S` updates the original file (with confirmation) and `Cmd+Shift+S` saves a new copy. `Cmd+Option+R` starts Quick Record Region and `Cmd+Option+M` opens Quick Actions.
 
-> **macOS Gatekeeper note:** local and CI builds are ad-hoc signed unless you provide your own signing identity; on first launch you may need to right-click the app → **Open**. CI builds are not notarized.
+> **macOS signing note:** local `make build-app` / `make build-dmg` builds automatically use a dedicated self-signed Keychain identity (`LazyScreenRecorder Local`, stored in `~/Library/Keychains/LazyScreenRecorderDev.keychain-db`), so Screen Recording and Microphone grants survive rebuilds. CI release builds are ad-hoc signed and not notarized; on first launch you may need to right-click the app → **Open**. Set `DEV_SIGN_IDENTITY=-` to force ad-hoc signing locally.
+>
+> **Stale Screen Recording permission?** If System Settings shows the permission on but the app still says permission is required, macOS likely has a stale code requirement from an older, differently signed build. Reset this app's permissions once, then relaunch and grant again:
+>
+> ```bash
+> tccutil reset All com.lazyscreenrecorder.desktop
+> ```
+>
+> Click **Open System Settings** in the app banner, enable **Screen & System Audio Recording** (and **Microphone** when prompted), then quit and reopen the app.
 
 ---
 
@@ -165,6 +173,8 @@ Build outputs:
 - macOS DMG: `dist/LazyScreenRecorder-<version>-<arch>.dmg`
 
 The macOS packaging script compiles `crates/media/native/macos_recorder.swift` into the app bundle’s `Contents/MacOS/lsr-macos-recorder` before signing. At runtime the app prefers that bundled helper; development runs can fall back to compiling/caching it under `~/Library/Caches/LazyScreenRecorder/bin/`.
+
+On macOS, local builds are signed by `scripts/sign-macos-app.sh` with the local `LazyScreenRecorder Local` identity created by `scripts/ensure-dev-signing.sh`; its keychain password is stored in `~/Library/Caches/LazyScreenRecorder/signing-keychain.pass`. Override with `DEV_SIGN_IDENTITY="Your Identity"`, or pass `SIGN_IDENTITY=-` to sign ad-hoc (as CI does).
 
 </details>
 
@@ -210,7 +220,7 @@ Pushing that tag triggers `.github/workflows/build.yml`, builds all platform ins
 - Windows/Linux capture, recording, and dual export backends are not implemented yet (UI and build scaffolding exist).
 - No AI functionality, Smart Cuts, transcription, or automatic editing is implemented; timeline edit controls are placeholders.
 - No MCP server/client integration is implemented.
-- CI macOS DMGs are ad-hoc signed and not notarized.
+- CI macOS DMGs are ad-hoc signed and not notarized, so macOS TCC permissions must be re-granted after installing a new CI build unless the workflow is configured with a stable signing identity.
 - Auto-update is not implemented.
 - `IMPLEMENTATION_PLAN.md` and `docs/AUDIT_PLAN.md` are historical planning/audit documents and may be stale; trust the current source and configuration.
 

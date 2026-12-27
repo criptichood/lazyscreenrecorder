@@ -6,7 +6,6 @@ cd "$ROOT"
 
 TARGET="${1:-}"
 OUT_DIR="${OUT_DIR:-$ROOT/dist}"
-SIGN_IDENTITY="${SIGN_IDENTITY:--}"
 VERSION="$(node -p "JSON.parse(require('fs').readFileSync('apps/desktop/package.json', 'utf8')).version")"
 
 if [[ -n "$TARGET" ]]; then
@@ -44,8 +43,7 @@ swiftc -O "${SWIFT_TARGET_ARGS[@]}" "$ROOT/crates/media/native/macos_recorder.sw
   -framework AVFoundation -framework CoreGraphics -framework CoreMedia \
   -framework CoreVideo -framework ScreenCaptureKit -framework VideoToolbox
 
-echo "Signing LazyScreenRecorder.app (${SIGN_IDENTITY})..."
-codesign --force --deep --sign "$SIGN_IDENTITY" "$APP"
+"$ROOT/scripts/sign-macos-app.sh" "$APP"
 
 mkdir -p "$OUT_DIR"
 STAGING="$(mktemp -d)"
