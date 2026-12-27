@@ -1,0 +1,159 @@
+name: Build & Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  rust-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Run Rust workspace unit tests
+        run: cargo test --workspace
+
+  frontend-check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - name: Install, typecheck, test, and build frontend
+        working-directory: apps/desktop
+        run: |
+          npm ci
+          npm run typecheck
+          npm test
+          npm run build
+
+  desktop-build:
+    needs: [rust-test, frontend-check]
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-15
+            target: aarch64-apple-darwin
+            artifact_name: macos-arm64
+          - os: macos-15-intel
+            target: x86_64-apple-darwin
+            artifact_name: macos-x64
+          - os: ubuntu-22.04
+            target: x86_64-unknown-linux-gnu
+            artifact_name: linux-x64
+          - os: windows-latest
+            target: x86_64-pc-windows-msvc
+            artifact_name: windows-x64
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: apps/desktop/src-tauri
+          key: ${{ matrix.artifact_name }}
+
+      - name: Install Linux Tauri dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf
+
+      - name: Install frontend dependencies
+        working-directory: apps/desktop
+        run: npm ci
+
+      - name: Disable Spotlight indexing on macOS 15 (prevents DMG hdiutil busy errors)
+        if: runner.os == 'macOS'
+        run: sudo mdutil -a -i off || true
+
+      - name: Build Tauri desktop bundle (macOS with DMG retry)
+        if: runner.os == 'macOS'
+        working-directory: apps/desktop
+        env:
+          CI: "true"
+        run: |
+          for attempt in 1 2 3; do
+            echo "Build attempt $attempt..."
+            if npx tauri build --target ${{ matrix.target }}; then
+              break
+            fi
+            hdiutil detach /Volumes/LazyScreenRecorder -force 2>/dev/null || true
+            if [ "$attempt" -eq 3 ]; then
+              exit 1
+            fi
+            sleep 5
+          done
+
+      - name: Build Tauri desktop bundle (Linux / Windows)
+        if: runner.os != 'macOS'
+        working-directory: apps/desktop
+        env:
+          CI: "true"
+        run: npx tauri build --target ${{ matrix.target }}
+
+      - name: Collect release artifacts
+        shell: bash
+        run: |
+          mkdir -p dist-artifacts
+          BUNDLE_DIR="apps/desktop/src-tauri/target/${{ matrix.target }}/release/bundle"
+          find "$BUNDLE_DIR" -maxdepth 2 \( -name "*.dmg" -o -name "*.AppImage" -o -name "*.deb" -o -name "*.msi" -o -name "*-setup.exe" \) -exec cp -v {} dist-artifacts/ \;
+          ls -la dist-artifacts
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ matrix.artifact_name }}
+          path: dist-artifacts/*
+          if-no-files-found: error
+
+  release:
+    needs: [rust-test, frontend-check, desktop-build]
+    if: ${{ always() && startsWith(github.ref, 'refs/tags/v') && needs.rust-test.result == 'success' && needs.frontend-check.result == 'success' }}
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          path: downloaded
+          merge-multiple: false
+
+      - name: Flatten, verify unique filenames, and generate SHA256SUMS.txt
+        run: |
+          mkdir -p release-assets
+          for f in downloaded/*/*; do
+            base=$(basename "$f")
+            if [ -e "release-assets/$base" ]; then
+              echo "ERROR: Duplicate release filename $base"
+              exit 1
+            fi
+            cp -v "$f" "release-assets/$base"
+          done
+          test -n "$(ls -A release-assets)"
+          (cd release-assets && sha256sum * > SHA256SUMS.txt)
+          cat release-assets/SHA256SUMS.txt
+
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: release-assets/*
+          generate_release_notes: true

@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { Pause, Play, Square } from "lucide-react";
+import { AppWindow, Mic, MicOff, Pause, Play, Square } from "lucide-react";
 import type { RecordingTelemetry } from "../types";
 
 function formatClock(ms: number): string {
@@ -17,11 +17,19 @@ export function RecordingPillView() {
     elapsed_ms: 0,
     mic_level: 0,
     system_level: 0,
+    mic_muted: false,
     dropped_frames: 0,
     active_encoder: "VideoToolbox H.264 (Hardware)",
     staging_video_path: null,
   });
   const [stopping, setStopping] = useState(false);
+
+  useEffect(() => {
+    document.documentElement.style.background = "transparent";
+    document.body.style.background = "transparent";
+    const root = document.getElementById("root");
+    if (root) root.style.background = "transparent";
+  }, []);
 
   useEffect(() => {
     let unlisten: (() => void) | null = null;
@@ -36,9 +44,26 @@ export function RecordingPillView() {
   }, []);
 
   const isPaused = telemetry.phase === "paused";
+  const pct = Math.min(100, Math.round(telemetry.mic_level * 100));
 
   const handleTogglePause = async () => {
-    await invoke(isPaused ? "resume_recording" : "pause_recording");
+    try {
+      await invoke(isPaused ? "resume_recording" : "pause_recording");
+    } catch {
+      // ignore if already stopped
+    }
+  };
+
+  const handleToggleMute = async () => {
+    try {
+      await invoke("set_mic_muted", { muted: !telemetry.mic_muted });
+    } catch {
+      // ignore
+    }
+  };
+
+  const handleShowMain = async () => {
+    await invoke("show_main_window").catch(() => {});
   };
 
   const handleStop = async () => {
@@ -51,35 +76,65 @@ export function RecordingPillView() {
   };
 
   return (
-    <div
-      data-tauri-drag-region
-      className="flex h-screen w-screen select-none items-center justify-between gap-3 rounded-full bg-slate-950/95 px-4 text-slate-100 ring-1 ring-white/15"
-    >
-      <div data-tauri-drag-region className="flex items-center gap-2.5">
+    <div className="flex h-screen w-screen select-none items-center justify-between gap-2 rounded-full bg-slate-950/95 px-3 text-slate-100 ring-1 ring-white/15">
+      {/* Only the left status/timer area is draggable so buttons always click reliably */}
+      <div
+        data-tauri-drag-region
+        className="flex flex-1 cursor-grab items-center gap-2 py-1 active:cursor-grabbing"
+      >
         <span
-          className={`h-2.5 w-2.5 rounded-full ${
+          className={`pointer-events-none h-2.5 w-2.5 shrink-0 rounded-full ${
             isPaused ? "bg-amber-400" : "animate-pulse bg-rose-500"
           }`}
         />
-        <span className="font-mono text-sm font-semibold tabular-nums">
+        <span className="pointer-events-none font-mono text-xs font-semibold tabular-nums">
           {formatClock(telemetry.elapsed_ms)}
         </span>
         <div
-          className="h-2 w-12 overflow-hidden rounded-full bg-white/10"
-          title={`Mic level: ${Math.round(telemetry.mic_level * 100)}%`}
+          className="pointer-events-none h-1.5 w-10 overflow-hidden rounded-full bg-white/10"
+          title={`Mic level: ${pct}%`}
         >
           <div
-            className="h-full bg-emerald-400 transition-all duration-75"
-            style={{ width: `${Math.min(100, Math.round(telemetry.mic_level * 100))}%` }}
+            className={`h-full transition-all duration-75 ${
+              pct > 85 ? "bg-rose-500" : pct > 60 ? "bg-amber-400" : "bg-emerald-400"
+            }`}
+            style={{ width: `${telemetry.mic_muted ? 0 : pct}%` }}
           />
         </div>
       </div>
 
-      <div className="flex items-center gap-1.5">
+      <div className="flex shrink-0 items-center gap-1">
+        <button
+          type="button"
+          onClick={handleShowMain}
+          aria-label="Show LazyScreenRecorder window"
+          title="Show LazyScreenRecorder window"
+          className="flex h-7 w-7 items-center justify-center rounded-full bg-white/10 hover:bg-white/20"
+        >
+          <AppWindow className="h-3.5 w-3.5" />
+        </button>
+        <button
+          type="button"
+          onClick={handleToggleMute}
+          aria-label={telemetry.mic_muted ? "Unmute microphone" : "Mute microphone"}
+          title={telemetry.mic_muted ? "Unmute microphone" : "Mute microphone"}
+          className={`flex h-7 w-7 items-center justify-center rounded-full transition ${
+            telemetry.mic_muted
+              ? "bg-amber-500/25 text-amber-300 hover:bg-amber-500/35"
+              : "bg-white/10 hover:bg-white/20"
+          }`}
+        >
+          {telemetry.mic_muted ? (
+            <MicOff className="h-3.5 w-3.5" />
+          ) : (
+            <Mic className="h-3.5 w-3.5" />
+          )}
+        </button>
         <button
           type="button"
           onClick={handleTogglePause}
           aria-label={isPaused ? "Resume recording" : "Pause recording"}
+          title={isPaused ? "Resume recording" : "Pause recording"}
           className="flex h-7 w-7 items-center justify-center rounded-full bg-white/10 hover:bg-white/20"
         >
           {isPaused ? <Play className="h-3.5 w-3.5" /> : <Pause className="h-3.5 w-3.5" />}
@@ -89,10 +144,10 @@ export function RecordingPillView() {
           disabled={stopping}
           onClick={handleStop}
           aria-label="Stop recording"
-          className="inline-flex h-7 items-center gap-1 rounded-full bg-rose-600 px-3 text-xs font-medium text-white hover:bg-rose-500 disabled:opacity-50"
+          className="inline-flex h-7 items-center gap-1 rounded-full bg-rose-600 px-2.5 text-xs font-medium text-white hover:bg-rose-500 disabled:opacity-50"
         >
-          <Square className="h-3 w-3 fill-current" />
-          Stop
+          <Square className="h-2.5 w-2.5 fill-current" />
+          {stopping ? "…" : "Stop"}
         </button>
       </div>
     </div>

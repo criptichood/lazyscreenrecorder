@@ -42,9 +42,13 @@ export interface AppSettings {
   filename_prefix: string;
   auto_copy_after_snip: boolean;
   export_scale: ExportScale;
+  export_format: ImageExportFormat;
+  export_quality: number;
   countdown_seconds: number;
   show_cursor: boolean;
   highlight_clicks: boolean;
+  hide_main_window_on_record: boolean;
+  selected_display_id: number | null;
   selected_mic_device_id: string | null;
   save_separate_audio: boolean;
   separate_audio_format: SeparateAudioFormat;
@@ -70,6 +74,7 @@ export interface CaptureMeta {
 }
 
 export interface BootstrapState {
+  app_version: string;
   permissions: PermissionStatus;
   displays: DisplayInfo[];
   settings: AppSettings;
@@ -78,6 +83,9 @@ export interface BootstrapState {
   active_capture: CaptureMeta | null;
   recent_captures: CaptureMeta[];
 }
+
+export type ImageExportFormat = "png" | "webp" | "jpg";
+export type VideoCompressionTier = "compact" | "balanced" | "high";
 
 export type ToolId =
   | "select"
@@ -169,6 +177,8 @@ export interface RecordingConfig {
   bitrate_mbps: number;
   capture_mic: boolean;
   mic_device_id: string | null;
+  mic_gain: number;
+  voice_limiter: boolean;
   capture_system_audio: boolean;
   show_cursor: boolean;
   encoder_preference: EncoderPreference;
@@ -181,9 +191,15 @@ export interface RecordingTelemetry {
   elapsed_ms: number;
   mic_level: number;
   system_level: number;
+  mic_muted: boolean;
   dropped_frames: number;
   active_encoder: string;
   staging_video_path: string | null;
+}
+
+export interface MicMonitorSample {
+  level: number;
+  db: number;
 }
 
 export interface CompletedRecording {

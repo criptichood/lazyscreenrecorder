@@ -28,6 +28,9 @@ build-app:
 		echo "Note: '$(DEV_SIGN_IDENTITY)' signing identity not found; bundle remains ad-hoc signed."; \
 	fi
 
-# Build and launch the standalone macOS .app bundle
+# Build and launch the standalone macOS .app bundle (restarting any older running instance)
 open-app: build-app
+	@pkill -x lazyscreenrecorder-desktop 2>/dev/null || true
+	@pkill -x lsr-macos-recorder 2>/dev/null || true
+	@sleep 0.4
 	open apps/desktop/src-tauri/target/release/bundle/macos/LazyScreenRecorder.app

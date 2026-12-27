@@ -1,5 +1,6 @@
 import Foundation
-import AVFoundation
+@preconcurrency import AVFoundation
+import Accelerate
 import CoreGraphics
 import CoreMedia
 import CoreVideo
@@ -22,6 +23,8 @@ struct RecorderJobConfig: Codable {
     let bitrate_mbps: Int
     let capture_mic: Bool
     let mic_device_id: String?
+    let mic_gain: Double?
+    let voice_limiter: Bool?
     let capture_system_audio: Bool
     let show_cursor: Bool
     let video_path: String
@@ -73,6 +76,63 @@ func emitEvent(_ dict: [String: Any]) {
         print(line)
         fflush(stdout)
     }
+}
+
+/// Write a flushed diagnostic line to stderr. `macos_helper.rs` drains stderr into
+/// ~/Library/Caches/LazyScreenRecorder/recorder_last.log so encoder failures are never silent.
+func logDiagnostic(_ message: String) {
+    fputs("[LSR] \(message)\n", stderr)
+    fflush(stderr)
+}
+
+/// Format an NSError including domain, code, userInfo, and the full underlying-error chain.
+func describeError(_ error: Error?, depth: Int = 0) -> String {
+    guard let error = error else { return "nil" }
+    let ns = error as NSError
+    var parts: [String] = [
+        "domain=\(ns.domain)",
+        "code=\(ns.code)",
+        "desc=\(ns.localizedDescription)",
+    ]
+    if let reason = ns.localizedFailureReason, !reason.isEmpty {
+        parts.append("reason=\(reason)")
+    }
+    if let suggestion = ns.localizedRecoverySuggestion, !suggestion.isEmpty {
+        parts.append("suggestion=\(suggestion)")
+    }
+    if depth < 4 {
+        if let underlying = ns.userInfo[NSUnderlyingErrorKey] as? Error {
+            parts.append("underlying={\(describeError(underlying, depth: depth + 1))}")
+        }
+        if let osStatus = ns.userInfo["NSOSStatusErrorDomain"] {
+            parts.append("osStatus=\(osStatus)")
+        }
+        // Preserve useful AVFoundation diagnostic keys without dumping huge binary blobs.
+        for (key, value) in ns.userInfo where key != NSUnderlyingErrorKey {
+            let keyStr = String(describing: key)
+            if keyStr.contains("Error") || keyStr.contains("Status") || keyStr.contains("Code") {
+                let valStr = String(describing: value)
+                if valStr.count <= 400 {
+                    parts.append("\(keyStr)=\(valStr)")
+                }
+            }
+        }
+    }
+    return parts.joined(separator: " ")
+}
+
+func timeSeconds(_ time: CMTime) -> Double {
+    time.isValid ? CMTimeGetSeconds(time) : -1.0
+}
+
+func pixelFormatFourCC(_ format: OSType) -> String {
+    let bytes: [UInt8] = [
+        UInt8((format >> 24) & 0xff),
+        UInt8((format >> 16) & 0xff),
+        UInt8((format >> 8) & 0xff),
+        UInt8(format & 0xff),
+    ]
+    return String(bytes: bytes, encoding: .ascii) ?? String(format: "0x%08x", format)
 }
 
 func listMics() {
@@ -131,25 +191,124 @@ func probeEncoders() {
     emitJSON(caps)
 }
 
-func computeRMSLevel(from sampleBuffer: CMSampleBuffer) -> Float {
-    guard let blockBuf = CMSampleBufferGetDataBuffer(sampleBuffer) else { return 0 }
+/// Compute true format-aware RMS level (0.0..1.0 mapped logarithmically from -55 dBFS to -3 dBFS)
+/// and raw dBFS value. Handles Float32, Int16, and Int32 PCM buffers accurately.
+func computeNormalizedAudioLevel(from sampleBuffer: CMSampleBuffer, gain: Float = 1.0) -> (level: Float, db: Float) {
+    guard let fmt = CMSampleBufferGetFormatDescription(sampleBuffer),
+          let asbdPtr = CMAudioFormatDescriptionGetStreamBasicDescription(fmt),
+          let blockBuf = CMSampleBufferGetDataBuffer(sampleBuffer) else {
+        return (0, -60)
+    }
+    let asbd = asbdPtr.pointee
     var length = 0
     var dataPtr: UnsafeMutablePointer<Int8>?
     guard CMBlockBufferGetDataPointer(blockBuf, atOffset: 0, lengthAtOffsetOut: nil, totalLengthOut: &length, dataPointerOut: &dataPtr) == kCMBlockBufferNoErr,
           let ptr = dataPtr, length >= 4 else {
-        return 0
+        return (0, -60)
     }
-    let floatCount = min(length / 4, 1024)
-    let fptr = UnsafeRawPointer(ptr).assumingMemoryBound(to: Float.self)
-    var sumSq: Float = 0
-    for i in 0..<floatCount {
-        let s = fptr[i]
-        if s.isFinite {
+
+    let isFloat = (asbd.mFormatFlags & kAudioFormatFlagIsFloat) != 0
+    let bits = Int(asbd.mBitsPerChannel)
+    var sumSq: Double = 0
+    var count = 0
+
+    if isFloat && bits == 32 {
+        let total = min(length / 4, 2048)
+        let fptr = UnsafeRawPointer(ptr).assumingMemoryBound(to: Float.self)
+        for i in 0..<total {
+            let s = Double(fptr[i]) * Double(gain)
+            if s.isFinite {
+                sumSq += s * s
+                count += 1
+            }
+        }
+    } else if !isFloat && bits == 16 {
+        let total = min(length / 2, 2048)
+        let iptr = UnsafeRawPointer(ptr).assumingMemoryBound(to: Int16.self)
+        for i in 0..<total {
+            let s = (Double(iptr[i]) / 32768.0) * Double(gain)
             sumSq += s * s
+            count += 1
+        }
+    } else if !isFloat && bits == 32 {
+        let total = min(length / 4, 2048)
+        let iptr = UnsafeRawPointer(ptr).assumingMemoryBound(to: Int32.self)
+        for i in 0..<total {
+            let s = (Double(iptr[i]) / 2147483648.0) * Double(gain)
+            sumSq += s * s
+            count += 1
         }
     }
-    let rms = sqrt(sumSq / Float(max(1, floatCount)))
-    return min(1.0, rms * 3.5)
+
+    guard count > 0 else { return (0, -60) }
+    let rms = sqrt(sumSq / Double(count))
+    let db = Float(20.0 * log10(max(rms, 1e-6)))
+    // Map -55 dBFS .. -3 dBFS linearly onto 0.0 .. 1.0 for natural vocal response
+    let minDb: Float = -55.0
+    let maxDb: Float = -3.0
+    let normalized = max(0.0, min(1.0, (db - minDb) / (maxDb - minDb)))
+    return (normalized, max(-60.0, min(0.0, db)))
+}
+
+final class MicMonitorEngine: NSObject, AVCaptureAudioDataOutputSampleBufferDelegate, @unchecked Sendable {
+    let queue = DispatchQueue(label: "com.lazyscreenrecorder.micmonitor")
+    var session: AVCaptureSession?
+    var smoothedLevel: Float = 0
+    var latestDb: Float = -60
+    var gain: Float
+    var timer: DispatchSourceTimer?
+
+    init(gain: Float) {
+        self.gain = gain
+    }
+
+    func start(deviceId: String?) throws {
+        let sess = AVCaptureSession()
+        let device: AVCaptureDevice?
+        if let wanted = deviceId, !wanted.isEmpty {
+            device = AVCaptureDevice(uniqueID: wanted) ?? AVCaptureDevice.default(for: .audio)
+        } else {
+            device = AVCaptureDevice.default(for: .audio)
+        }
+        guard let mic = device else {
+            throw NSError(domain: "LSR", code: 20, userInfo: [NSLocalizedDescriptionKey: "No microphone found"])
+        }
+        let input = try AVCaptureDeviceInput(device: mic)
+        if sess.canAddInput(input) { sess.addInput(input) }
+        let output = AVCaptureAudioDataOutput()
+        output.setSampleBufferDelegate(self, queue: queue)
+        if sess.canAddOutput(output) { sess.addOutput(output) }
+        sess.startRunning()
+        self.session = sess
+
+        let t = DispatchSource.makeTimerSource(queue: queue)
+        t.schedule(deadline: .now() + .milliseconds(65), repeating: .milliseconds(65))
+        t.setEventHandler { [weak self] in
+            guard let self = self else { return }
+            emitEvent([
+                "type": "mic_level",
+                "level": self.smoothedLevel,
+                "db": self.latestDb,
+            ])
+            self.smoothedLevel *= 0.82
+        }
+        t.resume()
+        self.timer = t
+    }
+
+    func stop() {
+        timer?.cancel()
+        timer = nil
+        session?.stopRunning()
+        session = nil
+    }
+
+    func captureOutput(_ output: AVCaptureOutput, didOutput sampleBuffer: CMSampleBuffer, from connection: AVCaptureConnection) {
+        let (lvl, db) = computeNormalizedAudioLevel(from: sampleBuffer, gain: gain)
+        // Fast attack, smooth decay
+        smoothedLevel = lvl > smoothedLevel ? (smoothedLevel * 0.35 + lvl * 0.65) : (smoothedLevel * 0.8 + lvl * 0.2)
+        latestDb = db
+    }
 }
 
 func rebaseSampleBuffer(_ sampleBuffer: CMSampleBuffer, offset: CMTime) -> CMSampleBuffer? {
@@ -188,6 +347,7 @@ final class ScreenRecorderEngine: NSObject, SCStreamOutput, SCStreamDelegate, AV
     var micSession: AVCaptureSession?
     var assetWriter: AVAssetWriter?
     var videoInput: AVAssetWriterInput?
+    var pixelBufferAdaptor: AVAssetWriterInputPixelBufferAdaptor?
     var sysAudioInput: AVAssetWriterInput?
     var micAudioInput: AVAssetWriterInput?
 
@@ -197,14 +357,33 @@ final class ScreenRecorderEngine: NSObject, SCStreamOutput, SCStreamDelegate, AV
     var sessionStarted = false
     var firstPTS: CMTime = .invalid
     var lastVideoPTS: CMTime = .invalid
+    var lastAppendedVideoPTS: CMTime = .invalid
+    var lastSysAudioPTS: CMTime = .invalid
+    var lastMicAudioPTS: CMTime = .invalid
+    var writerFailureReason: String? = nil
+    var reportedFatalError = false
     var isPaused = false
+    var isStopping = false
     var pauseStartedAt: CMTime = .invalid
     var totalPausedOffset: CMTime = .zero
     var droppedFrames: UInt64 = 0
+    var droppedSysAudioBuffers: UInt64 = 0
+    var droppedMicAudioBuffers: UInt64 = 0
+    var videoFramesSeen: UInt64 = 0
+    var videoFramesAppended: UInt64 = 0
+    var sysAudioBuffersAppended: UInt64 = 0
+    var micAudioBuffersAppended: UInt64 = 0
+    var expectedVideoWidth = 0
+    var expectedVideoHeight = 0
+    var dimensionMismatchCount: UInt64 = 0
+    var loggedDimensionMismatch = false
     var latestMicLevel: Float = 0
     var latestSysLevel: Float = 0
+    var isMicMuted = false
     var activeEncoderName = "VideoToolbox H.264 (Hardware)"
     var startWallClock = Date()
+    var pauseWallClock: Date? = nil
+    var totalPausedWallSecs: Double = 0
     var telemetryTimer: DispatchSourceTimer?
 
     init(config: RecorderJobConfig) {
@@ -225,8 +404,10 @@ final class ScreenRecorderEngine: NSObject, SCStreamOutput, SCStreamDelegate, AV
         }
         let filter = SCContentFilter(display: display, excludingApplications: excludedApps, exceptingWindows: [])
 
-        let outW = (config.output_width & ~1)
-        let outH = (config.output_height & ~1)
+        let outW = max(2, config.output_width & ~1)
+        let outH = max(2, config.output_height & ~1)
+        expectedVideoWidth = outW
+        expectedVideoHeight = outH
 
         let streamConfig = SCStreamConfiguration()
         streamConfig.width = outW
@@ -236,6 +417,9 @@ final class ScreenRecorderEngine: NSObject, SCStreamOutput, SCStreamDelegate, AV
         streamConfig.pixelFormat = kCVPixelFormatType_32BGRA
         streamConfig.colorSpaceName = CGColorSpace.itur_709
         streamConfig.queueDepth = 6
+        // When sourceRect crops a Retina display, ensure SCStream scales the cropped
+        // image to our requested output dimensions instead of leaving native-size frames.
+        streamConfig.scalesToFit = true
         streamConfig.capturesAudio = config.capture_system_audio
         streamConfig.sampleRate = 48000
         streamConfig.channelCount = 2
@@ -244,12 +428,14 @@ final class ScreenRecorderEngine: NSObject, SCStreamOutput, SCStreamDelegate, AV
             streamConfig.sourceRect = CGRect(x: crop.x, y: crop.y, width: crop.width, height: crop.height)
         }
 
+        logDiagnostic("starting recording display=\(config.display_id) crop=\(String(describing: config.crop_rect)) out=\(outW)x\(outH) fps=\(config.fps) bitrate=\(config.bitrate_mbps)Mbps sysAudio=\(config.capture_system_audio) mic=\(config.capture_mic) separateAudio=\(config.separate_audio_path != nil)")
+
         let videoURL = URL(fileURLWithPath: config.video_path)
         try? FileManager.default.removeItem(at: videoURL)
         let writer = try AVAssetWriter(outputURL: videoURL, fileType: .mp4)
-        // Crash-safe fragmented MP4 every 2 seconds
-        writer.movieFragmentInterval = CMTime(seconds: 2, preferredTimescale: 600)
-        writer.shouldOptimizeForNetworkUse = true
+        // Crash-safe fragmented MP4 every 5 seconds (plenty of interleaving headroom for
+        // video + system audio + external USB mic clocks while still flushing continuously to disk).
+        writer.movieFragmentInterval = CMTime(seconds: 5, preferredTimescale: 600)
 
         let videoSettings: [String: Any] = [
             AVVideoCodecKey: AVVideoCodecType.h264,
@@ -264,7 +450,12 @@ final class ScreenRecorderEngine: NSObject, SCStreamOutput, SCStreamDelegate, AV
                 AVVideoAverageBitRateKey: max(2, config.bitrate_mbps) * 1_000_000,
                 AVVideoProfileLevelKey: AVVideoProfileLevelH264HighAutoLevel,
                 AVVideoMaxKeyFrameIntervalKey: max(30, config.fps * 2),
+                AVVideoMaxKeyFrameIntervalDurationKey: 2,
                 AVVideoExpectedSourceFrameRateKey: config.fps,
+                // Real-time fragmented MP4 + VideoToolbox: disable B-frame reordering so
+                // DTS == PTS and fragment boundaries never have to wait on reordered frames.
+                // Apple explicitly recommends NO for real-time capture sources.
+                AVVideoAllowFrameReorderingKey: false,
             ],
         ]
 
@@ -275,6 +466,15 @@ final class ScreenRecorderEngine: NSObject, SCStreamOutput, SCStreamDelegate, AV
         }
         writer.add(vInput)
         self.videoInput = vInput
+        self.pixelBufferAdaptor = AVAssetWriterInputPixelBufferAdaptor(
+            assetWriterInput: vInput,
+            sourcePixelBufferAttributes: [
+                kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA,
+                kCVPixelBufferWidthKey as String: outW,
+                kCVPixelBufferHeightKey as String: outH,
+                kCVPixelBufferIOSurfacePropertiesKey as String: [:],
+            ]
+        )
 
         if config.capture_system_audio {
             let sysSettings: [String: Any] = [
@@ -340,6 +540,7 @@ final class ScreenRecorderEngine: NSObject, SCStreamOutput, SCStreamDelegate, AV
         }
 
         guard writer.startWriting() else {
+            logDiagnostic("startWriting() failed error={\(describeError(writer.error))}")
             throw NSError(domain: "LSR", code: 3, userInfo: [NSLocalizedDescriptionKey: writer.error?.localizedDescription ?? "Failed to start AVAssetWriter"])
         }
         self.assetWriter = writer
@@ -381,7 +582,9 @@ final class ScreenRecorderEngine: NSObject, SCStreamOutput, SCStreamDelegate, AV
             session.addInput(input)
         }
         let output = AVCaptureAudioDataOutput()
-        output.setSampleBufferDelegate(self, queue: audioQueue)
+        // Deliver mic buffers directly onto writerQueue to eliminate cross-queue PTS lag
+        // against movieFragmentInterval boundaries.
+        output.setSampleBufferDelegate(self, queue: writerQueue)
         if session.canAddOutput(output) {
             session.addOutput(output)
         }
@@ -389,64 +592,81 @@ final class ScreenRecorderEngine: NSObject, SCStreamOutput, SCStreamDelegate, AV
         self.micSession = session
     }
 
+    func emitTelemetryNow() {
+        let elapsedMs: UInt64
+        if self.isPaused, let pStart = self.pauseWallClock {
+            let activeSecs = max(0, pStart.timeIntervalSince(self.startWallClock) - self.totalPausedWallSecs)
+            elapsedMs = UInt64(activeSecs * 1000.0)
+        } else {
+            let activeSecs = max(0, Date().timeIntervalSince(self.startWallClock) - self.totalPausedWallSecs)
+            elapsedMs = UInt64(activeSecs * 1000.0)
+        }
+        emitEvent([
+            "type": "telemetry",
+            "phase": self.isPaused ? "paused" : "recording",
+            "elapsed_ms": elapsedMs,
+            "mic_level": self.isMicMuted ? 0.0 : self.latestMicLevel,
+            "system_level": self.latestSysLevel,
+            "mic_muted": self.isMicMuted,
+            "dropped_frames": self.droppedFrames,
+            "active_encoder": self.activeEncoderName,
+        ])
+    }
+
     func startTelemetryTimer() {
         let timer = DispatchSource.makeTimerSource(queue: writerQueue)
         timer.schedule(deadline: .now() + .milliseconds(100), repeating: .milliseconds(100))
         timer.setEventHandler { [weak self] in
             guard let self = self else { return }
-            let elapsedMs: UInt64
-            if self.firstPTS.isValid && self.lastVideoPTS.isValid {
-                let activeDur = CMTimeSubtract(CMTimeSubtract(self.lastVideoPTS, self.firstPTS), self.totalPausedOffset)
-                elapsedMs = UInt64(max(0, CMTimeGetSeconds(activeDur) * 1000.0))
-            } else {
-                elapsedMs = UInt64(max(0, Date().timeIntervalSince(self.startWallClock) * 1000.0))
-            }
-            emitEvent([
-                "type": "telemetry",
-                "phase": self.isPaused ? "paused" : "recording",
-                "elapsed_ms": elapsedMs,
-                "mic_level": self.latestMicLevel,
-                "system_level": self.latestSysLevel,
-                "dropped_frames": self.droppedFrames,
-                "active_encoder": self.activeEncoderName,
-            ])
-            self.latestMicLevel *= 0.65
-            self.latestSysLevel *= 0.65
+            self.emitTelemetryNow()
+            self.latestMicLevel *= 0.78
+            self.latestSysLevel *= 0.78
         }
         timer.resume()
         self.telemetryTimer = timer
     }
 
     func pause() {
-        writerQueue.sync {
-            if !isPaused {
-                isPaused = true
-                pauseStartedAt = lastVideoPTS
-            }
+        writerQueue.async { [weak self] in
+            guard let self = self, !self.isPaused else { return }
+            self.isPaused = true
+            self.pauseStartedAt = self.lastVideoPTS
+            self.pauseWallClock = Date()
+            self.emitTelemetryNow()
         }
     }
 
     func resume() {
-        writerQueue.sync {
-            if isPaused {
-                isPaused = false
+        writerQueue.async { [weak self] in
+            guard let self = self, self.isPaused else { return }
+            if let pStart = self.pauseWallClock {
+                self.totalPausedWallSecs += max(0, Date().timeIntervalSince(pStart))
+                self.pauseWallClock = nil
             }
+            self.isPaused = false
+            self.emitTelemetryNow()
+        }
+    }
+
+    func setMicMuted(_ muted: Bool) {
+        writerQueue.async { [weak self] in
+            guard let self = self else { return }
+            self.isMicMuted = muted
+            if muted { self.latestMicLevel = 0 }
+            self.emitTelemetryNow()
         }
     }
 
     func stop() async {
         telemetryTimer?.cancel()
         telemetryTimer = nil
-        micSession?.stopRunning()
-        micSession = nil
-        if let s = stream {
-            try? await s.stopCapture()
-        }
-        stream = nil
 
+        // 1. Mark stopping & finalize AVAssetWriter immediately on writerQueue so a slow
+        // SCStream.stopCapture() can never stall flushing the final MP4 fragment to disk.
         await withCheckedContinuation { (cont: CheckedContinuation<Void, Never>) in
             writerQueue.async { [weak self] in
                 guard let self = self else { cont.resume(); return }
+                self.isStopping = true
                 self.videoInput?.markAsFinished()
                 self.sysAudioInput?.markAsFinished()
                 self.micAudioInput?.markAsFinished()
@@ -467,7 +687,30 @@ final class ScreenRecorderEngine: NSObject, SCStreamOutput, SCStreamDelegate, AV
             }
         }
 
+        // 2. Tear down capture inputs in the background (best-effort, non-blocking)
+        let mic = micSession
+        micSession = nil
+        DispatchQueue.global(qos: .utility).async {
+            mic?.stopRunning()
+        }
+        if let s = stream {
+            stream = nil
+            Task.detached {
+                try? await s.stopCapture()
+            }
+        }
+
         let sizeBytes = (try? FileManager.default.attributesOfItem(atPath: config.video_path)[.size] as? UInt64) ?? 0
+        if assetWriter?.status == .failed || sizeBytes == 0 {
+            let errMsg = "Recording could not be saved because the video encoder failed. Details were saved to recorder_last.log."
+            logDiagnostic("stop() writer failed or empty size=\(sizeBytes) status=\(assetWriter?.status.rawValue ?? -1) failureReason=\(writerFailureReason ?? "nil") error={\(describeError(assetWriter?.error))}")
+            emitEvent([
+                "type": "error",
+                "message": errMsg,
+            ])
+            return
+        }
+
         let durationMs: UInt64
         if firstPTS.isValid && lastVideoPTS.isValid {
             let dur = CMTimeSubtract(CMTimeSubtract(lastVideoPTS, firstPTS), totalPausedOffset)
@@ -480,6 +723,7 @@ final class ScreenRecorderEngine: NSObject, SCStreamOutput, SCStreamDelegate, AV
         if let sepPath = config.separate_audio_path, FileManager.default.fileExists(atPath: sepPath) {
             sepOut = sepPath
         }
+        logDiagnostic("completed durationMs=\(durationMs) size=\(sizeBytes) framesSeen=\(videoFramesSeen) framesAppended=\(videoFramesAppended) droppedFrames=\(droppedFrames) sysAppended=\(sysAudioBuffersAppended) droppedSys=\(droppedSysAudioBuffers) micAppended=\(micAudioBuffersAppended) droppedMic=\(droppedMicAudioBuffers) dimMismatch=\(dimensionMismatchCount)")
 
         emitEvent([
             "type": "completed",
@@ -494,8 +738,103 @@ final class ScreenRecorderEngine: NSObject, SCStreamOutput, SCStreamDelegate, AV
         ])
     }
 
+    func copyPixelBufferIntoAdaptorPool(_ src: CVPixelBuffer, pool: CVPixelBufferPool) -> CVPixelBuffer? {
+        var dstOut: CVPixelBuffer?
+        let createStatus = CVPixelBufferPoolCreatePixelBuffer(kCFAllocatorDefault, pool, &dstOut)
+        guard createStatus == kCVReturnSuccess, let dst = dstOut else {
+            logDiagnostic("CVPixelBufferPoolCreatePixelBuffer failed status=\(createStatus)")
+            return nil
+        }
+        let srcFormat = CVPixelBufferGetPixelFormatType(src)
+        let dstFormat = CVPixelBufferGetPixelFormatType(dst)
+        guard srcFormat == kCVPixelFormatType_32BGRA, dstFormat == kCVPixelFormatType_32BGRA else {
+            logDiagnostic("pixel format conversion unsupported src=\(pixelFormatFourCC(srcFormat)) dst=\(pixelFormatFourCC(dstFormat))")
+            return nil
+        }
+        CVPixelBufferLockBaseAddress(src, .readOnly)
+        CVPixelBufferLockBaseAddress(dst, [])
+        defer {
+            CVPixelBufferUnlockBaseAddress(src, .readOnly)
+            CVPixelBufferUnlockBaseAddress(dst, [])
+        }
+        guard let srcBase = CVPixelBufferGetBaseAddress(src), let dstBase = CVPixelBufferGetBaseAddress(dst) else {
+            logDiagnostic("pixel buffer base address unavailable during conversion")
+            return nil
+        }
+        let sw = CVPixelBufferGetWidth(src)
+        let sh = CVPixelBufferGetHeight(src)
+        let dw = CVPixelBufferGetWidth(dst)
+        let dh = CVPixelBufferGetHeight(dst)
+        let sbpr = CVPixelBufferGetBytesPerRow(src)
+        let dbpr = CVPixelBufferGetBytesPerRow(dst)
+        if sw == dw && sh == dh {
+            let rowBytes = min(sw * 4, min(sbpr, dbpr))
+            for y in 0..<min(sh, dh) {
+                memcpy(dstBase.advanced(by: y * dbpr), srcBase.advanced(by: y * sbpr), rowBytes)
+            }
+            return dst
+        }
+        var sBuf = vImage_Buffer(data: srcBase, height: vImagePixelCount(sh), width: vImagePixelCount(sw), rowBytes: sbpr)
+        var dBuf = vImage_Buffer(data: dstBase, height: vImagePixelCount(dh), width: vImagePixelCount(dw), rowBytes: dbpr)
+        let err = vImageScale_ARGB8888(&sBuf, &dBuf, nil, vImage_Flags(kvImageHighQualityResampling))
+        if err != kvImageNoError {
+            logDiagnostic("vImageScale_ARGB8888 failed err=\(err) src=\(sw)x\(sh) dst=\(dw)x\(dh)")
+            return nil
+        }
+        return dst
+    }
+
+    func pixelBufferForAppend(_ pixelBuffer: CVPixelBuffer, adaptor: AVAssetWriterInputPixelBufferAdaptor) -> CVPixelBuffer? {
+        let sw = CVPixelBufferGetWidth(pixelBuffer)
+        let sh = CVPixelBufferGetHeight(pixelBuffer)
+        let fmt = CVPixelBufferGetPixelFormatType(pixelBuffer)
+        if sw == expectedVideoWidth && sh == expectedVideoHeight && fmt == kCVPixelFormatType_32BGRA {
+            return pixelBuffer
+        }
+        dimensionMismatchCount += 1
+        if !loggedDimensionMismatch {
+            loggedDimensionMismatch = true
+            logDiagnostic("SCStream pixel buffer mismatch src=\(sw)x\(sh) fmt=\(pixelFormatFourCC(fmt)) expected=\(expectedVideoWidth)x\(expectedVideoHeight) BGRA; copying into adaptor pool")
+        }
+        guard let pool = adaptor.pixelBufferPool else {
+            logDiagnostic("adaptor.pixelBufferPool is nil; cannot normalize mismatched pixel buffer")
+            return nil
+        }
+        return copyPixelBufferIntoAdaptorPool(pixelBuffer, pool: pool)
+    }
+
+    func failFastIfWriterBroken(_ w: AVAssetWriter, context: String) {
+        guard w.status == .failed, !reportedFatalError else { return }
+        reportedFatalError = true
+        isStopping = true
+        telemetryTimer?.cancel()
+        telemetryTimer = nil
+        let detailedError = describeError(w.error)
+        let errMsg = w.error?.localizedDescription ?? "Video encoder failed mid-recording"
+        writerFailureReason = errMsg
+        logDiagnostic("FATAL AVAssetWriter failure context={\(context)} status=\(w.status.rawValue) expected=\(expectedVideoWidth)x\(expectedVideoHeight) framesSeen=\(videoFramesSeen) framesAppended=\(videoFramesAppended) droppedFrames=\(droppedFrames) sysAppended=\(sysAudioBuffersAppended) droppedSys=\(droppedSysAudioBuffers) micAppended=\(micAudioBuffersAppended) droppedMic=\(droppedMicAudioBuffers) dimMismatch=\(dimensionMismatchCount) firstPTS=\(timeSeconds(firstPTS)) lastVideoPTS=\(timeSeconds(lastAppendedVideoPTS)) error={\(detailedError)}")
+        emitEvent([
+            "type": "error",
+            "message": "Recording interrupted by an encoder error. Details were saved to recorder_last.log.",
+        ])
+        let mic = micSession
+        micSession = nil
+        let s = stream
+        stream = nil
+        DispatchQueue.global(qos: .utility).async {
+            mic?.stopRunning()
+        }
+        Task.detached {
+            if let s = s {
+                try? await s.stopCapture()
+            }
+            exit(2)
+        }
+    }
+
     // ScreenCaptureKit video & system audio callback
     func stream(_ stream: SCStream, didOutputSampleBuffer sampleBuffer: CMSampleBuffer, of type: SCStreamOutputType) {
+        if isStopping || reportedFatalError { return }
         guard CMSampleBufferDataIsReady(sampleBuffer) else { return }
         let pts = CMSampleBufferGetPresentationTimeStamp(sampleBuffer)
         guard pts.isValid else { return }
@@ -508,6 +847,11 @@ final class ScreenRecorderEngine: NSObject, SCStreamOutput, SCStreamDelegate, AV
                status != .complete {
                 return
             }
+            // Extract CVPixelBuffer cleanly (Apple-recommended SCStream -> AVAssetWriter pipeline)
+            guard let pixelBuffer = CMSampleBufferGetImageBuffer(sampleBuffer) else {
+                return
+            }
+            videoFramesSeen += 1
 
             if isPaused {
                 if !pauseStartedAt.isValid { pauseStartedAt = pts }
@@ -521,27 +865,78 @@ final class ScreenRecorderEngine: NSObject, SCStreamOutput, SCStreamDelegate, AV
                 pauseStartedAt = .invalid
             }
 
+            guard let w = assetWriter else { return }
+            if w.status == .failed {
+                failFastIfWriterBroken(w, context: "screen callback observed failed writer pts=\(timeSeconds(pts))")
+                return
+            }
+            guard w.status == .writing else { return }
+
+            let rebasedPTS = CMTimeSubtract(pts, totalPausedOffset)
             if !sessionStarted {
-                assetWriter?.startSession(atSourceTime: pts)
-                sepAudioWriter?.startSession(atSourceTime: pts)
-                firstPTS = pts
+                w.startSession(atSourceTime: rebasedPTS)
+                sepAudioWriter?.startSession(atSourceTime: rebasedPTS)
+                firstPTS = rebasedPTS
                 sessionStarted = true
+                logDiagnostic("writer session started at sourcePTS=\(timeSeconds(rebasedPTS))")
+            }
+            if lastAppendedVideoPTS.isValid && CMTimeCompare(rebasedPTS, lastAppendedVideoPTS) <= 0 {
+                return
             }
             lastVideoPTS = pts
 
-            guard let vIn = videoInput, vIn.isReadyForMoreMediaData else {
+            guard let vIn = videoInput, let adaptor = pixelBufferAdaptor, vIn.isReadyForMoreMediaData else {
                 droppedFrames += 1
                 return
             }
-            if let rebased = rebaseSampleBuffer(sampleBuffer, offset: totalPausedOffset) {
-                vIn.append(rebased)
+            guard let bufferToAppend = pixelBufferForAppend(pixelBuffer, adaptor: adaptor) else {
+                droppedFrames += 1
+                return
+            }
+            if adaptor.append(bufferToAppend, withPresentationTime: rebasedPTS) {
+                lastAppendedVideoPTS = rebasedPTS
+                videoFramesAppended += 1
+            } else {
+                droppedFrames += 1
+                let srcW = CVPixelBufferGetWidth(pixelBuffer)
+                let srcH = CVPixelBufferGetHeight(pixelBuffer)
+                let srcFmt = CVPixelBufferGetPixelFormatType(pixelBuffer)
+                let errDesc = describeError(w.error)
+                logDiagnostic("append(video) FAILED pts=\(timeSeconds(rebasedPTS)) status=\(w.status.rawValue) srcPB=\(srcW)x\(srcH) fmt=\(pixelFormatFourCC(srcFmt)) expected=\(expectedVideoWidth)x\(expectedVideoHeight) droppedFrames=\(droppedFrames) error={\(errDesc)}")
+                failFastIfWriterBroken(w, context: "video append at \(timeSeconds(rebasedPTS))s srcPB=\(srcW)x\(srcH) fmt=\(pixelFormatFourCC(srcFmt))")
             }
         } else if type == .audio {
-            latestSysLevel = max(latestSysLevel, computeRMSLevel(from: sampleBuffer))
-            guard sessionStarted, !isPaused else { return }
-            if let sIn = sysAudioInput, sIn.isReadyForMoreMediaData,
-               let rebased = rebaseSampleBuffer(sampleBuffer, offset: totalPausedOffset) {
-                sIn.append(rebased)
+            let (sysLvl, _) = computeNormalizedAudioLevel(from: sampleBuffer)
+            latestSysLevel = sysLvl > latestSysLevel ? (latestSysLevel * 0.35 + sysLvl * 0.65) : (latestSysLevel * 0.8 + sysLvl * 0.2)
+            guard sessionStarted, !isPaused, let w = assetWriter else { return }
+            if w.status == .failed {
+                failFastIfWriterBroken(w, context: "system audio callback observed failed writer pts=\(timeSeconds(pts))")
+                return
+            }
+            guard w.status == .writing else { return }
+            if let rebased = rebaseSampleBuffer(sampleBuffer, offset: totalPausedOffset) {
+                let bPts = CMSampleBufferGetPresentationTimeStamp(rebased)
+                // Ensure audio PTS is never older than firstPTS or >0.5s behind current video PTS
+                guard bPts.isValid, CMTimeCompare(bPts, firstPTS) >= 0 else { return }
+                if lastVideoPTS.isValid && (CMTimeGetSeconds(lastVideoPTS) - CMTimeGetSeconds(bPts)) > 0.5 {
+                    droppedSysAudioBuffers += 1
+                    return
+                }
+                if lastSysAudioPTS.isValid && CMTimeCompare(bPts, lastSysAudioPTS) <= 0 { return }
+                lastSysAudioPTS = bPts
+                if let sIn = sysAudioInput {
+                    if sIn.isReadyForMoreMediaData {
+                        if sIn.append(rebased) {
+                            sysAudioBuffersAppended += 1
+                        } else {
+                            let errDesc = describeError(w.error)
+                            logDiagnostic("append(sysAudio) FAILED pts=\(timeSeconds(bPts)) status=\(w.status.rawValue) error={\(errDesc)}")
+                            failFastIfWriterBroken(w, context: "system audio append at \(timeSeconds(bPts))s")
+                        }
+                    } else {
+                        droppedSysAudioBuffers += 1
+                    }
+                }
                 if !config.capture_mic, let sepIn = sepAudioInput, sepIn.isReadyForMoreMediaData {
                     sepIn.append(rebased)
                 }
@@ -549,20 +944,50 @@ final class ScreenRecorderEngine: NSObject, SCStreamOutput, SCStreamDelegate, AV
         }
     }
 
-    // AVCaptureAudioDataOutput microphone callback (works on macOS 13, 14, and 15 for any selected mic!)
+    // AVCaptureAudioDataOutput microphone callback (runs directly on writerQueue!)
     func captureOutput(_ output: AVCaptureOutput, didOutput sampleBuffer: CMSampleBuffer, from connection: AVCaptureConnection) {
-        let lvl = computeRMSLevel(from: sampleBuffer)
-        writerQueue.async { [weak self] in
-            guard let self = self else { return }
-            self.latestMicLevel = max(self.latestMicLevel, lvl)
-            guard self.sessionStarted, !self.isPaused else { return }
-            if let rebased = rebaseSampleBuffer(sampleBuffer, offset: self.totalPausedOffset) {
-                if let mIn = self.micAudioInput, mIn.isReadyForMoreMediaData {
-                    mIn.append(rebased)
+        if isStopping || reportedFatalError { return }
+        let gain = Float(config.mic_gain ?? 1.0)
+        let (lvl, _) = computeNormalizedAudioLevel(from: sampleBuffer, gain: gain)
+        if isMicMuted {
+            latestMicLevel = 0
+            return
+        }
+        latestMicLevel = lvl > latestMicLevel
+            ? (latestMicLevel * 0.35 + lvl * 0.65)
+            : (latestMicLevel * 0.8 + lvl * 0.2)
+        guard sessionStarted, !isPaused, let w = assetWriter else { return }
+        let micPts = CMSampleBufferGetPresentationTimeStamp(sampleBuffer)
+        if w.status == .failed {
+            failFastIfWriterBroken(w, context: "mic callback observed failed writer pts=\(timeSeconds(micPts))")
+            return
+        }
+        guard w.status == .writing else { return }
+        if let rebased = rebaseSampleBuffer(sampleBuffer, offset: totalPausedOffset) {
+            let bPts = CMSampleBufferGetPresentationTimeStamp(rebased)
+            // Guard against USB mic clock drift or buffers behind current fragment/video clock
+            guard bPts.isValid, CMTimeCompare(bPts, firstPTS) >= 0 else { return }
+            if lastVideoPTS.isValid && (CMTimeGetSeconds(lastVideoPTS) - CMTimeGetSeconds(bPts)) > 0.5 {
+                droppedMicAudioBuffers += 1
+                return
+            }
+            if lastMicAudioPTS.isValid && CMTimeCompare(bPts, lastMicAudioPTS) <= 0 { return }
+            lastMicAudioPTS = bPts
+            if let mIn = micAudioInput {
+                if mIn.isReadyForMoreMediaData {
+                    if mIn.append(rebased) {
+                        micAudioBuffersAppended += 1
+                    } else {
+                        let errDesc = describeError(w.error)
+                        logDiagnostic("append(micAudio) FAILED pts=\(timeSeconds(bPts)) status=\(w.status.rawValue) error={\(errDesc)}")
+                        failFastIfWriterBroken(w, context: "mic audio append at \(timeSeconds(bPts))s")
+                    }
+                } else {
+                    droppedMicAudioBuffers += 1
                 }
-                if let sepIn = self.sepAudioInput, sepIn.isReadyForMoreMediaData {
-                    sepIn.append(rebased)
-                }
+            }
+            if let sepIn = sepAudioInput, sepIn.isReadyForMoreMediaData {
+                sepIn.append(rebased)
             }
         }
     }
@@ -652,6 +1077,37 @@ case "list-mics":
     listMics()
 case "probe-encoders":
     probeEncoders()
+case "monitor-mic":
+    var deviceId: String? = nil
+    var gain: Float = 1.0
+    var idx = 2
+    while idx < args.count {
+        if args[idx] == "--device", idx + 1 < args.count {
+            deviceId = args[idx + 1]
+            idx += 2
+        } else if args[idx] == "--gain", idx + 1 < args.count {
+            gain = Float(args[idx + 1]) ?? 1.0
+            idx += 2
+        } else {
+            idx += 1
+        }
+    }
+    let mon = MicMonitorEngine(gain: gain)
+    do {
+        try mon.start(deviceId: deviceId)
+    } catch {
+        emitEvent(["type": "error", "message": error.localizedDescription])
+        exit(2)
+    }
+    while let line = readLine() {
+        if line.contains("\"stop\"") { break }
+        if let d = line.data(using: .utf8),
+           let obj = try? JSONSerialization.jsonObject(with: d) as? [String: Any],
+           let newGain = obj["gain"] as? Double {
+            mon.gain = Float(newGain)
+        }
+    }
+    mon.stop()
 case "record":
     guard args.count >= 4, args[2] == "--config" else {
         fputs("Missing --config <path>\n", stderr)
@@ -671,6 +1127,7 @@ case "record":
             do {
                 try await engine.start()
             } catch {
+                logDiagnostic("recorder start() failed error={\(describeError(error))}")
                 emitEvent(["type": "error", "message": error.localizedDescription])
                 exit(2)
             }
@@ -689,6 +1146,10 @@ case "record":
                 engine.pause()
             } else if cmd == "resume" {
                 engine.resume()
+            } else if cmd == "mute_mic" {
+                engine.setMicMuted(true)
+            } else if cmd == "unmute_mic" {
+                engine.setMicMuted(false)
             } else if cmd == "stop" {
                 let stopSem = DispatchSemaphore(value: 0)
                 Task {
@@ -720,22 +1181,28 @@ case "export-dual":
             let t0 = CFAbsoluteTimeGetCurrent()
             do {
                 let asset = AVURLAsset(url: URL(fileURLWithPath: cfg.master_path))
-                let desktopBytes = try await exportCroppedVariant(
-                    asset: asset,
-                    crop: cfg.desktop_crop,
-                    outWidth: cfg.desktop_width,
-                    outHeight: cfg.desktop_height,
-                    fps: cfg.fps,
-                    outputPath: cfg.desktop_output_path
-                )
-                let mobileBytes = try await exportCroppedVariant(
-                    asset: asset,
-                    crop: cfg.mobile_crop,
-                    outWidth: cfg.mobile_width,
-                    outHeight: cfg.mobile_height,
-                    fps: cfg.fps,
-                    outputPath: cfg.mobile_output_path
-                )
+                var desktopBytes: UInt64 = 0
+                var mobileBytes: UInt64 = 0
+                if !cfg.desktop_output_path.isEmpty {
+                    desktopBytes = try await exportCroppedVariant(
+                        asset: asset,
+                        crop: cfg.desktop_crop,
+                        outWidth: cfg.desktop_width,
+                        outHeight: cfg.desktop_height,
+                        fps: cfg.fps,
+                        outputPath: cfg.desktop_output_path
+                    )
+                }
+                if !cfg.mobile_output_path.isEmpty {
+                    mobileBytes = try await exportCroppedVariant(
+                        asset: asset,
+                        crop: cfg.mobile_crop,
+                        outWidth: cfg.mobile_width,
+                        outHeight: cfg.mobile_height,
+                        fps: cfg.fps,
+                        outputPath: cfg.mobile_output_path
+                    )
+                }
                 let elapsedMs = UInt64(max(0, (CFAbsoluteTimeGetCurrent() - t0) * 1000.0))
                 emitEvent([
                     "desktop_path": cfg.desktop_output_path,

@@ -48,7 +48,13 @@ import {
   updateAnnotation,
   type ResizeHandleId,
 } from "../annotationReducer";
-import { drawAnnotationsOnCanvas, exportFlattenedPngBytes } from "../renderExport";
+import {
+  computeStageLayout,
+  drawStageViewport,
+  exportFlattenedImageBytes,
+  exportFlattenedPngBytes,
+  type StageImageLayout,
+} from "../renderExport";
 import type {
   Annotation,
   AnnotationHistoryState,
@@ -59,6 +65,7 @@ import type {
   Rect,
   ToolId,
 } from "../types";
+import { ErrorBoundary } from "./ErrorBoundary";
 import { RecorderPanel } from "./RecorderPanel";
 import { SettingsDialog } from "./SettingsDialog";
 
@@ -86,6 +93,27 @@ const TOOLS: { id: ToolId; label: string; icon: React.ComponentType<{ className?
   { id: "blur", label: "Blur", icon: Droplets },
   { id: "crop", label: "Crop", icon: Crop },
 ];
+
+const COLORABLE_TOOLS = new Set<ToolId>([
+  "arrow",
+  "rect",
+  "ellipse",
+  "pen",
+  "highlighter",
+  "text",
+  "step_badge",
+  "redact",
+]);
+
+const STROKABLE_TOOLS = new Set<ToolId>([
+  "arrow",
+  "rect",
+  "ellipse",
+  "pen",
+  "highlighter",
+  "text",
+  "step_badge",
+]);
 
 const AUTO_SELECT_AFTER_DRAW = new Set<ToolId>([
   "arrow",
@@ -138,13 +166,22 @@ export function AnnotationStudio() {
   const [liveEdit, setLiveEdit] = useState<Annotation | null>(null);
   const [draftCrop, setDraftCrop] = useState<Rect | null>(null);
   const [textInput, setTextInput] = useState<{ at: Point; value: string } | null>(null);
+  const [stageSize, setStageSize] = useState<{ width: number; height: number }>({ width: 0, height: 0 });
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const stageRef = useRef<HTMLDivElement | null>(null);
+  const stageLayoutRef = useRef<StageImageLayout | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const historiesByIdRef = useRef<Map<string, AnnotationHistoryState>>(new Map());
+  const historyRef = useRef<AnnotationHistoryState>(history);
+  const zoomRef = useRef<number>(zoom);
+  const panRef = useRef<Point>(pan);
   const dropHandlerRef = useRef<(paths: string[]) => void>(() => {});
   const dragOriginRef = useRef<Point | null>(null);
+
+  historyRef.current = history;
+  zoomRef.current = zoom;
+  panRef.current = pan;
   const panOriginRef = useRef<{ client: Point; startPan: Point } | null>(null);
   const interactRef = useRef<
     | { mode: "move"; id: string; startPoint: Point; original: Annotation }
@@ -172,10 +209,10 @@ export function AnnotationStudio() {
 
   const loadImageFromUrl = useCallback(
     (url: string, meta: CaptureMeta, revokeAfterLoad = false) => {
-      // Save current capture's annotation history before switching
+      // Save current capture's annotation history via ref (never depend on `history` state!)
       setCaptureMeta((prevMeta) => {
         if (prevMeta?.id) {
-          historiesByIdRef.current.set(prevMeta.id, history);
+          historiesByIdRef.current.set(prevMeta.id, historyRef.current);
         }
         return prevMeta;
       });
@@ -194,14 +231,22 @@ export function AnnotationStudio() {
       };
       img.src = url;
     },
-    [fitToStage, history],
+    [fitToStage],
   );
 
   const selectCapture = useCallback(
     (meta: CaptureMeta) => {
       setRecentCaptures((prev) => {
         const exists = prev.some((c) => c.id === meta.id);
-        return exists ? prev : [meta, ...prev].slice(0, 20);
+        const next = exists ? prev : [meta, ...prev].slice(0, 5);
+        // Evict annotation histories for captures that aged out of the 5-item ring buffer
+        const keepIds = new Set(next.map((c) => c.id));
+        for (const cachedId of historiesByIdRef.current.keys()) {
+          if (!keepIds.has(cachedId)) {
+            historiesByIdRef.current.delete(cachedId);
+          }
+        }
+        return next;
       });
       loadImageFromUrl(`${captureUrlForId(meta.id)}?t=${Date.now()}`, meta, false);
     },
@@ -221,7 +266,10 @@ export function AnnotationStudio() {
     }
   }, [selectCapture, showToast]);
 
+  const didBootstrapRef = useRef(false);
   useEffect(() => {
+    if (didBootstrapRef.current) return;
+    didBootstrapRef.current = true;
     void refreshBootstrap();
   }, [refreshBootstrap]);
 
@@ -275,12 +323,38 @@ export function AnnotationStudio() {
     };
   }, []);
 
-  // Redraw canvas whenever image, annotations, live edit, draft, or crop changes
+  // Track stage viewport dimensions so the HiDPI canvas always matches native screen pixels
+  useEffect(() => {
+    const stage = stageRef.current;
+    if (!stage) return;
+    const sync = () => {
+      const w = stage.clientWidth;
+      const h = stage.clientHeight;
+      setStageSize((prev) => (prev.width === w && prev.height === h ? prev : { width: w, height: h }));
+    };
+    sync();
+    const ro = new ResizeObserver(sync);
+    ro.observe(stage);
+    window.addEventListener("resize", sync);
+    return () => {
+      ro.disconnect();
+      window.removeEventListener("resize", sync);
+    };
+  }, [workspaceMode]);
+
+  // Redraw viewport-resolution HiDPI stage canvas whenever image, zoom, pan, or annotations change
   useEffect(() => {
     const canvas = canvasRef.current;
-    if (!canvas || !sourceImage) return;
-    canvas.width = sourceImage.naturalWidth;
-    canvas.height = sourceImage.naturalHeight;
+    if (!canvas || !sourceImage || stageSize.width <= 0 || stageSize.height <= 0) return;
+
+    const dpr = window.devicePixelRatio || 1;
+    const targetW = Math.max(1, Math.round(stageSize.width * dpr));
+    const targetH = Math.max(1, Math.round(stageSize.height * dpr));
+    if (canvas.width !== targetW || canvas.height !== targetH) {
+      canvas.width = targetW;
+      canvas.height = targetH;
+    }
+
     const ctx = canvas.getContext("2d", { colorSpace: "srgb" });
     if (!ctx) return;
 
@@ -288,23 +362,20 @@ export function AnnotationStudio() {
       liveEdit && a.id === liveEdit.id ? liveEdit : a,
     );
     const list = draftAnnotation ? [...baseList, draftAnnotation] : baseList;
-    drawAnnotationsOnCanvas(ctx, sourceImage, list, history.selectedId);
-
     const activeCrop = draftCrop ?? history.present.cropRect;
-    if (activeCrop) {
-      ctx.save();
-      ctx.fillStyle = "rgba(0, 0, 0, 0.45)";
-      ctx.fillRect(0, 0, canvas.width, activeCrop.y);
-      ctx.fillRect(0, activeCrop.y + activeCrop.height, canvas.width, canvas.height - (activeCrop.y + activeCrop.height));
-      ctx.fillRect(0, activeCrop.y, activeCrop.x, activeCrop.height);
-      ctx.fillRect(activeCrop.x + activeCrop.width, activeCrop.y, canvas.width - (activeCrop.x + activeCrop.width), activeCrop.height);
-      ctx.strokeStyle = "#f43f5e";
-      ctx.lineWidth = 3;
-      ctx.setLineDash([8, 6]);
-      ctx.strokeRect(activeCrop.x, activeCrop.y, activeCrop.width, activeCrop.height);
-      ctx.restore();
-    }
-  }, [sourceImage, history, liveEdit, draftAnnotation, draftCrop]);
+
+    stageLayoutRef.current = drawStageViewport(ctx, {
+      stageW: stageSize.width,
+      stageH: stageSize.height,
+      dpr,
+      sourceImage,
+      zoom,
+      pan,
+      annotations: list,
+      selectedId: history.selectedId,
+      activeCrop,
+    });
+  }, [workspaceMode, sourceImage, stageSize, zoom, pan, history, liveEdit, draftAnnotation, draftCrop]);
 
   const handleCopyToClipboard = useCallback(async () => {
     if (!sourceImage) return;
@@ -327,23 +398,38 @@ export function AnnotationStudio() {
     if (!sourceImage) return;
     try {
       const scale = bootstrap?.settings.export_scale ?? "native2x";
-      const bytes = await exportFlattenedPngBytes(
+      const format = bootstrap?.settings.export_format ?? "png";
+      const quality = bootstrap?.settings.export_quality ?? 85;
+      const bytes = await exportFlattenedImageBytes(
         sourceImage,
         history.present,
         captureMeta?.scale_factor ?? 1,
         scale,
+        format,
+        quality / 100,
       );
-      const savedPath = await invoke<string | null>("save_png_dialog", {
-        pngBytes: Array.from(bytes),
+      const savedPath = await invoke<string | null>("save_image_dialog", {
+        bytes: Array.from(bytes),
+        format,
         prefix: bootstrap?.settings.filename_prefix ?? "Snip",
       });
       if (savedPath) {
-        showToast(`Saved to ${savedPath}`);
+        const kb = Math.round(bytes.byteLength / 1024);
+        showToast(`Saved ${format.toUpperCase()} (${kb} KB) to ${savedPath}`);
       }
     } catch (err) {
       showToast(formatInvokeError(err, "Save failed"));
     }
-  }, [bootstrap?.settings.export_scale, bootstrap?.settings.filename_prefix, captureMeta?.scale_factor, history.present, showToast, sourceImage]);
+  }, [
+    bootstrap?.settings.export_format,
+    bootstrap?.settings.export_quality,
+    bootstrap?.settings.export_scale,
+    bootstrap?.settings.filename_prefix,
+    captureMeta?.scale_factor,
+    history.present,
+    showToast,
+    sourceImage,
+  ]);
 
   // Focus-aware keyboard shortcuts + Spacebar pan hold
   useEffect(() => {
@@ -399,30 +485,59 @@ export function AnnotationStudio() {
     };
   }, [fitToStage, handleCopyToClipboard, handleSaveAs, sourceImage]);
 
-  // Native non-passive wheel listener for smooth mouse-wheel / trackpad zoom
+  // Native non-passive wheel listener for cursor-anchored smooth zoom (pins exact point under cursor)
   useEffect(() => {
     const stage = stageRef.current;
     if (!stage) return;
     const onWheel = (e: WheelEvent) => {
       if (!sourceImage) return;
       e.preventDefault();
-      // Zoom smoothly on mouse wheel / pinch
-      const factor = e.deltaY < 0 ? 1.1 : 1 / 1.1;
-      setZoom((z) => {
-        const next = Math.max(0.15, Math.min(5, z * factor));
-        return Math.round(next * 100) / 100;
+      const prevZoom = zoomRef.current;
+      const factor = e.deltaY < 0 ? 1.15 : 1 / 1.15;
+      let nextZoom = Math.round(Math.max(0.15, Math.min(6, prevZoom * factor)) * 100) / 100;
+      // Gently snap onto exact 100% when crossing 1.0
+      if ((prevZoom < 1 && nextZoom > 1) || (prevZoom > 1 && nextZoom < 1)) {
+        nextZoom = 1;
+      }
+      if (nextZoom === prevZoom) return;
+
+      const rect = stage.getBoundingClientRect();
+      const centerX = rect.left + rect.width / 2;
+      const centerY = rect.top + rect.height / 2;
+      const mx = e.clientX - centerX;
+      const my = e.clientY - centerY;
+      const ratio = nextZoom / prevZoom;
+      const prevPan = panRef.current;
+
+      setZoom(nextZoom);
+      setPan({
+        x: Math.round(mx - (mx - prevPan.x) * ratio),
+        y: Math.round(my - (my - prevPan.y) * ratio),
       });
     };
     stage.addEventListener("wheel", onWheel, { passive: false });
     return () => stage.removeEventListener("wheel", onWheel);
-  }, [sourceImage]);
+  }, [sourceImage, workspaceMode]);
 
   const toCanvasPoint = (e: React.PointerEvent<HTMLCanvasElement>): Point => {
     const canvas = canvasRef.current!;
     const rect = canvas.getBoundingClientRect();
+    const sx = e.clientX - rect.left;
+    const sy = e.clientY - rect.top;
+    const layout =
+      stageLayoutRef.current ??
+      computeStageLayout(
+        rect.width,
+        rect.height,
+        sourceImage?.naturalWidth ?? 1,
+        sourceImage?.naturalHeight ?? 1,
+        zoom,
+        pan,
+        window.devicePixelRatio || 1,
+      );
     return {
-      x: Math.round(((e.clientX - rect.left) / rect.width) * canvas.width),
-      y: Math.round(((e.clientY - rect.top) / rect.height) * canvas.height),
+      x: Math.round((sx - layout.originX) / zoom),
+      y: Math.round((sy - layout.originY) / zoom),
     };
   };
 
@@ -664,9 +779,10 @@ export function AnnotationStudio() {
     }
     if (draftAnnotation) {
       const placedTool = activeTool;
-      setHistory((h) => pushAnnotation(h, draftAnnotation));
+      // Commit with selectedId cleared so changing color/stroke next starts a fresh object
+      // instead of recoloring the shape that was just drawn.
+      setHistory((h) => ({ ...pushAnnotation(h, draftAnnotation), selectedId: null }));
       setDraftAnnotation(null);
-      // Automatically switch to Select/Move after placing shapes/arrows/redactions so user can drag or resize immediately
       if (AUTO_SELECT_AFTER_DRAW.has(placedTool)) {
         setActiveTool("select");
       }
@@ -676,8 +792,8 @@ export function AnnotationStudio() {
 
   const commitTextInput = () => {
     if (textInput && textInput.value.trim()) {
-      setHistory((h) =>
-        pushAnnotation(h, {
+      setHistory((h) => ({
+        ...pushAnnotation(h, {
           id: crypto.randomUUID(),
           kind: "text",
           color: activeColor,
@@ -686,26 +802,37 @@ export function AnnotationStudio() {
           text: textInput.value.trim(),
           fontSize: Math.max(18, strokeWidth * 5),
         }),
-      );
+        selectedId: null,
+      }));
       setActiveTool("select");
     }
     setTextInput(null);
   };
 
-  const handleColorPick = (hex: string) => {
-    setActiveColor(hex);
-    if (history.selectedId) {
-      const id = history.selectedId;
-      setHistory((h) => updateAnnotation(h, id, (ann) => ({ ...ann, color: hex })));
+  const handleToolSelect = (id: ToolId) => {
+    setActiveTool(id);
+    // Clear selection whenever picking a drawing tool so color/stroke edits only apply to new objects
+    if (id !== "select") {
+      setHistory((h) => (h.selectedId ? { ...h, selectedId: null } : h));
     }
   };
 
+  const handleColorPick = (hex: string) => {
+    if (activeTool === "select" && history.selectedId) {
+      const id = history.selectedId;
+      setHistory((h) => updateAnnotation(h, id, (ann) => ({ ...ann, color: hex })));
+      return;
+    }
+    setActiveColor(hex);
+  };
+
   const handleStrokeChange = (nextWidth: number) => {
-    setStrokeWidth(nextWidth);
-    if (history.selectedId) {
+    if (activeTool === "select" && history.selectedId) {
       const id = history.selectedId;
       setHistory((h) => updateAnnotation(h, id, (ann) => ({ ...ann, strokeWidth: nextWidth })));
+      return;
     }
+    setStrokeWidth(nextWidth);
   };
 
   const handleOpenLocalImage = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -748,6 +875,27 @@ export function AnnotationStudio() {
 
   const needsScreenPermission = bootstrap && !bootstrap.permissions.screen_recording;
   const effectiveCursor = isPanning ? "grabbing" : spacePressed ? "grab" : hoverCursor;
+  const selectedAnnotation =
+    activeTool === "select" && history.selectedId
+      ? history.present.annotations.find((a) => a.id === history.selectedId) ?? null
+      : null;
+  const editingSelected = selectedAnnotation !== null;
+  const targetToolKind: ToolId = selectedAnnotation ? selectedAnnotation.kind : activeTool;
+  const showColorPicker =
+    workspaceMode === "studio" &&
+    sourceImage !== null &&
+    COLORABLE_TOOLS.has(targetToolKind);
+  const showStrokePicker =
+    workspaceMode === "studio" &&
+    sourceImage !== null &&
+    STROKABLE_TOOLS.has(targetToolKind);
+  const showContextualBar =
+    workspaceMode === "studio" &&
+    sourceImage !== null &&
+    (showColorPicker || showStrokePicker || editingSelected || history.present.cropRect !== null);
+  const displayedColor = selectedAnnotation ? selectedAnnotation.color : activeColor;
+  const displayedStroke = selectedAnnotation ? selectedAnnotation.strokeWidth : strokeWidth;
+  const activeToolLabel = TOOLS.find((t) => t.id === targetToolKind)?.label.split(" (")[0] ?? "Tool";
 
   return (
     <div className="flex h-screen w-screen flex-col overflow-hidden bg-[var(--surface-bg)]">
@@ -893,15 +1041,17 @@ export function AnnotationStudio() {
         </div>
       )}
 
-      {/* Main Workspace Body: Screen Recorder vs Annotation Studio */}
+      {/* Main Workspace Body: Screen Recorder (fault-isolated) vs Annotation Studio */}
       {workspaceMode === "recorder" && bootstrap ? (
-        <RecorderPanel
-          displays={bootstrap.displays}
-          encoders={bootstrap.encoders}
-          settings={bootstrap.settings}
-          onUpdateSettings={handleSaveSettings}
-          onToast={showToast}
-        />
+        <ErrorBoundary>
+          <RecorderPanel
+            displays={bootstrap.displays}
+            encoders={bootstrap.encoders}
+            settings={bootstrap.settings}
+            onUpdateSettings={handleSaveSettings}
+            onToast={showToast}
+          />
+        </ErrorBoundary>
       ) : (
       <div className="flex min-h-0 flex-1">
         {/* Left Annotation Tool Rail */}
@@ -915,7 +1065,7 @@ export function AnnotationStudio() {
                 title={label}
                 aria-label={label}
                 aria-pressed={active}
-                onClick={() => setActiveTool(id)}
+                onClick={() => handleToolSelect(id)}
                 className={`flex h-9 w-9 items-center justify-center rounded-lg transition ${
                   active
                     ? "bg-rose-600 text-white shadow-sm"
@@ -961,54 +1111,139 @@ export function AnnotationStudio() {
           </button>
         </aside>
 
-        {/* Center Spacious Canvas Stage (Wheel Zoom + Smooth Pan) */}
+        {/* Center Workspace Column: Contextual Tool Strip + Full-Width HiDPI Stage */}
+        <div className="flex min-w-0 flex-1 flex-col">
+          {showContextualBar && (
+            <div className="flex h-10 shrink-0 items-center gap-4 border-b border-[var(--border-subtle)] bg-[var(--surface-panel)] px-4 text-xs">
+              <span
+                className={`inline-flex items-center rounded-md px-2 py-0.5 text-[11px] font-medium ${
+                  editingSelected
+                    ? "bg-sky-500/15 text-sky-400"
+                    : "bg-black/5 text-[var(--text-muted)] dark:bg-white/10"
+                }`}
+              >
+                {editingSelected ? `Editing ${activeToolLabel}` : activeToolLabel}
+              </span>
+
+              {showColorPicker && (
+                <div className="flex items-center gap-1.5">
+                  {COLOR_SWATCHES.map((hex) => (
+                    <button
+                      key={hex}
+                      type="button"
+                      aria-label={`Color ${hex}`}
+                      onClick={() => handleColorPick(hex)}
+                      style={{ backgroundColor: hex }}
+                      className={`h-5 w-5 rounded-full border border-black/25 transition ${
+                        displayedColor === hex
+                          ? "scale-110 ring-2 ring-rose-500 ring-offset-2 ring-offset-[var(--surface-panel)]"
+                          : "hover:scale-105"
+                      }`}
+                    />
+                  ))}
+                </div>
+              )}
+
+              {showStrokePicker && (
+                <div className="flex items-center gap-2 border-l border-[var(--border-subtle)] pl-4">
+                  <span className="text-[11px] text-[var(--text-muted)]">Size</span>
+                  <input
+                    type="range"
+                    min={2}
+                    max={14}
+                    value={displayedStroke}
+                    onChange={(e) => handleStrokeChange(Number(e.target.value))}
+                    className="w-24"
+                  />
+                  <span className="w-7 font-mono text-[11px] text-[var(--text-muted)]">
+                    {displayedStroke}px
+                  </span>
+                </div>
+              )}
+
+              {editingSelected && (
+                <button
+                  type="button"
+                  onClick={() => setHistory((h) => deleteSelectedAnnotation(h))}
+                  className="ml-auto inline-flex items-center gap-1 rounded-md border border-[var(--border-subtle)] px-2 py-1 text-[11px] text-rose-400 hover:bg-rose-500/10"
+                >
+                  <Trash2 className="h-3 w-3" />
+                  Delete
+                </button>
+              )}
+
+              {history.present.cropRect && (
+                <div
+                  className={`flex items-center gap-2 text-[11px] text-[var(--text-muted)] ${
+                    editingSelected ? "border-l border-[var(--border-subtle)] pl-3" : "ml-auto"
+                  }`}
+                >
+                  <span className="font-mono">
+                    Crop {history.present.cropRect.width}×{history.present.cropRect.height}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setHistory((h) => applyCropRect(h, null))}
+                    className="font-medium text-rose-500 hover:underline"
+                  >
+                    Reset
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
+
+        {/* Center Spacious Canvas Stage (HiDPI Sharp-Bilinear Viewport + Smooth Pan) */}
         <main
           ref={stageRef}
           onPointerDown={handleStagePointerDown}
           onPointerMove={handleStagePointerMove}
           onPointerUp={handleStagePointerUp}
           style={{ cursor: sourceImage ? (isPanning ? "grabbing" : spacePressed || activeTool === "select" ? "grab" : "default") : "default" }}
-          className="relative flex min-w-0 flex-1 select-none items-center justify-center overflow-hidden bg-[var(--surface-stage)] p-8"
+          className="relative flex min-w-0 flex-1 select-none items-center justify-center overflow-hidden bg-[var(--surface-stage)]"
         >
           {sourceImage ? (
-            <div
-              className="relative inline-block shadow-2xl ring-1 ring-black/20"
-              style={{
-                transform: `translate3d(${pan.x}px, ${pan.y}px, 0)`,
-              }}
-            >
+            <>
               <canvas
                 ref={canvasRef}
                 onPointerDown={handleCanvasPointerDown}
                 onPointerMove={handleCanvasPointerMove}
                 onPointerUp={handleCanvasPointerUp}
-                style={{
-                  width: Math.round(sourceImage.naturalWidth * zoom),
-                  height: Math.round(sourceImage.naturalHeight * zoom),
-                  cursor: effectiveCursor,
-                }}
+                style={{ cursor: effectiveCursor }}
+                className="absolute inset-0 h-full w-full"
               />
 
-              {textInput && (
-                <input
-                  type="text"
-                  autoFocus
-                  placeholder="Type callout, Enter to place…"
-                  value={textInput.value}
-                  onChange={(e) => setTextInput({ ...textInput, value: e.target.value })}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter") commitTextInput();
-                    if (e.key === "Escape") setTextInput(null);
-                  }}
-                  onBlur={commitTextInput}
-                  style={{
-                    left: textInput.at.x * zoom,
-                    top: textInput.at.y * zoom,
-                  }}
-                  className="absolute z-10 min-w-44 rounded-md border border-rose-500 bg-slate-950/95 px-2.5 py-1 text-sm text-white shadow-lg"
-                />
-              )}
-            </div>
+              {textInput && (() => {
+                const layout = computeStageLayout(
+                  stageSize.width,
+                  stageSize.height,
+                  sourceImage.naturalWidth,
+                  sourceImage.naturalHeight,
+                  zoom,
+                  pan,
+                  window.devicePixelRatio || 1,
+                );
+                return (
+                  <input
+                    type="text"
+                    autoFocus
+                    placeholder="Type callout, Enter to place…"
+                    value={textInput.value}
+                    onChange={(e) => setTextInput({ ...textInput, value: e.target.value })}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") commitTextInput();
+                      if (e.key === "Escape") setTextInput(null);
+                    }}
+                    onBlur={commitTextInput}
+                    style={{
+                      left: layout.originX + textInput.at.x * zoom,
+                      top: layout.originY + textInput.at.y * zoom,
+                    }}
+                    className="absolute z-10 min-w-44 rounded-md border border-rose-500 bg-slate-950/95 px-2.5 py-1 text-sm text-white shadow-lg"
+                  />
+                );
+              })()}
+            </>
           ) : (
             <div className="flex max-w-md flex-col items-center gap-4 rounded-2xl border border-dashed border-[var(--border-subtle)] bg-[var(--surface-panel)] p-10 text-center shadow-sm">
               <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-rose-600/15 text-rose-500">
@@ -1043,13 +1278,30 @@ export function AnnotationStudio() {
             </div>
           )}
 
+          {/* Bottom-left Compact Capture Info Pill */}
+          {sourceImage && (
+            <div className="pointer-events-none absolute bottom-4 left-4 flex items-center gap-2 rounded-lg bg-slate-950/85 px-2.5 py-1 font-mono text-[11px] text-slate-300 shadow-lg ring-1 ring-white/10">
+              <span>
+                {sourceImage.naturalWidth} × {sourceImage.naturalHeight} px
+              </span>
+              <span className="text-slate-500">·</span>
+              <span>{captureMeta?.scale_factor ?? 1}×</span>
+              <span className="text-slate-500">·</span>
+              <span className="uppercase">{bootstrap?.settings.export_format ?? "png"}</span>
+            </div>
+          )}
+
           {/* Bottom-right Zoom & Pan Pill */}
           {sourceImage && (
-            <div className="fixed bottom-16 right-64 flex items-center gap-1 rounded-lg bg-slate-950/90 px-2 py-1 text-xs text-slate-200 shadow-lg ring-1 ring-white/15">
+            <div className="absolute bottom-4 right-4 flex items-center gap-1 rounded-lg bg-slate-950/90 px-2 py-1 text-xs text-slate-200 shadow-lg ring-1 ring-white/15">
               <button
                 type="button"
                 aria-label="Zoom out"
-                onClick={() => setZoom((z) => Math.max(0.15, Math.round((z - 0.15) * 100) / 100))}
+                onClick={() => {
+                  const steps = [0.25, 0.5, 0.75, 1, 1.5, 2, 3, 4, 6];
+                  const prev = [...steps].reverse().find((s) => s < zoom - 0.01) ?? 0.15;
+                  setZoom(prev);
+                }}
                 className="rounded p-1 hover:bg-white/10"
               >
                 <ZoomOut className="h-3.5 w-3.5" />
@@ -1058,7 +1310,11 @@ export function AnnotationStudio() {
               <button
                 type="button"
                 aria-label="Zoom in"
-                onClick={() => setZoom((z) => Math.min(5, Math.round((z + 0.15) * 100) / 100))}
+                onClick={() => {
+                  const steps = [0.25, 0.5, 0.75, 1, 1.5, 2, 3, 4, 6];
+                  const next = steps.find((s) => s > zoom + 0.01) ?? 6;
+                  setZoom(next);
+                }}
                 className="rounded p-1 hover:bg-white/10"
               >
                 <ZoomIn className="h-3.5 w-3.5" />
@@ -1083,89 +1339,7 @@ export function AnnotationStudio() {
             </div>
           )}
         </main>
-
-        {/* Right Properties Inspector */}
-        <aside className="flex w-56 flex-col gap-5 border-l border-[var(--border-subtle)] bg-[var(--surface-panel)] p-4 text-xs">
-          <div className="space-y-2">
-            <div className="font-semibold uppercase tracking-wider text-[10px] text-[var(--text-muted)]">
-              Color
-            </div>
-            <div className="flex flex-wrap gap-2">
-              {COLOR_SWATCHES.map((hex) => (
-                <button
-                  key={hex}
-                  type="button"
-                  aria-label={`Color ${hex}`}
-                  onClick={() => handleColorPick(hex)}
-                  style={{ backgroundColor: hex }}
-                  className={`h-6 w-6 rounded-full border border-black/20 transition ${
-                    activeColor === hex ? "scale-110 ring-2 ring-rose-500 ring-offset-2 ring-offset-[var(--surface-panel)]" : ""
-                  }`}
-                />
-              ))}
-            </div>
-          </div>
-
-          <div className="space-y-2">
-            <div className="flex items-center justify-between">
-              <span className="font-semibold uppercase tracking-wider text-[10px] text-[var(--text-muted)]">
-                Stroke / Size
-              </span>
-              <span className="font-mono">{strokeWidth}px</span>
-            </div>
-            <input
-              type="range"
-              min={2}
-              max={14}
-              value={strokeWidth}
-              onChange={(e) => handleStrokeChange(Number(e.target.value))}
-              className="w-full"
-            />
-          </div>
-
-          <div className="space-y-1.5 border-t border-[var(--border-subtle)] pt-4">
-            <div className="font-semibold uppercase tracking-wider text-[10px] text-[var(--text-muted)]">
-              Capture Info
-            </div>
-            {sourceImage ? (
-              <div className="space-y-1 font-mono text-[11px] text-[var(--text-muted)]">
-                <div>
-                  Size: {sourceImage.naturalWidth} × {sourceImage.naturalHeight} px
-                </div>
-                <div>Scale: {captureMeta?.scale_factor ?? 1}×</div>
-                <div>Items: {history.present.annotations.length}</div>
-                {history.present.cropRect && (
-                  <div className="flex items-center justify-between pt-1">
-                    <span>
-                      Crop: {history.present.cropRect.width}×{history.present.cropRect.height}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => setHistory((h) => applyCropRect(h, null))}
-                      className="text-rose-500 underline"
-                    >
-                      Reset
-                    </button>
-                  </div>
-                )}
-              </div>
-            ) : (
-              <div className="text-[var(--text-muted)]">No capture loaded</div>
-            )}
-          </div>
-
-          <div className="space-y-1 border-t border-[var(--border-subtle)] pt-3 text-[11px] text-[var(--text-muted)]">
-            <div>Scroll wheel: Zoom</div>
-            <div>Space + drag / Select empty: Pan</div>
-            <div>Drag handles: Resize selected</div>
-          </div>
-
-          <div className="mt-auto space-y-1 border-t border-[var(--border-subtle)] pt-3 text-[11px] text-[var(--text-muted)]">
-            <div className="font-medium text-[var(--text-primary)]">Hardware Pipeline</div>
-            <div>{bootstrap?.encoders[0]?.display_name ?? "Probing…"}</div>
-            <div>Displays detected: {bootstrap?.displays.length ?? 0}</div>
-          </div>
-        </aside>
+        </div>
       </div>
       )}
 
@@ -1230,6 +1404,7 @@ export function AnnotationStudio() {
       {bootstrap && (
         <SettingsDialog
           open={settingsOpen}
+          appVersion={bootstrap.app_version}
           settings={bootstrap.settings}
           onClose={() => setSettingsOpen(false)}
           onSave={handleSaveSettings}

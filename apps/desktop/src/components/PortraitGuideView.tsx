@@ -1,18 +1,123 @@
-export function PortraitGuideView() {
-  return (
-    <div className="pointer-events-none relative flex h-screen w-screen select-none flex-col justify-between border-4 border-dashed border-rose-500 bg-rose-500/10 p-3">
-      <div className="mx-auto rounded-full bg-slate-950/90 px-3 py-1 text-[11px] font-semibold tracking-wide text-white shadow">
-        9:16 Mobile Safe Zone (Excluded from Video)
+import { useEffect, useState } from "react";
+import { listen } from "@tauri-apps/api/event";
+
+interface BoxRect {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+interface DualGuideBounds {
+  dual: boolean;
+  displayW?: number;
+  displayH?: number;
+  desktop?: BoxRect;
+  mobile?: BoxRect;
+}
+
+export function PortraitGuideView({ initialLabel }: { initialLabel?: string }) {
+  const params = new URLSearchParams(window.location.search);
+  const initialDual = params.get("dual") === "1";
+
+  const [label, setLabel] = useState(
+    initialLabel || "Active Recording Area",
+  );
+  const [dualState, setDualState] = useState<DualGuideBounds>(() => {
+    if (!initialDual) return { dual: false };
+    return {
+      dual: true,
+      displayW: Number(params.get("dw") ?? "1"),
+      displayH: Number(params.get("dh") ?? "1"),
+      desktop: {
+        x: Number(params.get("dx") ?? "0"),
+        y: Number(params.get("dy") ?? "0"),
+        w: Number(params.get("dwd") ?? "1"),
+        h: Number(params.get("dht") ?? "1"),
+      },
+      mobile: {
+        x: Number(params.get("mx") ?? "0"),
+        y: Number(params.get("my") ?? "0"),
+        w: Number(params.get("mw") ?? "1"),
+        h: Number(params.get("mh") ?? "1"),
+      },
+    };
+  });
+
+  // Ensure the overlay window interior is 100% transparent (zero tinted shading!)
+  useEffect(() => {
+    const html = document.documentElement;
+    const body = document.body;
+    const root = document.getElementById("root");
+    html.style.background = "transparent";
+    body.style.background = "transparent";
+    if (root) root.style.background = "transparent";
+  }, []);
+
+  useEffect(() => {
+    let unLabel: (() => void) | null = null;
+    let unDual: (() => void) | null = null;
+    listen<string>("guide-label", (e) => {
+      if (e.payload) setLabel(e.payload);
+    }).then((fn) => {
+      unLabel = fn;
+    });
+    listen<DualGuideBounds>("guide-dual-bounds", (e) => {
+      if (e.payload) setDualState(e.payload);
+    }).then((fn) => {
+      unDual = fn;
+    });
+    return () => {
+      if (unLabel) unLabel();
+      if (unDual) unDual();
+    };
+  }, []);
+
+  if (dualState.dual && dualState.desktop && dualState.mobile) {
+    const dw = Math.max(1, dualState.displayW ?? window.innerWidth);
+    const dh = Math.max(1, dualState.displayH ?? window.innerHeight);
+    const d = dualState.desktop;
+    const m = dualState.mobile;
+
+    return (
+      <div className="pointer-events-none relative h-screen w-screen select-none overflow-hidden bg-transparent">
+        {/* Outer 16:9 Desktop Demarcation (Crisp Emerald Dashed Border, Zero Shading) */}
+        <div
+          style={{
+            left: `${(d.x / dw) * 100}%`,
+            top: `${(d.y / dh) * 100}%`,
+            width: `${(d.w / dw) * 100}%`,
+            height: `${(d.h / dh) * 100}%`,
+          }}
+          className="absolute border-2 border-dashed border-emerald-400/90"
+        >
+          <div className="absolute left-3 top-2 rounded-full bg-slate-950/85 px-2.5 py-0.5 text-[10px] font-semibold tracking-wide text-emerald-300 shadow">
+            16:9 Desktop Boundary
+          </div>
+        </div>
+
+        {/* Inner 9:16 Mobile Safe Zone (Crisp Rose Dashed Border, Zero Shading) */}
+        <div
+          style={{
+            left: `${(m.x / dw) * 100}%`,
+            top: `${(m.y / dh) * 100}%`,
+            width: `${(m.w / dw) * 100}%`,
+            height: `${(m.h / dh) * 100}%`,
+          }}
+          className="absolute border-2 border-dashed border-rose-500/95"
+        >
+          <div className="mx-auto mt-2 w-fit rounded-full bg-slate-950/90 px-3 py-0.5 text-[10px] font-semibold tracking-wide text-rose-300 shadow">
+            9:16 Mobile Safe Zone
+          </div>
+        </div>
       </div>
+    );
+  }
 
-      {/* Subtle rule-of-thirds crosshairs */}
-      <div className="pointer-events-none absolute inset-x-0 top-1/3 h-px bg-white/30" />
-      <div className="pointer-events-none absolute inset-x-0 top-2/3 h-px bg-white/30" />
-      <div className="pointer-events-none absolute inset-y-0 left-1/3 w-px bg-white/30" />
-      <div className="pointer-events-none absolute inset-y-0 left-2/3 w-px bg-white/30" />
-
-      <div className="mx-auto rounded-md bg-slate-950/85 px-2.5 py-0.5 font-mono text-[10px] text-slate-200">
-        Dual Mode · Click-through guide
+  return (
+    <div className="pointer-events-none relative flex h-screen w-screen select-none flex-col justify-between border-2 border-dashed border-rose-500/95 bg-transparent p-2.5">
+      <div className="mx-auto rounded-full bg-slate-950/90 px-3 py-0.5 text-[10px] font-semibold tracking-wide text-white shadow">
+        {label}
       </div>
     </div>
   );

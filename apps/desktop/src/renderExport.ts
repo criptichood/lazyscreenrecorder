@@ -1,5 +1,39 @@
 import { getAnnotationHandles } from "./annotationReducer";
-import type { Annotation, AnnotationDoc, ExportScale } from "./types";
+import type { Annotation, AnnotationDoc, ExportScale, ImageExportFormat, Point, Rect } from "./types";
+
+const baseSnapCache = new WeakMap<HTMLImageElement, HTMLCanvasElement>();
+let sharpScratchCanvas: HTMLCanvasElement | null = null;
+
+function getBaseSnap(sourceImage: HTMLImageElement): HTMLCanvasElement {
+  const cached = baseSnapCache.get(sourceImage);
+  if (
+    cached &&
+    cached.width === sourceImage.naturalWidth &&
+    cached.height === sourceImage.naturalHeight
+  ) {
+    return cached;
+  }
+  const snap = document.createElement("canvas");
+  snap.width = sourceImage.naturalWidth;
+  snap.height = sourceImage.naturalHeight;
+  const bctx = snap.getContext("2d");
+  if (bctx) {
+    bctx.drawImage(sourceImage, 0, 0, snap.width, snap.height);
+  }
+  baseSnapCache.set(sourceImage, snap);
+  return snap;
+}
+
+function getSharpScratchCanvas(w: number, h: number): HTMLCanvasElement {
+  if (!sharpScratchCanvas) {
+    sharpScratchCanvas = document.createElement("canvas");
+  }
+  if (sharpScratchCanvas.width !== w || sharpScratchCanvas.height !== h) {
+    sharpScratchCanvas.width = w;
+    sharpScratchCanvas.height = h;
+  }
+  return sharpScratchCanvas;
+}
 
 function drawArrow(
   ctx: CanvasRenderingContext2D,
@@ -87,26 +121,14 @@ function drawBlur(
   ctx.restore();
 }
 
-export function drawAnnotationsOnCanvas(
+export function drawAnnotationObjects(
   ctx: CanvasRenderingContext2D,
-  sourceImage: HTMLImageElement,
+  baseSnap: HTMLCanvasElement,
   annotations: Annotation[],
   selectedId: string | null = null,
+  viewportZoom = 1,
 ) {
-  const w = sourceImage.naturalWidth;
-  const h = sourceImage.naturalHeight;
-
-  ctx.clearRect(0, 0, w, h);
-  ctx.drawImage(sourceImage, 0, 0, w, h);
-
-  // Offscreen copy of base image for baking pixelate & blur effects accurately
-  const baseSnap = document.createElement("canvas");
-  baseSnap.width = w;
-  baseSnap.height = h;
-  const bctx = baseSnap.getContext("2d");
-  if (bctx) {
-    bctx.drawImage(sourceImage, 0, 0, w, h);
-  }
+  const invZoom = viewportZoom > 0 ? 1 / viewportZoom : 1;
 
   for (const ann of annotations) {
     switch (ann.kind) {
@@ -216,13 +238,14 @@ export function drawAnnotationsOnCanvas(
     if (selectedId && ann.id === selectedId) {
       ctx.save();
       ctx.strokeStyle = "#38bdf8";
-      ctx.lineWidth = 2;
-      ctx.setLineDash([6, 4]);
+      ctx.lineWidth = 2 * invZoom;
+      ctx.setLineDash([6 * invZoom, 4 * invZoom]);
+      const pad = 4 * invZoom;
       if ("rect" in ann) {
-        ctx.strokeRect(ann.rect.x - 4, ann.rect.y - 4, ann.rect.width + 8, ann.rect.height + 8);
+        ctx.strokeRect(ann.rect.x - pad, ann.rect.y - pad, ann.rect.width + pad * 2, ann.rect.height + pad * 2);
       } else if (ann.kind === "step_badge") {
         ctx.beginPath();
-        ctx.arc(ann.at.x, ann.at.y, ann.radius + 6, 0, Math.PI * 2);
+        ctx.arc(ann.at.x, ann.at.y, ann.radius + 6 * invZoom, 0, Math.PI * 2);
         ctx.stroke();
       } else if (ann.kind === "arrow") {
         ctx.beginPath();
@@ -232,14 +255,14 @@ export function drawAnnotationsOnCanvas(
       }
       ctx.setLineDash([]);
 
-      // Draw interactive resize / endpoint handles
+      // Draw interactive resize / endpoint handles at constant crisp screen size
       const handles = getAnnotationHandles(ann);
       for (const h of handles) {
         ctx.fillStyle = "#ffffff";
         ctx.strokeStyle = "#0284c7";
-        ctx.lineWidth = 2.5;
+        ctx.lineWidth = 2.5 * invZoom;
         ctx.beginPath();
-        ctx.arc(h.x, h.y, 7, 0, Math.PI * 2);
+        ctx.arc(h.x, h.y, 6.5 * invZoom, 0, Math.PI * 2);
         ctx.fill();
         ctx.stroke();
       }
@@ -248,14 +271,206 @@ export function drawAnnotationsOnCanvas(
   }
 }
 
+export function drawAnnotationsOnCanvas(
+  ctx: CanvasRenderingContext2D,
+  sourceImage: HTMLImageElement,
+  annotations: Annotation[],
+  selectedId: string | null = null,
+) {
+  const w = sourceImage.naturalWidth;
+  const h = sourceImage.naturalHeight;
+
+  ctx.clearRect(0, 0, w, h);
+  ctx.drawImage(sourceImage, 0, 0, w, h);
+
+  const baseSnap = getBaseSnap(sourceImage);
+  drawAnnotationObjects(ctx, baseSnap, annotations, selectedId, 1);
+}
+
+export interface StageImageLayout {
+  originX: number;
+  originY: number;
+  drawW: number;
+  drawH: number;
+}
+
 /**
- * Flatten the source image + all annotations + optional crop into sRGB PNG bytes.
+ * Compute pixel-grid-snapped image placement inside the stage viewport so 1:1 and zoomed
+ * renders never suffer from half-pixel subpixel blur or flexbox squishing.
  */
-export async function exportFlattenedPngBytes(
+export function computeStageLayout(
+  stageW: number,
+  stageH: number,
+  imgW: number,
+  imgH: number,
+  zoom: number,
+  pan: Point,
+  dpr: number,
+): StageImageLayout {
+  const safeDpr = Math.max(1, dpr);
+  const drawW = Math.round(imgW * zoom * safeDpr) / safeDpr;
+  const drawH = Math.round(imgH * zoom * safeDpr) / safeDpr;
+  const originX = Math.round(((stageW - drawW) / 2 + pan.x) * safeDpr) / safeDpr;
+  const originY = Math.round(((stageH - drawH) / 2 + pan.y) * safeDpr) / safeDpr;
+  return { originX, originY, drawW, drawH };
+}
+
+/**
+ * Render the screenshot + vector annotations directly onto a viewport-sized HiDPI canvas.
+ * - Downscaling (zoom <= 1): smooth high-quality resampling.
+ * - Upscaling (zoom > 1): 2-stage Sharp Bilinear (integer nearest-neighbor pre-scale of the
+ *   visible source sub-rect followed by high-quality draw), keeping text crisp at every zoom
+ *   level (112%, 150%, 176%, 200%, 400%) without muddy bilinear halos or uneven pixel wobble.
+ * - Vector annotations & selection handles render at full native devicePixelRatio sharpness.
+ */
+export function drawStageViewport(
+  ctx: CanvasRenderingContext2D,
+  opts: {
+    stageW: number;
+    stageH: number;
+    dpr: number;
+    sourceImage: HTMLImageElement;
+    zoom: number;
+    pan: Point;
+    annotations: Annotation[];
+    selectedId: string | null;
+    activeCrop: Rect | null;
+  },
+): StageImageLayout {
+  const { stageW, stageH, dpr, sourceImage, zoom, pan, annotations, selectedId, activeCrop } = opts;
+  const imgW = sourceImage.naturalWidth;
+  const imgH = sourceImage.naturalHeight;
+  const layout = computeStageLayout(stageW, stageH, imgW, imgH, zoom, pan, dpr);
+  const { originX, originY, drawW, drawH } = layout;
+
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, stageW, stageH);
+
+  // Subtle drop shadow behind the screenshot frame
+  ctx.save();
+  ctx.shadowColor = "rgba(0, 0, 0, 0.42)";
+  ctx.shadowBlur = 28;
+  ctx.shadowOffsetY = 10;
+  ctx.fillStyle = "#000000";
+  ctx.fillRect(originX, originY, drawW, drawH);
+  ctx.restore();
+
+  // Draw the base screenshot with zoom-appropriate filtering
+  const effectivePixelScale = zoom * dpr;
+  if (zoom <= 1.001) {
+    ctx.save();
+    ctx.imageSmoothingEnabled = Math.abs(effectivePixelScale - 1) > 0.001;
+    ctx.imageSmoothingQuality = "high";
+    ctx.drawImage(sourceImage, 0, 0, imgW, imgH, originX, originY, drawW, drawH);
+    ctx.restore();
+  } else {
+    // 2-stage Sharp Bilinear on the visible sub-rectangle only (fast & razor-sharp!)
+    const visLeft = Math.max(0, originX);
+    const visTop = Math.max(0, originY);
+    const visRight = Math.min(stageW, originX + drawW);
+    const visBottom = Math.min(stageH, originY + drawH);
+
+    if (visRight > visLeft && visBottom > visTop) {
+      const sx0 = Math.max(0, Math.floor((visLeft - originX) / zoom) - 1);
+      const sy0 = Math.max(0, Math.floor((visTop - originY) / zoom) - 1);
+      const sx1 = Math.min(imgW, Math.ceil((visRight - originX) / zoom) + 1);
+      const sy1 = Math.min(imgH, Math.ceil((visBottom - originY) / zoom) + 1);
+      const sw = sx1 - sx0;
+      const sh = sy1 - sy0;
+
+      if (sw > 0 && sh > 0) {
+        const k = Math.max(2, Math.min(8, Math.ceil(effectivePixelScale)));
+        const scratchW = sw * k;
+        const scratchH = sh * k;
+        // Guard against extreme canvas allocation on ultra-wide monitors
+        if (scratchW <= 8192 && scratchH <= 8192) {
+          const scratch = getSharpScratchCanvas(scratchW, scratchH);
+          const sctx = scratch.getContext("2d");
+          if (sctx) {
+            sctx.imageSmoothingEnabled = false;
+            sctx.clearRect(0, 0, scratchW, scratchH);
+            sctx.drawImage(sourceImage, sx0, sy0, sw, sh, 0, 0, scratchW, scratchH);
+
+            ctx.save();
+            ctx.beginPath();
+            ctx.rect(originX, originY, drawW, drawH);
+            ctx.clip();
+            ctx.imageSmoothingEnabled = true;
+            ctx.imageSmoothingQuality = "high";
+            ctx.drawImage(
+              scratch,
+              0,
+              0,
+              scratchW,
+              scratchH,
+              originX + sx0 * zoom,
+              originY + sy0 * zoom,
+              sw * zoom,
+              sh * zoom,
+            );
+            ctx.restore();
+          }
+        } else {
+          ctx.save();
+          ctx.imageSmoothingEnabled = false;
+          ctx.drawImage(sourceImage, 0, 0, imgW, imgH, originX, originY, drawW, drawH);
+          ctx.restore();
+        }
+      }
+    }
+  }
+
+  // Draw crisp vector annotations clipped to the screenshot bounds
+  const baseSnap = getBaseSnap(sourceImage);
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(originX, originY, drawW, drawH);
+  ctx.clip();
+  ctx.translate(originX, originY);
+  ctx.scale(zoom, zoom);
+
+  drawAnnotationObjects(ctx, baseSnap, annotations, selectedId, zoom);
+
+  if (activeCrop) {
+    ctx.save();
+    ctx.fillStyle = "rgba(0, 0, 0, 0.45)";
+    ctx.fillRect(0, 0, imgW, activeCrop.y);
+    ctx.fillRect(0, activeCrop.y + activeCrop.height, imgW, imgH - (activeCrop.y + activeCrop.height));
+    ctx.fillRect(0, activeCrop.y, activeCrop.x, activeCrop.height);
+    ctx.fillRect(
+      activeCrop.x + activeCrop.width,
+      activeCrop.y,
+      imgW - (activeCrop.x + activeCrop.width),
+      activeCrop.height,
+    );
+    ctx.strokeStyle = "#f43f5e";
+    ctx.lineWidth = 2.5 / zoom;
+    ctx.setLineDash([8 / zoom, 6 / zoom]);
+    ctx.strokeRect(activeCrop.x, activeCrop.y, activeCrop.width, activeCrop.height);
+    ctx.restore();
+  }
+  ctx.restore();
+
+  // Crisp 1px frame border around the screenshot
+  ctx.save();
+  ctx.strokeStyle = "rgba(255, 255, 255, 0.14)";
+  ctx.lineWidth = 1;
+  ctx.strokeRect(originX + 0.5, originY + 0.5, Math.max(0, drawW - 1), Math.max(0, drawH - 1));
+  ctx.restore();
+
+  return layout;
+}
+
+/**
+ * Flatten the source image + all annotations + optional crop into sRGB PNG, WebP, or JPEG bytes.
+ */
+export async function exportFlattenedImageBytes(
   sourceImage: HTMLImageElement,
   doc: AnnotationDoc,
   scaleFactor: number,
   exportScale: ExportScale,
+  format: ImageExportFormat = "png",
+  quality = 0.85,
 ): Promise<Uint8Array> {
   const full = document.createElement("canvas");
   full.width = sourceImage.naturalWidth;
@@ -286,7 +501,31 @@ export async function exportFlattenedPngBytes(
   octx.imageSmoothingQuality = "high";
   octx.drawImage(full, crop.x, crop.y, crop.width, crop.height, 0, 0, outW, outH);
 
-  const blob = await new Promise<Blob | null>((resolve) => out.toBlob(resolve, "image/png"));
-  if (!blob) throw new Error("Failed to encode PNG");
+  const mime =
+    format === "webp" ? "image/webp" : format === "jpg" ? "image/jpeg" : "image/png";
+  const blob = await new Promise<Blob | null>((resolve) =>
+    out.toBlob(
+      (b) => {
+        if (b) {
+          resolve(b);
+          return;
+        }
+        // Fallback to JPEG if WebP encoding is unavailable in the WebView
+        out.toBlob(resolve, "image/jpeg", quality);
+      },
+      mime,
+      format === "png" ? undefined : quality,
+    ),
+  );
+  if (!blob) throw new Error("Failed to encode image");
   return new Uint8Array(await blob.arrayBuffer());
+}
+
+export async function exportFlattenedPngBytes(
+  sourceImage: HTMLImageElement,
+  doc: AnnotationDoc,
+  scaleFactor: number,
+  exportScale: ExportScale,
+): Promise<Uint8Array> {
+  return exportFlattenedImageBytes(sourceImage, doc, scaleFactor, exportScale, "png", 1);
 }

@@ -35,6 +35,14 @@ pub enum ExportScale {
     Standard1x,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ImageExportFormat {
+    Png,
+    Webp,
+    Jpg,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct AppSettings {
@@ -44,9 +52,13 @@ pub struct AppSettings {
     pub filename_prefix: String,
     pub auto_copy_after_snip: bool,
     pub export_scale: ExportScale,
+    pub export_format: ImageExportFormat,
+    pub export_quality: u8,
     pub countdown_seconds: u8,
     pub show_cursor: bool,
     pub highlight_clicks: bool,
+    pub hide_main_window_on_record: bool,
+    pub selected_display_id: Option<u32>,
     pub selected_mic_device_id: Option<String>,
     pub save_separate_audio: bool,
     pub separate_audio_format: SeparateAudioFormat,
@@ -67,9 +79,13 @@ impl Default for AppSettings {
             filename_prefix: "Snip".to_string(),
             auto_copy_after_snip: false,
             export_scale: ExportScale::Native2x,
+            export_format: ImageExportFormat::Png,
+            export_quality: 85,
             countdown_seconds: 3,
             show_cursor: true,
             highlight_clicks: false,
+            hide_main_window_on_record: true,
+            selected_display_id: None,
             selected_mic_device_id: None,
             save_separate_audio: false,
             separate_audio_format: SeparateAudioFormat::M4a,

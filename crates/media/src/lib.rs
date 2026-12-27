@@ -25,6 +25,16 @@ pub enum MediaError {
     Json(#[from] serde_json::Error),
 }
 
+fn default_mic_gain() -> f64 {
+    1.0
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct MicMonitorSample {
+    pub level: f32,
+    pub db: f32,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum EncoderKind {
@@ -69,6 +79,10 @@ pub struct RecordingConfig {
     pub bitrate_mbps: u32,
     pub capture_mic: bool,
     pub mic_device_id: Option<String>,
+    #[serde(default = "default_mic_gain")]
+    pub mic_gain: f64,
+    #[serde(default)]
+    pub voice_limiter: bool,
     pub capture_system_audio: bool,
     pub show_cursor: bool,
     pub encoder_preference: EncoderPreference,
@@ -91,6 +105,8 @@ pub struct RecordingTelemetry {
     pub elapsed_ms: u64,
     pub mic_level: f32,
     pub system_level: f32,
+    #[serde(default)]
+    pub mic_muted: bool,
     pub dropped_frames: u64,
     pub active_encoder: String,
     pub staging_video_path: Option<String>,

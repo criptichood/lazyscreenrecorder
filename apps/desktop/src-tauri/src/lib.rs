@@ -1,4 +1,5 @@
 use std::collections::{HashMap, VecDeque};
+use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Mutex;
@@ -22,7 +23,7 @@ use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent}
 use tauri::{AppHandle, Emitter, Manager, State, WebviewUrl, WebviewWindowBuilder, WindowEvent};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 
-const MAX_RECENT_CAPTURES: usize = 20;
+const MAX_RECENT_CAPTURES: usize = 5;
 const MAX_DROPPED_IMAGE_BYTES: u64 = 50 * 1024 * 1024;
 
 static CAPTURE_SEQ: AtomicU64 = AtomicU64::new(1);
@@ -42,6 +43,8 @@ struct AppState {
     capture_pngs: Mutex<HashMap<String, Vec<u8>>>,
     #[cfg(target_os = "macos")]
     active_recording: Mutex<Option<lsr_media::macos_helper::ActiveMacOsRecording>>,
+    #[cfg(target_os = "macos")]
+    mic_monitor: Mutex<Option<lsr_media::macos_helper::ActiveMicMonitor>>,
     preview_video_path: Mutex<Option<PathBuf>>,
     settings: Mutex<AppSettings>,
     hotkey_warning: Mutex<Option<String>>,
@@ -59,6 +62,7 @@ struct CaptureMeta {
 
 #[derive(Debug, Clone, Serialize)]
 struct BootstrapState {
+    app_version: String,
     permissions: PermissionStatus,
     displays: Vec<DisplayInfo>,
     settings: AppSettings,
@@ -125,6 +129,18 @@ fn close_guide_window(app: &AppHandle) {
     }
 }
 
+fn close_countdown_window(app: &AppHandle) {
+    if let Some(win) = app.get_webview_window("countdown") {
+        let _ = win.close();
+    }
+}
+
+fn close_region_picker_window(app: &AppHandle) {
+    if let Some(win) = app.get_webview_window("region-picker") {
+        let _ = win.close();
+    }
+}
+
 fn focus_main_window(app: &AppHandle) {
     if let Some(win) = app.get_webview_window("main") {
         let _ = win.show();
@@ -150,18 +166,40 @@ fn configure_macos_overlay_window(win: &tauri::WebviewWindow) {
     }
 }
 
+#[cfg(target_os = "windows")]
+fn exclude_window_from_capture_windows(win: &tauri::WebviewWindow) {
+    #[link(name = "user32")]
+    extern "system" {
+        fn SetWindowDisplayAffinity(hwnd: isize, dw_affinity: u32) -> i32;
+    }
+    const WDA_EXCLUDEFROMCAPTURE: u32 = 0x0000_0011;
+    if let Ok(hwnd) = win.hwnd() {
+        unsafe {
+            let _ = SetWindowDisplayAffinity(hwnd.0 as isize, WDA_EXCLUDEFROMCAPTURE);
+        }
+    }
+}
+
 #[cfg(not(target_os = "macos"))]
-fn configure_macos_overlay_window(_win: &tauri::WebviewWindow) {}
+fn configure_macos_overlay_window(win: &tauri::WebviewWindow) {
+    #[cfg(target_os = "windows")]
+    exclude_window_from_capture_windows(win);
+    #[cfg(not(target_os = "windows"))]
+    let _ = win;
+}
 
 #[cfg(target_os = "macos")]
 fn configure_macos_guide_window(win: &tauri::WebviewWindow) {
-    use objc2_app_kit::{NSWindow, NSWindowCollectionBehavior};
+    use objc2_app_kit::{NSColor, NSWindow, NSWindowCollectionBehavior};
 
     if let Ok(ns_win_ptr) = win.ns_window() {
         unsafe {
             let ns_win = &*(ns_win_ptr as *const NSWindow);
             ns_win.setLevel(1000);
-            ns_win.setAlphaValue(0.32);
+            ns_win.setOpaque(false);
+            ns_win.setBackgroundColor(Some(&NSColor::clearColor()));
+            ns_win.setHasShadow(false);
+            ns_win.setAlphaValue(0.96);
             ns_win.setIgnoresMouseEvents(true);
             ns_win.setCollectionBehavior(
                 NSWindowCollectionBehavior::CanJoinAllSpaces
@@ -175,15 +213,18 @@ fn configure_macos_guide_window(win: &tauri::WebviewWindow) {
 #[cfg(not(target_os = "macos"))]
 fn configure_macos_guide_window(win: &tauri::WebviewWindow) {
     let _ = win.set_ignore_cursor_events(true);
+    #[cfg(target_os = "windows")]
+    exclude_window_from_capture_windows(win);
 }
 
-fn open_pill_window(app: &AppHandle) {
+fn open_pill_window(app: &AppHandle, anchor_x: f64, anchor_y: f64) {
     close_pill_window(app);
     let url = WebviewUrl::App(PathBuf::from("index.html?mode=pill"));
     if let Ok(win) = WebviewWindowBuilder::new(app, "pill", url)
         .title("Recording")
-        .inner_size(310.0, 56.0)
-        .position(40.0, 48.0)
+        .inner_size(316.0, 46.0)
+        .position(anchor_x, anchor_y)
+        .transparent(true)
         .decorations(false)
         .always_on_top(true)
         .resizable(false)
@@ -220,7 +261,8 @@ fn trigger_region_snip(app: &AppHandle) -> Result<(), String> {
     if let Some(main) = app.get_webview_window("main") {
         let _ = main.hide();
     }
-    std::thread::sleep(std::time::Duration::from_millis(120));
+    // Wait long enough for macOS WindowServer compositor to fully remove the Studio window
+    std::thread::sleep(std::time::Duration::from_millis(320));
 
     let windows = state.backend.list_windows().unwrap_or_default();
 
@@ -319,6 +361,7 @@ fn get_bootstrap_state(state: State<'_, AppState>) -> Result<BootstrapState, Str
         .or_else(|| recent_captures.first().cloned());
 
     Ok(BootstrapState {
+        app_version: lsr_core::APP_VERSION.to_string(),
         permissions,
         displays,
         settings,
@@ -488,7 +531,8 @@ fn capture_fullscreen_snip(
     if let Some(main) = app.get_webview_window("main") {
         let _ = main.hide();
     }
-    std::thread::sleep(std::time::Duration::from_millis(120));
+    // Wait long enough for macOS WindowServer compositor to fully remove the Studio window
+    std::thread::sleep(std::time::Duration::from_millis(320));
 
     let frame = state
         .backend
@@ -592,6 +636,97 @@ fn copy_png_to_clipboard(png_bytes: Vec<u8>) -> Result<(), String> {
 }
 
 #[tauri::command]
+async fn save_image_dialog(
+    window: tauri::Window,
+    state: State<'_, AppState>,
+    bytes: Vec<u8>,
+    format: String,
+    prefix: Option<String>,
+) -> Result<Option<String>, String> {
+    let ext = match format.to_ascii_lowercase().as_str() {
+        "webp" => "webp",
+        "jpg" | "jpeg" => "jpg",
+        _ => "png",
+    };
+    let filter_name = match ext {
+        "webp" => "WebP Image",
+        "jpg" => "JPEG Image",
+        _ => "PNG Image",
+    };
+
+    let (default_dir, stem) = {
+        let settings = state.settings.lock().map_err(|e| e.to_string())?;
+        let dir = resolve_existing_dir(settings.default_save_dir.as_deref());
+        let p = prefix.unwrap_or_else(|| settings.filename_prefix.clone());
+        let stem = default_capture_stem(&sanitize_filename_stem(&p));
+        (dir, stem)
+    };
+
+    let file = rfd::AsyncFileDialog::new()
+        .set_parent(&window)
+        .set_directory(&default_dir)
+        .set_file_name(format!("{stem}.{ext}"))
+        .add_filter(filter_name, &[ext])
+        .save_file()
+        .await;
+
+    let Some(handle) = file else {
+        return Ok(None);
+    };
+
+    let path = handle.path().to_path_buf();
+    ensure_safe_extension(&path)?;
+    std::fs::write(&path, &bytes).map_err(|e| format!("Failed to save image: {e}"))?;
+    Ok(Some(path.display().to_string()))
+}
+
+#[tauri::command]
+async fn pick_save_directory(
+    window: tauri::Window,
+    state: State<'_, AppState>,
+) -> Result<Option<String>, String> {
+    let default_dir = {
+        let settings = state.settings.lock().map_err(|e| e.to_string())?;
+        resolve_existing_dir(settings.default_save_dir.as_deref())
+    };
+    let folder = rfd::AsyncFileDialog::new()
+        .set_parent(&window)
+        .set_directory(&default_dir)
+        .pick_folder()
+        .await;
+    Ok(folder.map(|h| h.path().display().to_string()))
+}
+
+#[tauri::command]
+fn open_external_url(url: String) -> Result<(), String> {
+    if !url.starts_with("https://") {
+        return Err("Only https:// links are allowed".into());
+    }
+    #[cfg(target_os = "macos")]
+    {
+        std::process::Command::new("open")
+            .arg(&url)
+            .status()
+            .map_err(|e| format!("Failed to open URL: {e}"))?;
+    }
+    #[cfg(target_os = "windows")]
+    {
+        std::process::Command::new("cmd")
+            .args(["/C", "start", "", &url])
+            .status()
+            .map_err(|e| format!("Failed to open URL: {e}"))?;
+    }
+    #[cfg(target_os = "linux")]
+    {
+        std::process::Command::new("xdg-open")
+            .arg(&url)
+            .status()
+            .map_err(|e| format!("Failed to open URL: {e}"))?;
+    }
+    Ok(())
+}
+
+#[tauri::command]
 async fn save_png_dialog(
     window: tauri::Window,
     state: State<'_, AppState>,
@@ -688,24 +823,100 @@ fn start_recording(
 
     #[cfg(target_os = "macos")]
     {
+        // Stop pre-record mic monitor so the recording session owns the microphone cleanly
+        if let Ok(mut mon) = state.mic_monitor.lock() {
+            if let Some(m) = mon.take() {
+                m.stop();
+            }
+        }
         let mut guard = state.active_recording.lock().map_err(|e| e.to_string())?;
         if guard.is_some() {
             return Err("A recording is already in progress.".into());
         }
         let staging = StagingManager::default_dir().map_err(|e| e.to_string())?;
         let app_for_events = app.clone();
+        let app_for_errors = app.clone();
         let rec = lsr_media::macos_helper::ActiveMacOsRecording::start(
             &config,
             &staging,
             move |telemetry| {
                 let _ = app_for_events.emit("recording-telemetry", &telemetry);
             },
+            move |err_msg| {
+                // Clear active_recording handle immediately so UI & macOS state stay in sync
+                let st = app_for_errors.state::<AppState>();
+                if let Ok(mut g) = st.active_recording.lock() {
+                    let _ = g.take();
+                }
+                close_pill_window(&app_for_errors);
+                close_guide_window(&app_for_errors);
+                focus_main_window(&app_for_errors);
+                let _ = app_for_errors.emit("recording-failed", &err_msg);
+            },
         )
         .map_err(|e| e.to_string())?;
         *guard = Some(rec);
         drop(guard);
 
-        open_pill_window(&app);
+        // Minimize (not hide!) main Studio window during recording so the user can always
+        // click the Dock icon or pill button to bring the app back up at any time.
+        let should_minimize = state
+            .settings
+            .lock()
+            .map(|s| s.hide_main_window_on_record)
+            .unwrap_or(true);
+        if should_minimize {
+            if let Some(main) = app.get_webview_window("main") {
+                let _ = main.minimize();
+            }
+        }
+
+        // Position floating recording pill OUTSIDE the active recording region (below, above,
+        // or to the right/left side for tall portrait frames) so it never blocks your UI.
+        let pill_w = 316.0;
+        let pill_h = 46.0;
+        let (pill_x, pill_y) = state
+            .backend
+            .list_displays()
+            .ok()
+            .and_then(|list| list.into_iter().find(|d| d.id == config.display_id))
+            .map(|d| {
+                let dx = d.logical_bounds.x as f64;
+                let dy = d.logical_bounds.y as f64;
+                let dw = d.logical_bounds.width as f64;
+                let dh = d.logical_bounds.height as f64;
+                if let Some(r) = config.crop_rect {
+                    let rx = dx + r.x as f64;
+                    let ry = dy + r.y as f64;
+                    let rw = r.width as f64;
+                    let rh = r.height as f64;
+                    let below = ry + rh + 12.0;
+                    let above = ry - pill_h - 12.0;
+                    let right = rx + rw + 14.0;
+                    let left = rx - pill_w - 14.0;
+
+                    if below + pill_h <= dy + dh - 12.0 {
+                        let cx = (rx + (rw - pill_w) / 2.0).clamp(dx + 12.0, dx + dw - pill_w - 12.0);
+                        (cx, below)
+                    } else if above >= dy + 28.0 {
+                        let cx = (rx + (rw - pill_w) / 2.0).clamp(dx + 12.0, dx + dw - pill_w - 12.0);
+                        (cx, above)
+                    } else if right + pill_w <= dx + dw - 12.0 {
+                        (right, (ry + 16.0).max(dy + 36.0))
+                    } else if left >= dx + 12.0 {
+                        (left, (ry + 16.0).max(dy + 36.0))
+                    } else {
+                        ((rx + (rw - pill_w) / 2.0).clamp(dx + 12.0, dx + dw - pill_w - 12.0), dy + 36.0)
+                    }
+                } else {
+                    let cx = dx + (dw - pill_w) / 2.0;
+                    let cy = dy + dh - pill_h - 24.0;
+                    (cx, cy)
+                }
+            })
+            .unwrap_or((40.0, 48.0));
+
+        open_pill_window(&app, pill_x, pill_y);
         let _ = app.emit("recording-started", ());
         Ok(())
     }
@@ -721,6 +932,12 @@ fn start_recording(
 fn pause_recording(state: State<'_, AppState>) -> Result<(), String> {
     #[cfg(target_os = "macos")]
     {
+        // Stop pre-record mic monitor so the recording session owns the microphone cleanly
+        if let Ok(mut mon) = state.mic_monitor.lock() {
+            if let Some(m) = mon.take() {
+                m.stop();
+            }
+        }
         let mut guard = state.active_recording.lock().map_err(|e| e.to_string())?;
         let rec = guard
             .as_mut()
@@ -738,6 +955,12 @@ fn pause_recording(state: State<'_, AppState>) -> Result<(), String> {
 fn resume_recording(state: State<'_, AppState>) -> Result<(), String> {
     #[cfg(target_os = "macos")]
     {
+        // Stop pre-record mic monitor so the recording session owns the microphone cleanly
+        if let Ok(mut mon) = state.mic_monitor.lock() {
+            if let Some(m) = mon.take() {
+                m.stop();
+            }
+        }
         let mut guard = state.active_recording.lock().map_err(|e| e.to_string())?;
         let rec = guard
             .as_mut()
@@ -752,7 +975,107 @@ fn resume_recording(state: State<'_, AppState>) -> Result<(), String> {
 }
 
 #[tauri::command]
-fn stop_recording(app: AppHandle, state: State<'_, AppState>) -> Result<CompletedRecording, String> {
+fn set_mic_muted(state: State<'_, AppState>, muted: bool) -> Result<(), String> {
+    #[cfg(target_os = "macos")]
+    {
+        let mut guard = state.active_recording.lock().map_err(|e| e.to_string())?;
+        let rec = guard
+            .as_mut()
+            .ok_or_else(|| "No active recording".to_string())?;
+        rec.set_mic_muted(muted).map_err(|e| e.to_string())
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = (state, muted);
+        Ok(())
+    }
+}
+
+#[tauri::command]
+fn start_mic_monitor(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    device_id: Option<String>,
+    gain: Option<f64>,
+) -> Result<(), String> {
+    #[cfg(target_os = "macos")]
+    {
+        // Do not overlap with an active recording
+        if let Ok(rec) = state.active_recording.lock() {
+            if rec.is_some() {
+                return Ok(());
+            }
+        }
+        let mut guard = state.mic_monitor.lock().map_err(|e| e.to_string())?;
+        if let Some(old) = guard.take() {
+            old.stop();
+        }
+        let app_ev = app.clone();
+        let mon = lsr_media::macos_helper::ActiveMicMonitor::start(
+            device_id.as_deref(),
+            gain.unwrap_or(1.0),
+            move |sample| {
+                let _ = app_ev.emit("mic-monitor-level", &sample);
+            },
+        )
+        .map_err(|e| e.to_string())?;
+        *guard = Some(mon);
+        Ok(())
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = (app, state, device_id, gain);
+        Ok(())
+    }
+}
+
+#[tauri::command]
+fn update_mic_monitor_gain(state: State<'_, AppState>, gain: f64) -> Result<(), String> {
+    #[cfg(target_os = "macos")]
+    {
+        if let Ok(mut guard) = state.mic_monitor.lock() {
+            if let Some(mon) = guard.as_mut() {
+                let _ = mon.set_gain(gain);
+            }
+        }
+        Ok(())
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = (state, gain);
+        Ok(())
+    }
+}
+
+#[tauri::command]
+fn stop_mic_monitor(state: State<'_, AppState>) -> Result<(), String> {
+    #[cfg(target_os = "macos")]
+    {
+        if let Ok(mut guard) = state.mic_monitor.lock() {
+            if let Some(old) = guard.take() {
+                old.stop();
+            }
+        }
+        Ok(())
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = state;
+        Ok(())
+    }
+}
+
+#[tauri::command]
+fn show_main_window(app: AppHandle) -> Result<(), String> {
+    focus_main_window(&app);
+    Ok(())
+}
+
+#[tauri::command]
+async fn stop_recording(
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<CompletedRecording, String> {
     #[cfg(target_os = "macos")]
     {
         let rec = {
@@ -761,13 +1084,30 @@ fn stop_recording(app: AppHandle, state: State<'_, AppState>) -> Result<Complete
                 .take()
                 .ok_or_else(|| "No active recording".to_string())?
         };
-        let completed = rec.stop().map_err(|e| e.to_string())?;
-        if let Ok(mut pv) = state.preview_video_path.lock() {
-            *pv = Some(PathBuf::from(&completed.video_path));
-        }
+        let _ = app.emit("recording-finalizing", ());
+        let stop_res = tauri::async_runtime::spawn_blocking(move || rec.stop())
+            .await
+            .map_err(|e| format!("Stop task failed: {e}"));
+
         close_pill_window(&app);
         close_guide_window(&app);
         focus_main_window(&app);
+
+        let completed = match stop_res {
+            Ok(Ok(c)) => c,
+            Ok(Err(e)) => {
+                let msg = e.to_string();
+                let _ = app.emit("recording-failed", &msg);
+                return Err(msg);
+            }
+            Err(msg) => {
+                let _ = app.emit("recording-failed", &msg);
+                return Err(msg);
+            }
+        };
+        if let Ok(mut pv) = state.preview_video_path.lock() {
+            *pv = Some(PathBuf::from(&completed.video_path));
+        }
         let _ = app.emit("recording-completed", &completed);
         Ok(completed)
     }
@@ -778,6 +1118,18 @@ fn stop_recording(app: AppHandle, state: State<'_, AppState>) -> Result<Complete
     }
 }
 
+fn verify_staged_file(path_str: &str) -> Result<PathBuf, String> {
+    let mgr = StagingManager::default_dir().map_err(|e| e.to_string())?;
+    let canon_dir = std::fs::canonicalize(mgr.dir())
+        .map_err(|e| format!("Failed to resolve staging directory: {e}"))?;
+    let canon_file = std::fs::canonicalize(Path::new(path_str))
+        .map_err(|e| format!("Staged file not found: {e}"))?;
+    if !canon_file.starts_with(&canon_dir) || !canon_file.is_file() {
+        return Err("Refusing to read file outside LazyScreenRecorder staging directory".into());
+    }
+    Ok(canon_file)
+}
+
 #[tauri::command]
 async fn save_recording_dialog(
     window: tauri::Window,
@@ -785,10 +1137,34 @@ async fn save_recording_dialog(
     video_path: String,
     separate_audio_path: Option<String>,
 ) -> Result<Option<serde_json::Value>, String> {
+    let safe_video = verify_staged_file(&video_path)?;
+    let safe_audio = match separate_audio_path {
+        Some(ref p) => Some(verify_staged_file(p)?),
+        None => None,
+    };
+
+    let mode_tag = safe_video
+        .file_name()
+        .and_then(|n| n.to_str())
+        .map(|name| {
+            if name.contains("portrait") {
+                "Recording_portrait"
+            } else if name.contains("landscape") {
+                "Recording_landscape"
+            } else if name.contains("region") {
+                "Recording_region"
+            } else if name.contains("dual") {
+                "Recording_dual"
+            } else {
+                "Recording"
+            }
+        })
+        .unwrap_or("Recording");
+
     let (default_dir, stem) = {
         let settings = state.settings.lock().map_err(|e| e.to_string())?;
         let dir = resolve_existing_dir(settings.default_save_dir.as_deref());
-        let stem = default_capture_stem("Recording");
+        let stem = default_capture_stem(mode_tag);
         (dir, stem)
     };
 
@@ -806,32 +1182,105 @@ async fn save_recording_dialog(
 
     let dest_video = handle.path().to_path_buf();
     ensure_safe_extension(&dest_video)?;
-    std::fs::copy(&video_path, &dest_video)
+    std::fs::copy(&safe_video, &dest_video)
         .map_err(|e| format!("Failed to save video file: {e}"))?;
 
     let mut saved_audio: Option<String> = None;
-    if let Some(ref src_audio) = separate_audio_path {
-        let src_p = Path::new(src_audio);
-        if src_p.is_file() {
-            let ext = src_p
-                .extension()
-                .and_then(|e| e.to_str())
-                .unwrap_or("m4a");
-            let audio_stem = dest_video
-                .file_stem()
-                .and_then(|s| s.to_str())
-                .unwrap_or("Recording");
-            let dest_audio = dest_video.with_file_name(format!("{audio_stem}_audio.{ext}"));
-            std::fs::copy(src_p, &dest_audio)
-                .map_err(|e| format!("Video saved, but failed to save separate audio: {e}"))?;
-            saved_audio = Some(dest_audio.display().to_string());
-        }
+    if let Some(ref src_p) = safe_audio {
+        let ext = src_p
+            .extension()
+            .and_then(|e| e.to_str())
+            .unwrap_or("m4a");
+        let audio_stem = dest_video
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .unwrap_or("Recording");
+        let dest_audio = dest_video.with_file_name(format!("{audio_stem}_audio.{ext}"));
+        std::fs::copy(src_p, &dest_audio)
+            .map_err(|e| format!("Video saved, but failed to save separate audio: {e}"))?;
+        saved_audio = Some(dest_audio.display().to_string());
     }
 
     if let Ok(mgr) = StagingManager::default_dir() {
-        let _ = mgr.remove_staged_file(Path::new(&video_path));
-        if let Some(ref src_audio) = separate_audio_path {
-            let _ = mgr.remove_staged_file(Path::new(src_audio));
+        let _ = mgr.remove_staged_file(&safe_video);
+        if let Some(ref src_p) = safe_audio {
+            let _ = mgr.remove_staged_file(src_p);
+        }
+    }
+
+    Ok(Some(serde_json::json!({
+        "video_path": dest_video.display().to_string(),
+        "audio_path": saved_audio,
+    })))
+}
+
+/// Save a staged recording directly to the user's configured `default_save_dir` without
+/// prompting a Save As dialog. Falls back to `save_recording_dialog` if no folder is configured.
+#[tauri::command]
+async fn quick_save_recording(
+    window: tauri::Window,
+    state: State<'_, AppState>,
+    video_path: String,
+    separate_audio_path: Option<String>,
+) -> Result<Option<serde_json::Value>, String> {
+    let configured_dir = {
+        let settings = state.settings.lock().map_err(|e| e.to_string())?;
+        settings.default_save_dir.clone()
+    };
+
+    let Some(dir_str) = configured_dir.filter(|s| !s.trim().is_empty()) else {
+        return save_recording_dialog(window, state, video_path, separate_audio_path).await;
+    };
+
+    let safe_video = verify_staged_file(&video_path)?;
+    let safe_audio = match separate_audio_path {
+        Some(ref p) => Some(verify_staged_file(p)?),
+        None => None,
+    };
+
+    let dest_dir = PathBuf::from(&dir_str);
+    std::fs::create_dir_all(&dest_dir)
+        .map_err(|e| format!("Cannot create configured save folder: {e}"))?;
+
+    let mode_tag = safe_video
+        .file_name()
+        .and_then(|n| n.to_str())
+        .map(|name| {
+            if name.contains("portrait") {
+                "Recording_portrait"
+            } else if name.contains("landscape") {
+                "Recording_landscape"
+            } else if name.contains("region") {
+                "Recording_region"
+            } else if name.contains("dual") {
+                "Recording_dual"
+            } else {
+                "Recording"
+            }
+        })
+        .unwrap_or("Recording");
+
+    let stem = default_capture_stem(mode_tag);
+    let dest_video = dest_dir.join(format!("{stem}.mp4"));
+    std::fs::copy(&safe_video, &dest_video)
+        .map_err(|e| format!("Failed to save video to {}: {e}", dest_dir.display()))?;
+
+    let mut saved_audio: Option<String> = None;
+    if let Some(ref src_p) = safe_audio {
+        let ext = src_p
+            .extension()
+            .and_then(|e| e.to_str())
+            .unwrap_or("m4a");
+        let dest_audio = dest_dir.join(format!("{stem}_audio.{ext}"));
+        std::fs::copy(src_p, &dest_audio)
+            .map_err(|e| format!("Video saved, but failed to save separate audio: {e}"))?;
+        saved_audio = Some(dest_audio.display().to_string());
+    }
+
+    if let Ok(mgr) = StagingManager::default_dir() {
+        let _ = mgr.remove_staged_file(&safe_video);
+        if let Some(ref src_p) = safe_audio {
+            let _ = mgr.remove_staged_file(src_p);
         }
     }
 
@@ -842,11 +1291,118 @@ async fn save_recording_dialog(
 }
 
 #[tauri::command]
+fn load_preview_video(state: State<'_, AppState>, path: String) -> Result<bool, String> {
+    let target = PathBuf::from(&path);
+    if !target.is_file() {
+        return Err("Video file no longer exists on disk".into());
+    }
+    let canon = std::fs::canonicalize(&target).map_err(|e| format!("Invalid video path: {e}"))?;
+
+    // Allow previewing files strictly inside staging OR the user's save directory / Desktop
+    let in_staging = StagingManager::default_dir()
+        .ok()
+        .and_then(|m| std::fs::canonicalize(m.dir()).ok())
+        .map(|d| canon.starts_with(&d))
+        .unwrap_or(false);
+    let in_save_dir = {
+        let settings = state.settings.lock().map_err(|e| e.to_string())?;
+        let dir = resolve_existing_dir(settings.default_save_dir.as_deref());
+        std::fs::canonicalize(dir)
+            .map(|d| canon.starts_with(&d))
+            .unwrap_or(false)
+    };
+    if !in_staging && !in_save_dir {
+        return Err("Refusing to preview file outside staging or configured save folder".into());
+    }
+    if let Ok(mut pv) = state.preview_video_path.lock() {
+        *pv = Some(canon);
+    }
+    Ok(true)
+}
+
+#[tauri::command]
+fn list_saved_recordings(state: State<'_, AppState>) -> Result<Vec<OrphanedRecording>, String> {
+    let dir = {
+        let settings = state.settings.lock().map_err(|e| e.to_string())?;
+        resolve_existing_dir(settings.default_save_dir.as_deref())
+    };
+    let Ok(entries) = std::fs::read_dir(&dir) else {
+        return Ok(Vec::new());
+    };
+    let mut out = Vec::new();
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.extension().and_then(|e| e.to_str()) != Some("mp4") {
+            continue;
+        }
+        let name = path
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or("")
+            .to_string();
+        if !name.starts_with("Recording") && !name.starts_with("DualRecording") {
+            continue;
+        }
+        let Ok(meta) = entry.metadata() else { continue };
+        if meta.len() < 1024 {
+            continue;
+        }
+        let modified = meta
+            .modified()
+            .ok()
+            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+            .map(|d| d.as_secs())
+            .unwrap_or(0);
+        out.push(OrphanedRecording {
+            path: path.display().to_string(),
+            filename: name,
+            size_bytes: meta.len(),
+            modified_epoch_secs: modified,
+        });
+    }
+    out.sort_by(|a, b| b.modified_epoch_secs.cmp(&a.modified_epoch_secs));
+    out.truncate(20);
+    Ok(out)
+}
+
+#[tauri::command]
+fn reveal_in_finder(path: String) -> Result<(), String> {
+    let target = PathBuf::from(&path);
+    if !target.exists() {
+        return Err("File not found on disk".into());
+    }
+    #[cfg(target_os = "macos")]
+    {
+        std::process::Command::new("open")
+            .args(["-R", &path])
+            .status()
+            .map_err(|e| format!("Failed to reveal in Finder: {e}"))?;
+    }
+    #[cfg(target_os = "windows")]
+    {
+        std::process::Command::new("explorer")
+            .arg(format!("/select,{path}"))
+            .status()
+            .map_err(|e| format!("Failed to reveal in Explorer: {e}"))?;
+    }
+    #[cfg(target_os = "linux")]
+    {
+        let dir = target.parent().unwrap_or(Path::new("."));
+        std::process::Command::new("xdg-open")
+            .arg(dir)
+            .status()
+            .map_err(|e| format!("Failed to open folder: {e}"))?;
+    }
+    Ok(())
+}
+
+#[tauri::command]
 fn show_portrait_guide(
     app: AppHandle,
     state: State<'_, AppState>,
     display_id: u32,
     offset_ratio: f64,
+    outer_rect: Option<Rect>,
 ) -> Result<(), String> {
     let displays = state.backend.list_displays().map_err(|e| e.to_string())?;
     let d = displays
@@ -854,27 +1410,49 @@ fn show_portrait_guide(
         .find(|d| d.id == display_id)
         .ok_or_else(|| format!("Display {display_id} not found"))?;
 
-    let crop = dual_mode_portrait_crop(
-        d.logical_bounds.width,
-        d.logical_bounds.height,
-        offset_ratio,
-    );
-    let gx = (d.logical_bounds.x + crop.x) as f64;
-    let gy = (d.logical_bounds.y + crop.y) as f64;
-    let gw = crop.width as f64;
-    let gh = crop.height as f64;
+    let bounds = outer_rect.unwrap_or(Rect {
+        x: 0,
+        y: 0,
+        width: d.logical_bounds.width.max(1),
+        height: d.logical_bounds.height.max(1),
+    });
+    let dw = bounds.width.max(64);
+    let dh = bounds.height.max(64);
+
+    // Outer 16:9 Desktop demarcation rect inside the chosen bounds
+    let desk = lsr_core::geometry::centered_16x9_crop(dw, dh);
+    // Inner 9:16 Mobile Safe Zone demarcation rect at offset_ratio
+    let mob = dual_mode_portrait_crop(dw, dh, offset_ratio);
+
+    let payload = serde_json::json!({
+        "dual": true,
+        "displayW": dw,
+        "displayH": dh,
+        "desktop": { "x": desk.x, "y": desk.y, "w": desk.width, "h": desk.height },
+        "mobile": { "x": mob.x, "y": mob.y, "w": mob.width, "h": mob.height },
+    });
+
+    let gx = (d.logical_bounds.x + bounds.x) as f64;
+    let gy = (d.logical_bounds.y + bounds.y) as f64;
+    let gw = dw as f64;
+    let gh = dh as f64;
 
     if let Some(existing) = app.get_webview_window("guide") {
         let _ = existing.set_position(tauri::LogicalPosition::new(gx, gy));
         let _ = existing.set_size(tauri::LogicalSize::new(gw, gh));
+        let _ = app.emit("guide-dual-bounds", &payload);
         return Ok(());
     }
 
-    let url = WebviewUrl::App(PathBuf::from("index.html?mode=guide"));
+    let url = WebviewUrl::App(PathBuf::from(format!(
+        "index.html?mode=guide&dual=1&dw={dw}&dh={dh}&dx={}&dy={}&dwd={}&dht={}&mx={}&my={}&mw={}&mh={}",
+        desk.x, desk.y, desk.width, desk.height, mob.x, mob.y, mob.width, mob.height
+    )));
     let win = WebviewWindowBuilder::new(&app, "guide", url)
-        .title("9:16 Safe Zone")
+        .title("Dual Mode Guides")
         .position(gx, gy)
         .inner_size(gw, gh)
+        .transparent(true)
         .decorations(false)
         .always_on_top(true)
         .resizable(false)
@@ -895,6 +1473,209 @@ fn hide_portrait_guide(app: AppHandle) -> Result<(), String> {
 }
 
 #[tauri::command]
+fn show_recording_frame(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    display_id: u32,
+    rect: Option<Rect>,
+    label: String,
+) -> Result<(), String> {
+    let displays = state.backend.list_displays().map_err(|e| e.to_string())?;
+    let d = displays
+        .into_iter()
+        .find(|d| d.id == display_id)
+        .ok_or_else(|| format!("Display {display_id} not found"))?;
+
+    let target = rect.unwrap_or(Rect {
+        x: 0,
+        y: 0,
+        width: d.logical_bounds.width,
+        height: d.logical_bounds.height,
+    });
+    let gx = (d.logical_bounds.x + target.x) as f64;
+    let gy = (d.logical_bounds.y + target.y) as f64;
+    let gw = (target.width.max(64)) as f64;
+    let gh = (target.height.max(64)) as f64;
+
+    if let Some(existing) = app.get_webview_window("guide") {
+        let _ = existing.set_position(tauri::LogicalPosition::new(gx, gy));
+        let _ = existing.set_size(tauri::LogicalSize::new(gw, gh));
+        let _ = app.emit("guide-dual-bounds", serde_json::json!({ "dual": false }));
+        let _ = app.emit("guide-label", &label);
+        return Ok(());
+    }
+
+    let encoded_label = label.replace(' ', "%20");
+    let url = WebviewUrl::App(PathBuf::from(format!(
+        "index.html?mode=guide&label={encoded_label}"
+    )));
+    let win = WebviewWindowBuilder::new(&app, "guide", url)
+        .title("Recording Region")
+        .position(gx, gy)
+        .inner_size(gw, gh)
+        .transparent(true)
+        .decorations(false)
+        .always_on_top(true)
+        .resizable(false)
+        .skip_taskbar(true)
+        .focused(false)
+        .build()
+        .map_err(|e| format!("Failed to open recording frame indicator: {e}"))?;
+
+    let _ = win.set_ignore_cursor_events(true);
+    configure_macos_guide_window(&win);
+    Ok(())
+}
+
+#[tauri::command]
+fn show_countdown_overlay(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    display_id: u32,
+    value: u8,
+) -> Result<(), String> {
+    if let Some(existing) = app.get_webview_window("countdown") {
+        let _ = existing.show();
+        let _ = app.emit("countdown-tick", value);
+        return Ok(());
+    }
+    let displays = state.backend.list_displays().map_err(|e| e.to_string())?;
+    let d = displays
+        .iter()
+        .find(|d| d.id == display_id)
+        .cloned()
+        .or_else(|| displays.first().cloned())
+        .ok_or_else(|| "No active display found".to_string())?;
+
+    let size = 220.0;
+    let cx = d.logical_bounds.x as f64 + (d.logical_bounds.width as f64 - size) / 2.0;
+    let cy = d.logical_bounds.y as f64 + (d.logical_bounds.height as f64 - size) / 2.0;
+
+    let url = WebviewUrl::App(PathBuf::from(format!(
+        "index.html?mode=countdown&value={value}"
+    )));
+    let win = WebviewWindowBuilder::new(&app, "countdown", url)
+        .title("Countdown")
+        .position(cx, cy)
+        .inner_size(size, size)
+        .decorations(false)
+        .always_on_top(true)
+        .resizable(false)
+        .skip_taskbar(true)
+        .focused(false)
+        .build()
+        .map_err(|e| format!("Failed to open countdown overlay: {e}"))?;
+
+    let _ = win.set_ignore_cursor_events(true);
+    configure_macos_overlay_window(&win);
+    Ok(())
+}
+
+#[tauri::command]
+fn hide_countdown_overlay(app: AppHandle) -> Result<(), String> {
+    close_countdown_window(&app);
+    Ok(())
+}
+
+#[tauri::command]
+fn open_region_picker(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    display_id: u32,
+    framing_mode: Option<String>,
+    auto_start: Option<bool>,
+    offset_ratio: Option<f64>,
+) -> Result<(), String> {
+    let perms = state.backend.permissions();
+    if !perms.screen_recording {
+        return Err("Screen Recording permission is required to pick a recording region.".into());
+    }
+    let displays = state.backend.list_displays().map_err(|e| e.to_string())?;
+    let d = displays
+        .iter()
+        .find(|d| d.id == display_id)
+        .cloned()
+        .or_else(|| displays.first().cloned())
+        .ok_or_else(|| "Display not found".to_string())?;
+
+    close_guide_window(&app);
+    if let Some(main) = app.get_webview_window("main") {
+        let _ = main.minimize();
+    }
+    // Wait long enough for macOS WindowServer compositor to remove the Studio window
+    std::thread::sleep(std::time::Duration::from_millis(320));
+
+    let frame = state
+        .backend
+        .capture_display(d.id)
+        .map_err(|e| e.to_string())?;
+    let png = frame.to_png_bytes().map_err(|e| e.to_string())?;
+    {
+        let mut guard = state.frozen_pngs.lock().map_err(|e| e.to_string())?;
+        guard.insert(d.id, png);
+    }
+
+    close_region_picker_window(&app);
+    let fm = framing_mode.unwrap_or_else(|| "custom_region".to_string());
+    let auto_flag = if auto_start.unwrap_or(false) { 1 } else { 0 };
+    let off = offset_ratio.unwrap_or(0.0);
+    let url = WebviewUrl::App(PathBuf::from(format!(
+        "index.html?mode=region-picker&displayId={}&scale={}&framing={fm}&autoStart={auto_flag}&offset={off}",
+        d.id, d.scale_factor
+    )));
+    let win = WebviewWindowBuilder::new(&app, "region-picker", url)
+        .title("Select Recording Region")
+        .position(d.logical_bounds.x as f64, d.logical_bounds.y as f64)
+        .inner_size(d.logical_bounds.width as f64, d.logical_bounds.height as f64)
+        .decorations(false)
+        .always_on_top(true)
+        .resizable(false)
+        .skip_taskbar(true)
+        .build()
+        .map_err(|e| format!("Failed to open region picker: {e}"))?;
+
+    configure_macos_overlay_window(&win);
+    Ok(())
+}
+
+#[tauri::command]
+fn commit_recording_region(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    rect: Rect,
+    auto_start: Option<bool>,
+    offset_ratio: Option<f64>,
+) -> Result<(), String> {
+    close_region_picker_window(&app);
+    if let Ok(mut guard) = state.frozen_pngs.lock() {
+        guard.clear();
+    }
+    let start_now = auto_start.unwrap_or(false);
+    if !start_now {
+        focus_main_window(&app);
+    }
+    let _ = app.emit(
+        "recording-region-selected",
+        serde_json::json!({
+            "rect": rect,
+            "auto_start": start_now,
+            "offset_ratio": offset_ratio,
+        }),
+    );
+    Ok(())
+}
+
+#[tauri::command]
+fn cancel_region_picker(app: AppHandle, state: State<'_, AppState>) -> Result<(), String> {
+    close_region_picker_window(&app);
+    if let Ok(mut guard) = state.frozen_pngs.lock() {
+        guard.clear();
+    }
+    focus_main_window(&app);
+    Ok(())
+}
+
+#[tauri::command]
 async fn export_dual_dialog(
     window: tauri::Window,
     state: State<'_, AppState>,
@@ -909,6 +1690,16 @@ async fn export_dual_dialog(
     mobile_height: u32,
     mobile_offset_ratio: f64,
 ) -> Result<Option<DualExportResult>, String> {
+    let safe_master = verify_staged_file(&master_path)?;
+    let master_len = std::fs::metadata(&safe_master).map(|m| m.len()).unwrap_or(0);
+    if master_len == 0 {
+        return Err("Recorded master video is empty (0 bytes) — cannot export.".into());
+    }
+    let safe_audio = match separate_audio_path {
+        Some(ref p) => Some(verify_staged_file(p)?),
+        None => None,
+    };
+
     let (default_dir, stem) = {
         let settings = state.settings.lock().map_err(|e| e.to_string())?;
         let dir = resolve_existing_dir(settings.default_save_dir.as_deref());
@@ -928,12 +1719,12 @@ async fn export_dual_dialog(
     };
 
     let dir = handle.path().to_path_buf();
-    let desktop_out = dir.join(format!("{stem}_desktop.mp4"));
+    let desktop_out = dir.join(format!("{stem}_landscape.mp4"));
     let mobile_out = dir.join(format!("{stem}_mobile.mp4"));
 
     let req = DualExportRequest {
-        master_path: master_path.clone(),
-        separate_audio_path: separate_audio_path.clone(),
+        master_path: safe_master.display().to_string(),
+        separate_audio_path: safe_audio.as_ref().map(|p| p.display().to_string()),
         master_width,
         master_height,
         fps,
@@ -951,26 +1742,102 @@ async fn export_dual_dialog(
         .map_err(|e| format!("Export task failed: {e}"))?
         .map_err(|e| e.to_string())?;
 
-    if let Some(ref src_audio) = separate_audio_path {
-        let src_p = Path::new(src_audio);
-        if src_p.is_file() {
-            let ext = src_p
-                .extension()
-                .and_then(|e| e.to_str())
-                .unwrap_or("m4a");
-            let dest_audio = dir.join(format!("{stem}_audio.{ext}"));
-            std::fs::copy(src_p, &dest_audio)
-                .map_err(|e| format!("Videos exported, but failed to save separate audio: {e}"))?;
-            result.audio_path = Some(dest_audio.display().to_string());
-        }
+    if let Some(ref src_p) = safe_audio {
+        let ext = src_p
+            .extension()
+            .and_then(|e| e.to_str())
+            .unwrap_or("m4a");
+        let dest_audio = dir.join(format!("{stem}_audio.{ext}"));
+        std::fs::copy(src_p, &dest_audio)
+            .map_err(|e| format!("Videos exported, but failed to save separate audio: {e}"))?;
+        result.audio_path = Some(dest_audio.display().to_string());
     }
 
     if let Ok(mgr) = StagingManager::default_dir() {
-        let _ = mgr.remove_staged_file(Path::new(&master_path));
-        if let Some(ref src_audio) = separate_audio_path {
-            let _ = mgr.remove_staged_file(Path::new(src_audio));
+        let _ = mgr.remove_staged_file(&safe_master);
+        if let Some(ref src_p) = safe_audio {
+            let _ = mgr.remove_staged_file(src_p);
         }
     }
+
+    Ok(Some(result))
+}
+
+#[tauri::command]
+async fn export_single_variant_dialog(
+    window: tauri::Window,
+    state: State<'_, AppState>,
+    variant: String,
+    master_path: String,
+    master_width: u32,
+    master_height: u32,
+    fps: u32,
+    desktop_width: u32,
+    desktop_height: u32,
+    mobile_width: u32,
+    mobile_height: u32,
+    mobile_offset_ratio: f64,
+) -> Result<Option<DualExportResult>, String> {
+    let safe_master = verify_staged_file(&master_path)?;
+    let master_len = std::fs::metadata(&safe_master).map(|m| m.len()).unwrap_or(0);
+    if master_len == 0 {
+        return Err("Recorded master video is empty (0 bytes) — cannot export.".into());
+    }
+
+    let is_mobile = variant == "mobile";
+    let (default_dir, stem) = {
+        let settings = state.settings.lock().map_err(|e| e.to_string())?;
+        let dir = resolve_existing_dir(settings.default_save_dir.as_deref());
+        let stem = default_capture_stem(if is_mobile {
+            "Recording_mobile"
+        } else {
+            "Recording_landscape"
+        });
+        (dir, stem)
+    };
+
+    let file = rfd::AsyncFileDialog::new()
+        .set_parent(&window)
+        .set_directory(&default_dir)
+        .set_file_name(format!("{stem}.mp4"))
+        .add_filter("MP4 Video", &["mp4"])
+        .save_file()
+        .await;
+
+    let Some(handle) = file else {
+        return Ok(None);
+    };
+
+    let dest = handle.path().to_path_buf();
+    ensure_safe_extension(&dest)?;
+
+    let req = DualExportRequest {
+        master_path: safe_master.display().to_string(),
+        separate_audio_path: None,
+        master_width,
+        master_height,
+        fps,
+        desktop_width,
+        desktop_height,
+        mobile_width,
+        mobile_height,
+        mobile_offset_ratio,
+        desktop_output_path: if is_mobile {
+            String::new()
+        } else {
+            dest.display().to_string()
+        },
+        mobile_output_path: if is_mobile {
+            dest.display().to_string()
+        } else {
+            String::new()
+        },
+    };
+
+    let result = tauri::async_runtime::spawn_blocking(move || export_dual_outputs(&req))
+        .await
+        .map_err(|e| format!("Export task failed: {e}"))?
+        .map_err(|e| e.to_string())?;
 
     Ok(Some(result))
 }
@@ -991,6 +1858,8 @@ pub fn run() {
         capture_pngs: Mutex::new(HashMap::new()),
         #[cfg(target_os = "macos")]
         active_recording: Mutex::new(None),
+        #[cfg(target_os = "macos")]
+        mic_monitor: Mutex::new(None),
         preview_video_path: Mutex::new(None),
         settings: Mutex::new(initial_settings.clone()),
         hotkey_warning: Mutex::new(None),
@@ -1002,54 +1871,59 @@ pub fn run() {
             let state = app.state::<AppState>();
             let path = req.uri().path();
 
-            // HTTP Range-capable video preview for Dual Review & Save
+            // Bounded HTTP Range-streaming video preview (<= 4 MiB per chunk, zero full-file RAM spikes)
             if path == "/staging-video" {
+                const MAX_RANGE_CHUNK: u64 = 4 * 1024 * 1024;
                 let maybe_path = state.preview_video_path.lock().ok().and_then(|g| g.clone());
                 if let Some(vpath) = maybe_path {
-                    if let Ok(data) = std::fs::read(&vpath) {
-                        let total = data.len();
-                        if let Some(range_hdr) = req
-                            .headers()
-                            .get("range")
-                            .and_then(|v| v.to_str().ok())
-                        {
-                            if let Some(spec) = range_hdr.strip_prefix("bytes=") {
-                                let parts: Vec<&str> = spec.split('-').collect();
-                                let start = parts
-                                    .first()
-                                    .and_then(|s| s.parse::<usize>().ok())
-                                    .unwrap_or(0)
-                                    .min(total.saturating_sub(1));
-                                let end = parts
-                                    .get(1)
-                                    .and_then(|s| s.parse::<usize>().ok())
-                                    .unwrap_or(total.saturating_sub(1))
-                                    .min(total.saturating_sub(1));
-                                let slice = if start <= end && total > 0 {
-                                    data[start..=end].to_vec()
+                    if let Ok(mut file) = std::fs::File::open(&vpath) {
+                        if let Ok(meta) = file.metadata() {
+                            let total = meta.len();
+                            if total > 0 {
+                                let (start, end, is_partial) = if let Some(range_hdr) = req
+                                    .headers()
+                                    .get("range")
+                                    .and_then(|v| v.to_str().ok())
+                                    .and_then(|s| s.strip_prefix("bytes="))
+                                {
+                                    let parts: Vec<&str> = range_hdr.split('-').collect();
+                                    let s = parts
+                                        .first()
+                                        .and_then(|v| v.parse::<u64>().ok())
+                                        .unwrap_or(0)
+                                        .min(total - 1);
+                                    let requested_end = parts
+                                        .get(1)
+                                        .and_then(|v| v.parse::<u64>().ok())
+                                        .unwrap_or(total - 1)
+                                        .min(total - 1);
+                                    let capped_end =
+                                        requested_end.min(s.saturating_add(MAX_RANGE_CHUNK - 1));
+                                    (s, capped_end.max(s), true)
                                 } else {
-                                    Vec::new()
+                                    (0, (total - 1).min(MAX_RANGE_CHUNK - 1), total > MAX_RANGE_CHUNK)
                                 };
-                                return tauri::http::Response::builder()
-                                    .status(206)
-                                    .header("Content-Type", "video/mp4")
-                                    .header("Accept-Ranges", "bytes")
-                                    .header(
-                                        "Content-Range",
-                                        format!("bytes {start}-{end}/{total}"),
-                                    )
-                                    .header("Access-Control-Allow-Origin", "*")
-                                    .body(slice)
-                                    .unwrap();
+
+                                let len = (end - start + 1) as usize;
+                                let mut buf = Vec::with_capacity(len);
+                                if file.seek(SeekFrom::Start(start)).is_ok()
+                                    && file.take(len as u64).read_to_end(&mut buf).is_ok()
+                                {
+                                    let mut builder = tauri::http::Response::builder()
+                                        .status(if is_partial { 206 } else { 200 })
+                                        .header("Content-Type", "video/mp4")
+                                        .header("Accept-Ranges", "bytes")
+                                        .header("Access-Control-Allow-Origin", "*");
+                                    if is_partial {
+                                        builder = builder.header(
+                                            "Content-Range",
+                                            format!("bytes {start}-{end}/{total}"),
+                                        );
+                                    }
+                                    return builder.body(buf).unwrap();
+                                }
                             }
                         }
-                        return tauri::http::Response::builder()
-                            .status(200)
-                            .header("Content-Type", "video/mp4")
-                            .header("Accept-Ranges", "bytes")
-                            .header("Access-Control-Allow-Origin", "*")
-                            .body(data)
-                            .unwrap();
                     }
                 }
                 return tauri::http::Response::builder()
@@ -1185,6 +2059,9 @@ pub fn run() {
             get_active_capture_png,
             copy_png_to_clipboard,
             save_png_dialog,
+            save_image_dialog,
+            pick_save_directory,
+            open_external_url,
             save_settings,
             list_audio_inputs,
             get_presets_for_display,
@@ -1193,12 +2070,50 @@ pub fn run() {
             start_recording,
             pause_recording,
             resume_recording,
+            set_mic_muted,
+            start_mic_monitor,
+            update_mic_monitor_gain,
+            stop_mic_monitor,
             stop_recording,
+            show_main_window,
             save_recording_dialog,
+            quick_save_recording,
+            load_preview_video,
+            list_saved_recordings,
+            reveal_in_finder,
             show_portrait_guide,
             hide_portrait_guide,
+            show_recording_frame,
+            show_countdown_overlay,
+            hide_countdown_overlay,
+            open_region_picker,
+            commit_recording_region,
+            cancel_region_picker,
             export_dual_dialog,
+            export_single_variant_dialog,
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running LazyScreenRecorder");
+        .build(tauri::generate_context!())
+        .expect("error while building LazyScreenRecorder")
+        .run(|app_handle, event| {
+            #[cfg(target_os = "macos")]
+            if let tauri::RunEvent::Reopen { .. } = event {
+                focus_main_window(app_handle);
+            }
+            if let tauri::RunEvent::Exit = event {
+                #[cfg(target_os = "macos")]
+                {
+                    let state = app_handle.state::<AppState>();
+                    if let Ok(mut g) = state.mic_monitor.lock() {
+                        if let Some(m) = g.take() {
+                            m.stop();
+                        }
+                    }
+                    let maybe_rec = state.active_recording.lock().ok().and_then(|mut g| g.take());
+                    if let Some(rec) = maybe_rec {
+                        let _ = rec.stop();
+                    }
+                }
+                let _ = app_handle;
+            }
+        });
 }
