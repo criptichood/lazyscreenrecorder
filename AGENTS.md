@@ -34,6 +34,7 @@ cargo run -p lsr-cli -- --synthetic snip --output capture.png
 ```
 
 - `make test` does **not** compile the Swift helper. After editing `crates/media/native/macos_recorder.swift`, verify with the `swiftc` invocation in `Makefile` (`build-app`).
+- **Keep the running app current:** after any change that affects the desktop app (Swift helper, Rust shell, frontend), rebuild and restart it with `make open-app` so the user immediately sees the updated build instead of the stale older instance. `open-app` builds the `.app` + bundled Swift helper and kills/relaunches any running instance.
 - The Swift helper is embedded via `include_str!` in `crates/media/src/macos_helper.rs`. At runtime `ensure_helper_binary()` prefers a bundled `lsr-macos-recorder` next to the app executable, otherwise compiles/caches it under `~/Library/Caches/LazyScreenRecorder/bin/` keyed by `v{APP_VERSION}_{SWIFT_SOURCE.len()}`. A same-length Swift edit with the same version can hit a stale cached binary — delete that cache directory when testing `make dev`/`cargo run`.
 
 ## Architecture & Wiring
