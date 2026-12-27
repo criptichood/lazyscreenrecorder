@@ -12,6 +12,7 @@ import {
 import type { AppSettings, CompletedRecording, QualityPreset } from "../types";
 import { revealInFileManagerLabel } from "../platform";
 import type { VideoMotion } from "../videoMotion";
+import { useVideoThumbnail } from "./VideoThumbnail";
 import { VideoPlayer } from "./VideoPlayer";
 
 export interface LibraryPreviewItem {
@@ -67,6 +68,8 @@ export function ReviewWorkspace({
   onOpenDetached,
   onNewRecording,
 }: ReviewWorkspaceProps) {
+  const sourcePath = completed?.video_path ?? previewingItem?.path ?? "";
+  const videoPoster = useVideoThumbnail(sourcePath || null);
   if (!completed && !previewingItem) return null;
 
   const dual = Boolean(completed?.is_dual_mode);
@@ -76,7 +79,6 @@ export function ReviewWorkspace({
       ? "Dual Mode Recording"
       : "Recording"
     : previewingItem?.filename ?? "Library Preview";
-  const sourcePath = completed?.video_path ?? previewingItem?.path ?? "";
   const desktopResolution = `${activePreset?.width ?? 1920}×${activePreset?.height ?? 1080}`;
   const desktopTitle = "Desktop Output (16:9)";
   const mobileTitle = "Mobile Output (9:16)";
@@ -214,6 +216,7 @@ export function ReviewWorkspace({
                 <div className="video-frame">
                   <VideoPlayer
                     src={previewUrl}
+                    poster={videoPoster ?? undefined}
                     title={desktopTitle}
                     badge="16:9"
                     crop="none"
@@ -236,6 +239,7 @@ export function ReviewWorkspace({
                 <div className="video-frame">
                   <VideoPlayer
                     src={previewUrl}
+                    poster={videoPoster ?? undefined}
                     title={mobileTitle}
                     badge="9:16"
                     crop="portrait"
@@ -256,6 +260,7 @@ export function ReviewWorkspace({
               <div className="video-frame">
                 <VideoPlayer
                   src={previewUrl}
+                  poster={videoPoster ?? undefined}
                   title={title}
                   badge={completed ? `${completed.width}×${completed.height}` : undefined}
                   crop="none"

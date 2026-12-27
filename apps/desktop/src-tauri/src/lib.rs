@@ -32,6 +32,7 @@ const MAX_RECENT_CAPTURES: usize = 5;
 const MAX_DROPPED_IMAGE_BYTES: u64 = 50 * 1024 * 1024;
 
 static CAPTURE_SEQ: AtomicU64 = AtomicU64::new(1);
+static THUMB_SEQ: AtomicU64 = AtomicU64::new(1);
 
 fn next_capture_id() -> String {
     let n = CAPTURE_SEQ.fetch_add(1, Ordering::Relaxed);
@@ -51,6 +52,8 @@ struct AppState {
     mic_monitor: Mutex<Option<lsr_media::macos_helper::ActiveMicMonitor>>,
     preview_video_path: Mutex<Option<PathBuf>>,
     player_video_path: Mutex<Option<PathBuf>>,
+    video_thumbnails: Mutex<HashMap<String, Vec<u8>>>,
+    record_preview_pngs: Mutex<HashMap<u32, Vec<u8>>>,
     settings: Mutex<AppSettings>,
     hotkey_warning: Mutex<Option<String>>,
     mcp: Arc<Mutex<lsr_mcp::McpRuntime>>,
@@ -2077,6 +2080,139 @@ fn verify_preview_path(state: &AppState, path: &str) -> Result<PathBuf, String> 
     Ok(canon)
 }
 
+fn fnv1a_hash_hex(input: &str) -> String {
+    let mut hash: u64 = 0xcbf29ce484222325;
+    for byte in input.as_bytes() {
+        hash ^= *byte as u64;
+        hash = hash.wrapping_mul(0x100000001b3);
+    }
+    format!("{hash:016x}")
+}
+
+#[cfg(target_os = "macos")]
+fn generate_video_thumbnail_png(path: &Path) -> Result<Vec<u8>, String> {
+    let out_dir = std::env::temp_dir().join(format!(
+        "lsr-video-thumb-{}-{}",
+        std::process::id(),
+        THUMB_SEQ.fetch_add(1, Ordering::Relaxed)
+    ));
+    let _ = std::fs::remove_dir_all(&out_dir);
+    std::fs::create_dir_all(&out_dir)
+        .map_err(|e| format!("Could not create thumbnail workspace: {e}"))?;
+    let output = std::process::Command::new("/usr/bin/qlmanage")
+        .args(["-t", "-s", "480", "-o"])
+        .arg(&out_dir)
+        .arg(path)
+        .output()
+        .map_err(|e| format!("Could not generate video thumbnail: {e}"))?;
+    let png_path = std::fs::read_dir(&out_dir).ok().and_then(|entries| {
+        entries
+            .flatten()
+            .map(|entry| entry.path())
+            .find(|candidate| candidate.extension().and_then(|ext| ext.to_str()) == Some("png"))
+    });
+    let bytes = png_path.and_then(|candidate| std::fs::read(candidate).ok());
+    let _ = std::fs::remove_dir_all(&out_dir);
+    match bytes {
+        Some(bytes) if !bytes.is_empty() => Ok(bytes),
+        _ => {
+            let detail = String::from_utf8_lossy(&output.stderr).trim().to_string();
+            if detail.is_empty() {
+                Err("Quick Look could not produce a thumbnail for this video".into())
+            } else {
+                Err(format!("Could not generate video thumbnail: {detail}"))
+            }
+        }
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+fn generate_video_thumbnail_png(_path: &Path) -> Result<Vec<u8>, String> {
+    Err("Video thumbnails are only supported on macOS".into())
+}
+
+#[tauri::command]
+async fn get_video_thumbnail(
+    app: AppHandle,
+    path: String,
+    time_secs: Option<f64>,
+) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<AppState>();
+        let canon = verify_preview_path(&state, &path)?;
+        let modified = std::fs::metadata(&canon)
+            .ok()
+            .and_then(|meta| meta.modified().ok())
+            .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
+            .map(|duration| duration.as_nanos())
+            .unwrap_or(0);
+        let key = fnv1a_hash_hex(&format!(
+            "{}:{modified}:{:.2}",
+            canon.display(),
+            time_secs.unwrap_or(0.0)
+        ));
+        let already_cached = state
+            .video_thumbnails
+            .lock()
+            .map_err(|e| e.to_string())?
+            .contains_key(&key);
+        if !already_cached {
+            let bytes = generate_video_thumbnail_png(&canon)?;
+            state
+                .video_thumbnails
+                .lock()
+                .map_err(|e| e.to_string())?
+                .insert(key.clone(), bytes);
+        }
+        Ok(key)
+    })
+    .await
+    .map_err(|e| format!("Thumbnail task failed: {e}"))?
+}
+
+fn encode_record_preview_jpeg(frame: &CaptureFrame) -> Result<Vec<u8>, String> {
+    let logical = frame.downscale_to_1x();
+    let rgba = image::RgbaImage::from_raw(logical.width, logical.height, logical.rgba)
+        .ok_or_else(|| "Could not read captured preview pixels".to_string())?;
+    let dynamic = image::DynamicImage::ImageRgba8(rgba);
+    let resized = if dynamic.width() > 1080 || dynamic.height() > 1080 {
+        dynamic.resize(1080, 1080, image::imageops::FilterType::Triangle)
+    } else {
+        dynamic
+    };
+    let rgb = resized.to_rgb8();
+    let mut bytes = Vec::new();
+    let mut encoder = image::codecs::jpeg::JpegEncoder::new_with_quality(&mut bytes, 82);
+    encoder
+        .encode_image(&rgb)
+        .map_err(|e| format!("Could not encode live preview: {e}"))?;
+    Ok(bytes)
+}
+
+#[tauri::command]
+async fn refresh_record_preview(app: AppHandle, display_id: u32) -> Result<u64, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<AppState>();
+        let frame = state
+            .capture
+            .capture_display(display_id)
+            .map_err(|e| e.to_string())?;
+        let bytes = encode_record_preview_jpeg(&frame)?;
+        state
+            .record_preview_pngs
+            .lock()
+            .map_err(|e| e.to_string())?
+            .insert(display_id, bytes);
+        let nonce = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|duration| duration.as_millis() as u64)
+            .unwrap_or(0);
+        Ok::<u64, String>(nonce)
+    })
+    .await
+    .map_err(|e| format!("Preview task failed: {e}"))?
+}
+
 fn encode_query_value(input: &str) -> String {
     let mut out = String::with_capacity(input.len());
     for byte in input.bytes() {
@@ -2285,7 +2421,9 @@ fn show_portrait_guide(
     display_id: u32,
     offset_ratio: f64,
     outer_rect: Option<Rect>,
+    recording: Option<bool>,
 ) -> Result<(), String> {
+    let recording_active = recording.unwrap_or(false);
     let displays = state.capture.list_displays().map_err(|e| e.to_string())?;
     let d = displays
         .into_iter()
@@ -2323,11 +2461,13 @@ fn show_portrait_guide(
         let _ = existing.set_position(tauri::LogicalPosition::new(gx, gy));
         let _ = existing.set_size(tauri::LogicalSize::new(gw, gh));
         let _ = app.emit("guide-dual-bounds", &payload);
+        let _ = app.emit("guide-recording-active", recording_active);
         return Ok(());
     }
 
     let url = WebviewUrl::App(PathBuf::from(format!(
-        "index.html?mode=guide&dual=1&dw={dw}&dh={dh}&dx={}&dy={}&dwd={}&dht={}&mx={}&my={}&mw={}&mh={}",
+        "index.html?mode=guide&dual=1&recording={}&dw={dw}&dh={dh}&dx={}&dy={}&dwd={}&dht={}&mx={}&my={}&mw={}&mh={}",
+        if recording_active { 1 } else { 0 },
         desk.x, desk.y, desk.width, desk.height, mob.x, mob.y, mob.width, mob.height
     )));
     let win = WebviewWindowBuilder::new(&app, "guide", url)
@@ -2361,7 +2501,9 @@ fn show_recording_frame(
     display_id: u32,
     rect: Option<Rect>,
     label: String,
+    recording: Option<bool>,
 ) -> Result<(), String> {
+    let recording_active = recording.unwrap_or(false);
     let displays = state.capture.list_displays().map_err(|e| e.to_string())?;
     let d = displays
         .into_iter()
@@ -2384,12 +2526,14 @@ fn show_recording_frame(
         let _ = existing.set_size(tauri::LogicalSize::new(gw, gh));
         let _ = app.emit("guide-dual-bounds", serde_json::json!({ "dual": false }));
         let _ = app.emit("guide-label", &label);
+        let _ = app.emit("guide-recording-active", recording_active);
         return Ok(());
     }
 
     let encoded_label = encode_query_value(&label);
     let url = WebviewUrl::App(PathBuf::from(format!(
-        "index.html?mode=guide&label={encoded_label}"
+        "index.html?mode=guide&label={encoded_label}&recording={}",
+        if recording_active { 1 } else { 0 }
     )));
     let win = WebviewWindowBuilder::new(&app, "guide", url)
         .title("Recording Region")
@@ -2746,6 +2890,8 @@ pub fn run() {
         mic_monitor: Mutex::new(None),
         preview_video_path: Mutex::new(None),
         player_video_path: Mutex::new(None),
+        video_thumbnails: Mutex::new(HashMap::new()),
+        record_preview_pngs: Mutex::new(HashMap::new()),
         settings: Mutex::new(initial_settings.clone()),
         hotkey_warning: Mutex::new(None),
         mcp: Arc::new(Mutex::new(lsr_mcp::McpRuntime::load_or_memory())),
@@ -2841,6 +2987,51 @@ pub fn run() {
                     .header("Access-Control-Allow-Origin", "*")
                     .body(b"preview video not found".to_vec())
                     .unwrap_or_else(|_| tauri::http::Response::new(Vec::new()));
+            }
+
+            if let Some(key) = path.strip_prefix("/thumb/") {
+                let bytes = state
+                    .video_thumbnails
+                    .lock()
+                    .ok()
+                    .and_then(|g| g.get(key).cloned());
+                return match bytes {
+                    Some(bytes) => tauri::http::Response::builder()
+                        .status(200)
+                        .header("Content-Type", "image/png")
+                        .header("Cache-Control", "private, max-age=3600")
+                        .header("Access-Control-Allow-Origin", "*")
+                        .body(bytes)
+                        .unwrap_or_else(|_| tauri::http::Response::new(Vec::new())),
+                    None => tauri::http::Response::builder()
+                        .status(404)
+                        .header("Content-Type", "text/plain")
+                        .header("Access-Control-Allow-Origin", "*")
+                        .body(b"thumbnail not found".to_vec())
+                        .unwrap_or_else(|_| tauri::http::Response::new(Vec::new())),
+                };
+            }
+
+            if let Some(id_str) = path.strip_prefix("/record-preview/") {
+                let bytes = id_str
+                    .parse::<u32>()
+                    .ok()
+                    .and_then(|id| state.record_preview_pngs.lock().ok().and_then(|g| g.get(&id).cloned()));
+                return match bytes {
+                    Some(bytes) => tauri::http::Response::builder()
+                        .status(200)
+                        .header("Content-Type", "image/jpeg")
+                        .header("Cache-Control", "no-store")
+                        .header("Access-Control-Allow-Origin", "*")
+                        .body(bytes)
+                        .unwrap_or_else(|_| tauri::http::Response::new(Vec::new())),
+                    None => tauri::http::Response::builder()
+                        .status(404)
+                        .header("Content-Type", "text/plain")
+                        .header("Access-Control-Allow-Origin", "*")
+                        .body(b"preview not found".to_vec())
+                        .unwrap_or_else(|_| tauri::http::Response::new(Vec::new())),
+                };
             }
 
             let png_bytes: Option<Vec<u8>> = if path == "/active" {
@@ -3070,6 +3261,8 @@ pub fn run() {
             get_preview_motion,
             get_player_motion,
             open_player_window,
+            get_video_thumbnail,
+            refresh_record_preview,
             list_saved_recordings,
             reveal_in_finder,
             show_portrait_guide,

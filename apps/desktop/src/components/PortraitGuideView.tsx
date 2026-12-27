@@ -23,6 +23,9 @@ export function PortraitGuideView({ initialLabel }: { initialLabel?: string }) {
   const [label, setLabel] = useState(
     initialLabel || "Active Recording Area",
   );
+  const [recordingActive, setRecordingActive] = useState(
+    params.get("recording") === "1",
+  );
   const [dualState, setDualState] = useState<DualGuideBounds>(() => {
     if (!initialDual) return { dual: false };
     return {
@@ -61,6 +64,12 @@ export function PortraitGuideView({ initialLabel }: { initialLabel?: string }) {
     const unDual = subscribeTauriEvent<DualGuideBounds>("guide-dual-bounds", (e) => {
       if (e.payload) setDualState(e.payload);
     });
+    const unRecordingActive = subscribeTauriEvent<boolean>("guide-recording-active", (e) => {
+      setRecordingActive(Boolean(e.payload));
+    });
+    const unRecordingStarted = subscribeTauriEvent("recording-started", () => {
+      setRecordingActive(true);
+    });
     // Live cursor-follow offset from the native recorder helper ([-1, 1]).
     const unFollow = subscribeTauriEvent<number>("guide-follow-offset", (e) => {
       const ratio = e.payload;
@@ -78,6 +87,8 @@ export function PortraitGuideView({ initialLabel }: { initialLabel?: string }) {
     return () => {
       unLabel();
       unDual();
+      unRecordingActive();
+      unRecordingStarted();
       unFollow();
     };
   }, []);
@@ -99,10 +110,12 @@ export function PortraitGuideView({ initialLabel }: { initialLabel?: string }) {
           }}
           className="guide-frame is-desktop is-dual-recording"
         >
-          <div className="guide-label is-desktop" style={{ position: "absolute", left: 14, top: 12 }}>
-            <span className="guide-label-dot" />
-            16:9 Desktop
-          </div>
+          {!recordingActive && (
+            <div className="guide-label is-desktop" style={{ position: "absolute", left: 14, top: 12 }}>
+              <span className="guide-label-dot" />
+              16:9 Desktop
+            </div>
+          )}
         </div>
 
         <div
@@ -114,13 +127,15 @@ export function PortraitGuideView({ initialLabel }: { initialLabel?: string }) {
           }}
           className="guide-frame is-mobile"
         >
-          <div
-            className="guide-label is-mobile"
-            style={{ position: "absolute", left: "50%", top: 12, transform: "translateX(-50%)" }}
-          >
-            <span className="guide-label-dot" />
-            9:16 Mobile
-          </div>
+          {!recordingActive && (
+            <div
+              className="guide-label is-mobile"
+              style={{ position: "absolute", left: "50%", top: 12, transform: "translateX(-50%)" }}
+            >
+              <span className="guide-label-dot" />
+              9:16 Mobile
+            </div>
+          )}
         </div>
       </div>
     );
@@ -129,13 +144,15 @@ export function PortraitGuideView({ initialLabel }: { initialLabel?: string }) {
   return (
     <div className="pointer-events-none relative h-screen w-screen select-none overflow-hidden bg-transparent">
       <div className="guide-full-frame" />
-      <div
-        className="guide-label"
-        style={{ position: "absolute", left: "50%", top: 20, transform: "translateX(-50%)" }}
-      >
-        <span className="guide-label-dot" />
-        {label}
-      </div>
+      {!recordingActive && (
+        <div
+          className="guide-label"
+          style={{ position: "absolute", left: "50%", top: 20, transform: "translateX(-50%)" }}
+        >
+          <span className="guide-label-dot" />
+          {label}
+        </div>
+      )}
     </div>
   );
 }

@@ -1,13 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { formatHotkeyLabel } from "../hotkey";
-import { subscribeTauriEvent, systemAudioDescription } from "../platform";
+import { lsrframeUrl, subscribeTauriEvent, systemAudioDescription } from "../platform";
 import {
   Crop,
   Eye,
   FileAudio,
   Lock,
   Mic,
+  Monitor,
   MousePointer2,
   Pause,
   Play,
@@ -32,7 +33,6 @@ import type {
   VideoCompressionTier,
 } from "../types";
 import { CustomSelect } from "./CustomSelect";
-import { FakeAppArt } from "./PreviewArt";
 import { RecordOptionsModal } from "./RecordOptionsModal";
 import { ToggleSwitch } from "./ToggleSwitch";
 
@@ -124,6 +124,8 @@ export function RecorderPanel({
   const pendingAutoStartRef = useRef<{ rect: Rect; offsetRatio?: number } | null>(null);
   const [compressionTier, setCompressionTier] = useState<VideoCompressionTier>("balanced");
   const [recordOptionsOpen, setRecordOptionsOpen] = useState<boolean>(false);
+  const [previewNonce, setPreviewNonce] = useState(0);
+  const [previewError, setPreviewError] = useState(false);
   const [agentRecording, setAgentRecording] = useState<boolean>(false);
   const quickRecordHandledRef = useRef(0);
   const openOptionsHandledRef = useRef(0);
@@ -274,6 +276,7 @@ export function RecorderPanel({
         displayId: disp.id,
         offsetRatio: mobileOffsetRatio,
         outerRect: customRegion,
+        recording: false,
       }).catch(() => {});
     } else if (framingMode === "portrait9x16") {
       const lw = disp.logical_bounds.width;
@@ -288,12 +291,14 @@ export function RecorderPanel({
         displayId: disp.id,
         rect,
         label: "Portrait 9:16 Recording Area",
+        recording: false,
       }).catch(() => {});
     } else if (framingMode === "custom_region" && customRegion) {
       void invoke("show_recording_frame", {
         displayId: disp.id,
         rect: customRegion,
         label: `Custom Region (${customRegion.width}×${customRegion.height})`,
+        recording: false,
       }).catch(() => {});
     } else {
       void invoke("hide_portrait_guide").catch(() => {});
@@ -352,6 +357,37 @@ export function RecorderPanel({
   ]);
 
   const isRecording = telemetry !== null;
+
+  useEffect(() => {
+    if (!visible || isRecording || !selectedDisplayId) return;
+    let cancelled = false;
+    let inFlight = false;
+    setPreviewError(false);
+    setPreviewNonce(0);
+    const capturePreview = async () => {
+      if (inFlight) return;
+      inFlight = true;
+      try {
+        const nonce = await invoke<number>("refresh_record_preview", {
+          displayId: selectedDisplayId,
+        });
+        if (!cancelled) {
+          setPreviewError(false);
+          setPreviewNonce(Number(nonce) || Date.now());
+        }
+      } catch {
+        if (!cancelled) setPreviewError(true);
+      } finally {
+        inFlight = false;
+      }
+    };
+    void capturePreview();
+    const interval = window.setInterval(() => void capturePreview(), 1800);
+    return () => {
+      cancelled = true;
+      window.clearInterval(interval);
+    };
+  }, [visible, isRecording, selectedDisplayId]);
 
   useEffect(() => {
     if (!isRecording) {
@@ -484,12 +520,14 @@ export function RecorderPanel({
           displayId: activeDisplay.id,
           offsetRatio: effectiveOffset,
           outerRect: cropRect,
+          recording: true,
         });
       } else {
         await invoke("show_recording_frame", {
           displayId: activeDisplay.id,
           rect: cropRect,
           label: frameLabel,
+          recording: true,
         });
       }
       await invoke("start_recording", { config });
@@ -664,7 +702,28 @@ export function RecorderPanel({
           <div className="record-preview lsr-record-preview" data-framing={previewFraming}>
             <div className="record-frame-wrap">
               <div className="record-frame">
-                <FakeAppArt variant="library" />
+                {previewNonce > 0 ? (
+                  <img
+                    key={previewNonce}
+                    src={lsrframeUrl(`/record-preview/${selectedDisplayId}`, previewNonce)}
+                    alt=""
+                    draggable={false}
+                    className="record-live-preview-img"
+                    onError={() => {
+                      setPreviewNonce(0);
+                      setPreviewError(true);
+                    }}
+                  />
+                ) : (
+                  <div className="record-live-preview-empty">
+                    <Monitor className="h-5 w-5" />
+                    <span>
+                      {previewError
+                        ? "Screen preview unavailable. Check Screen Recording permission."
+                        : "Loading live desktop preview…"}
+                    </span>
+                  </div>
+                )}
                 <span className="frame-vignette" />
               </div>
               <span className="frame-corner corner-tl" />

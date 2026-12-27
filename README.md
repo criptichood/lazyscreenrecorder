@@ -53,6 +53,7 @@ A fast local workflow for capturing, annotating, and recording on macOS without 
 
 - Sidebar-driven glass studio with **Home**, **Snip**, **Record**, and **Library**.
 - **Home** shows quick capture actions, staged recordings needing review, recent snips, and saved recordings. Local MCP status is a compact rail indicator.
+- **Real video thumbnails:** Home review clips and Library clips use actual frames extracted from each recording, with the same thumbnail used as the preview poster before playback starts.
 - The only sidebar is the primary navigation rail. Each workspace owns its own surface instead of nesting extra sidebars.
 
 ### Annotation Studio
@@ -70,13 +71,13 @@ A fast local workflow for capturing, annotating, and recording on macOS without 
 ### Screen Recorder
 
 - **Glass recording console** with a live stage and compact inspector cards:
-  1. **Live stage** - display framing preview for Desktop `16:9`, Portrait `9:16`, Custom Region, or Dual Mode (`16:9` + `9:16`), with a floating mic monitor, record control, and quick audio, cursor, and countdown toggles.
+  1. **Live stage** - live capture of the selected desktop shown with Desktop `16:9`, Portrait `9:16`, Custom Region, or Dual Mode (`16:9` + `9:16`) framing, with a floating mic monitor, record control, and quick audio, cursor, and countdown toggles.
   2. **Source inspector** - display selection, quality and frame-rate summary, recording area controls, Dual Mode live guide toggle, and mouse-follow notes.
   3. **Audio inspector** - microphone picker independent of OS default, live mic test meter, gain, voice limiter, system audio, cursor capture, countdown, and separate audio export.
   4. **Quality inspector** - quality presets with upscaling warnings, `30`/`60 fps`, compression tier (Compact / Balanced / High), estimated file size, and active encoder.
 - **Interactive recording frame picker:** drag, move, and resize the capture frame before recording; portrait and Dual Mode maintain their aspect ratio.
 - **Dual Mode:** records one master and lets you position the `9:16` mobile crop. The mobile crop follows the mouse with a dead-zone panning behavior, a live dimmed guide overlay, and a **Lock / Resume 9:16 Position** control on the recording pill.
-- **Recording guides:** the desktop, portrait, and custom boundaries use soft luminous lines with rounded corners and glass labels instead of hard dotted borders.
+- **Recording guides:** the desktop, portrait, and custom boundaries use soft luminous lines with rounded corners and glass labels while setting up. Once recording starts, the labels disappear automatically so only the clean boundary lines remain.
 - **Native macOS pipeline:** ScreenCaptureKit capture with VideoToolbox H.264 hardware encoding and automatic software fallback.
 - **Floating recording pill:** Pause/Resume, Mute, Stop, elapsed time, recording state, and 9:16 lock control.
 - **Crash-safe staging:** fragmented MP4 recording under `LazyScreenRecorder/staging` with orphan recovery on relaunch.

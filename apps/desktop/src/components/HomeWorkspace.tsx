@@ -14,6 +14,7 @@ import {
 import { formatHotkeyLabel } from "../hotkey";
 import { lsrframeUrl, subscribeTauriEvent } from "../platform";
 import type { BootstrapState, CaptureMeta, OrphanedRecording } from "../types";
+import { VideoThumbnail } from "./VideoThumbnail";
 
 interface HomeWorkspaceProps {
   active: boolean;
@@ -212,14 +213,8 @@ export function HomeWorkspace({
                   onClick={() => onOpenLibraryItem(featured.path)}
                   aria-label={`Open ${featured.filename}`}
                 >
-                  <span className="poster-glow" aria-hidden="true" />
-                  <span className="poster-desktop">
-                    <span className="poster-window-bar" />
-                    <span className="poster-window-lines" />
-                  </span>
-                  <span className="poster-phone">
-                    <span className="poster-window-lines" />
-                  </span>
+                  <VideoThumbnail path={featured.path} className="featured-thumb-img" />
+                  <span className="poster-vignette" aria-hidden="true" />
                   <span className="clip-badge">
                     {featuredBadge.kind === "dual" ? "Dual master" : featuredBadge.label}
                   </span>
@@ -272,7 +267,9 @@ export function HomeWorkspace({
                       type="button"
                       onClick={() => onOpenLibraryItem(item.path)}
                     >
-                      <span className={`queue-thumb thumb-${thumbVariant(index)}`} />
+                      <span className={`queue-thumb thumb-${thumbVariant(index)}`}>
+                        <VideoThumbnail path={item.path} className="queue-thumb-img" />
+                      </span>
                       <span className="queue-copy">
                         <strong>{recordingTitle(item.filename)}</strong>
                         <small>
@@ -394,7 +391,7 @@ export function HomeWorkspace({
                     onClick={() => onOpenLibraryItem(item.path)}
                   >
                     <span className={`saved-thumb saved-art-${thumbVariant(index)}`}>
-                      <span className="saved-art-lines" />
+                      <VideoThumbnail path={item.path} className="saved-thumb-img" />
                     </span>
                     <span className="saved-copy">
                       <strong>{item.filename}</strong>

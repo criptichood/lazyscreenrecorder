@@ -19,6 +19,7 @@ import {
 
 interface VideoPlayerProps {
   src: string;
+  poster?: string;
   title?: string;
   badge?: string;
   /** Render a 9:16 portrait crop instead of the full frame. */
@@ -40,6 +41,7 @@ interface VideoPlayerProps {
 
 export function VideoPlayer({
   src,
+  poster,
   title,
   badge,
   crop = "none",
@@ -307,6 +309,7 @@ export function VideoPlayer({
           <video
             ref={videoRef}
             src={src}
+            poster={poster}
             playsInline
             preload="metadata"
             muted={muted}
@@ -316,7 +319,15 @@ export function VideoPlayer({
               const dur = Number.isFinite(e.currentTarget.duration) ? e.currentTarget.duration : 0;
               setDuration(dur);
               onTimeUpdate?.(e.currentTarget.currentTime, dur);
-              if (autoPlay) void e.currentTarget.play().catch(() => {});
+              if (autoPlay) {
+                void e.currentTarget.play().catch(() => {});
+              } else if (e.currentTarget.currentTime === 0 && dur > 0.02) {
+                try {
+                  e.currentTarget.currentTime = Math.min(0.05, dur / 2);
+                } catch {
+                  // ignore seek failures on partially written recordings
+                }
+              }
             }}
             onDurationChange={(e) => {
               const dur = Number.isFinite(e.currentTarget.duration) ? e.currentTarget.duration : 0;

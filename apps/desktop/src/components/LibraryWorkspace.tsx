@@ -23,8 +23,8 @@ import type {
   QualityPreset,
 } from "../types";
 import type { VideoMotion } from "../videoMotion";
-import { FakeAppArt } from "./PreviewArt";
 import { ReviewWorkspace, type LibraryPreviewItem } from "./ReviewWorkspace";
+import { VideoThumbnail } from "./VideoThumbnail";
 
 export interface LibraryTarget {
   path?: string;
@@ -475,8 +475,10 @@ export function LibraryWorkspace({
                     onClick={() => void selectItem(item, tab === "staged")}
                     className={`clip-card ${selected ? "is-selected" : ""}`}
                   >
-                    <span className="clip-thumb">
-                      <FakeAppArt variant={thumbVariantForKind(badge.kind, index)} />
+                    <span
+                      className={`clip-thumb clip-thumb-${thumbVariantForKind(badge.kind, index)}`}
+                    >
+                      <VideoThumbnail path={item.path} className="clip-thumb-img" />
                     </span>
                     <span className="clip-copy">
                       <span className="clip-title-row">
