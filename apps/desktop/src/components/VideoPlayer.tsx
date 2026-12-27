@@ -173,6 +173,15 @@ export function VideoPlayer({
     setCurrent(next);
   };
 
+  const handleDetach = () => {
+    if (!onDetach) return;
+    if (expanded) {
+      void exitExpanded().finally(onDetach);
+    } else {
+      onDetach();
+    }
+  };
+
   const wrapperClass = expanded
     ? "fixed inset-0 z-[200] flex flex-col bg-black text-white"
     : fill
@@ -197,7 +206,7 @@ export function VideoPlayer({
             {onDetach && (
               <button
                 type="button"
-                onClick={onDetach}
+                onClick={handleDetach}
                 title="Open in separate player window"
                 className="inline-flex items-center gap-1.5 rounded-lg border border-white/15 px-2.5 py-1.5 text-[11px] font-medium text-white/90 hover:bg-white/10"
               >
@@ -325,7 +334,7 @@ export function VideoPlayer({
         {!expanded && onDetach && (
           <button
             type="button"
-            onClick={onDetach}
+            onClick={handleDetach}
             title="Open in separate player window"
             aria-label="Open in separate player window"
             className="rounded p-1 text-white/90 hover:bg-white/10"
