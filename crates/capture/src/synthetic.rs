@@ -1,4 +1,4 @@
-use lsr_core::geometry::{DisplayInfo, Rect};
+use lsr_core::geometry::{DisplayInfo, Rect, WindowInfo};
 
 use crate::{CaptureBackend, CaptureError, CaptureFrame, PermissionStatus};
 
@@ -61,6 +61,27 @@ impl CaptureBackend for SyntheticBackend {
 
     fn list_displays(&self) -> Result<Vec<DisplayInfo>, CaptureError> {
         Ok(self.displays.clone())
+    }
+
+    fn list_windows(&self) -> Result<Vec<WindowInfo>, CaptureError> {
+        Ok(vec![WindowInfo {
+            id: 101,
+            title: "Synthetic Editor".into(),
+            owner_name: "Code".into(),
+            bounds: Rect {
+                x: 40,
+                y: 40,
+                width: 400,
+                height: 260,
+            },
+            local_bounds: Rect {
+                x: 40,
+                y: 40,
+                width: 400,
+                height: 260,
+            },
+            display_id: 1,
+        }])
     }
 
     fn capture_display(&self, display_id: u32) -> Result<CaptureFrame, CaptureError> {

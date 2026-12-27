@@ -15,6 +15,15 @@ export interface DisplayInfo {
   scale_factor: number;
 }
 
+export interface WindowInfo {
+  id: number;
+  title: string;
+  owner_name: string;
+  bounds: Rect;
+  local_bounds: Rect;
+  display_id: number;
+}
+
 export interface PermissionStatus {
   screen_recording: boolean;
   microphone: boolean;
@@ -52,6 +61,8 @@ export interface EncoderCapability {
 }
 
 export interface CaptureMeta {
+  id: string;
+  label: string;
   width: number;
   height: number;
   scale_factor: number;
@@ -65,6 +76,7 @@ export interface BootstrapState {
   encoders: EncoderCapability[];
   hotkey_warning: string | null;
   active_capture: CaptureMeta | null;
+  recent_captures: CaptureMeta[];
 }
 
 export type ToolId =
@@ -115,4 +127,79 @@ export interface AnnotationHistoryState {
   present: AnnotationDoc;
   future: AnnotationDoc[];
   selectedId: string | null;
+}
+
+export type FramingMode = "desktop16x9" | "portrait9x16" | "custom_region" | "dual_mode";
+
+export type QualityPresetId =
+  | "you_tube4k"
+  | "you_tube1440p"
+  | "you_tube1080p"
+  | "compact720p"
+  | "mobile1080p"
+  | "mobile720p";
+
+export interface QualityPreset {
+  id: QualityPresetId;
+  label: string;
+  width: number;
+  height: number;
+  is_portrait: boolean;
+  bitrate_30fps_mbps: number;
+  bitrate_60fps_mbps: number;
+  selectable: boolean;
+  warning: string | null;
+}
+
+export interface AudioInputDevice {
+  id: string;
+  name: string;
+  manufacturer: string;
+  is_default: boolean;
+}
+
+export interface RecordingConfig {
+  display_id: number;
+  framing_mode: FramingMode;
+  crop_rect: Rect | null;
+  preset_id: QualityPresetId;
+  output_width: number;
+  output_height: number;
+  fps: number;
+  bitrate_mbps: number;
+  capture_mic: boolean;
+  mic_device_id: string | null;
+  capture_system_audio: boolean;
+  show_cursor: boolean;
+  encoder_preference: EncoderPreference;
+  save_separate_audio: boolean;
+  separate_audio_format: SeparateAudioFormat;
+}
+
+export interface RecordingTelemetry {
+  phase: "idle" | "recording" | "paused" | "finalizing";
+  elapsed_ms: number;
+  mic_level: number;
+  system_level: number;
+  dropped_frames: number;
+  active_encoder: string;
+  staging_video_path: string | null;
+}
+
+export interface CompletedRecording {
+  video_path: string;
+  separate_audio_path: string | null;
+  duration_ms: number;
+  width: number;
+  height: number;
+  fps: number;
+  size_bytes: number;
+  active_encoder: string;
+}
+
+export interface OrphanedRecording {
+  path: string;
+  filename: string;
+  size_bytes: number;
+  modified_epoch_secs: number;
 }

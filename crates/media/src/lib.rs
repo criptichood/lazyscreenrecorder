@@ -1,13 +1,28 @@
-use lsr_core::settings::EncoderPreference;
+pub mod macos_helper;
+pub mod staging;
+
+use lsr_core::geometry::Rect;
+use lsr_core::presets::{FramingMode, QualityPresetId};
+use lsr_core::settings::{EncoderPreference, SeparateAudioFormat};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
+
+pub use staging::{estimated_bytes_for_10min, OrphanedRecording, StagingManager};
 
 #[derive(Debug, Error)]
 pub enum MediaError {
     #[error("no suitable encoder available")]
     NoEncoder,
-    #[error("encoder failed: {0}")]
+    #[error("recording already active")]
+    AlreadyRecording,
+    #[error("no active recording")]
+    NotRecording,
+    #[error("encoder/recorder failed: {0}")]
     Encoder(String),
+    #[error("i/o error: {0}")]
+    Io(#[from] std::io::Error),
+    #[error("json error: {0}")]
+    Json(#[from] serde_json::Error),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -33,6 +48,66 @@ pub struct EncoderCapability {
     pub available: bool,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AudioInputDevice {
+    pub id: String,
+    pub name: String,
+    pub manufacturer: String,
+    pub is_default: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct RecordingConfig {
+    pub display_id: u32,
+    pub framing_mode: FramingMode,
+    /// Optional display-local logical crop rect (used for Custom Region, 16:9 on 16:10, or 9:16 Portrait).
+    pub crop_rect: Option<Rect>,
+    pub preset_id: QualityPresetId,
+    pub output_width: u32,
+    pub output_height: u32,
+    pub fps: u32,
+    pub bitrate_mbps: u32,
+    pub capture_mic: bool,
+    pub mic_device_id: Option<String>,
+    pub capture_system_audio: bool,
+    pub show_cursor: bool,
+    pub encoder_preference: EncoderPreference,
+    pub save_separate_audio: bool,
+    pub separate_audio_format: SeparateAudioFormat,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RecordingPhase {
+    Idle,
+    Recording,
+    Paused,
+    Finalizing,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct RecordingTelemetry {
+    pub phase: RecordingPhase,
+    pub elapsed_ms: u64,
+    pub mic_level: f32,
+    pub system_level: f32,
+    pub dropped_frames: u64,
+    pub active_encoder: String,
+    pub staging_video_path: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CompletedRecording {
+    pub video_path: String,
+    pub separate_audio_path: Option<String>,
+    pub duration_ms: u64,
+    pub width: u32,
+    pub height: u32,
+    pub fps: u32,
+    pub size_bytes: u64,
+    pub active_encoder: String,
+}
+
 /// Choose the best encoder from probed capabilities given the user's preference.
 pub fn select_best_encoder(
     caps: &[EncoderCapability],
@@ -54,7 +129,7 @@ pub fn select_best_encoder(
     }
 }
 
-/// Return platform baseline encoder capabilities (full 1-second synthetic probe wired in Phase 2).
+/// Return platform baseline encoder capabilities.
 pub fn probe_baseline_encoders() -> Vec<EncoderCapability> {
     #[cfg(target_os = "macos")]
     {
@@ -118,6 +193,18 @@ pub fn probe_baseline_encoders() -> Vec<EncoderCapability> {
                 available: true,
             },
         ]
+    }
+}
+
+/// List available microphone input devices on the current OS.
+pub fn list_audio_inputs() -> Result<Vec<AudioInputDevice>, MediaError> {
+    #[cfg(target_os = "macos")]
+    {
+        macos_helper::list_audio_inputs()
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        Ok(Vec::new())
     }
 }
 

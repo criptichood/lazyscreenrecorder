@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import { getCurrentWebview } from "@tauri-apps/api/webview";
 import {
   AlertTriangle,
   ArrowUpRight,
@@ -25,6 +26,7 @@ import {
   Trash2,
   Type,
   Undo2,
+  Video,
   ZoomIn,
   ZoomOut,
 } from "lucide-react";
@@ -57,6 +59,7 @@ import type {
   Rect,
   ToolId,
 } from "../types";
+import { RecorderPanel } from "./RecorderPanel";
 import { SettingsDialog } from "./SettingsDialog";
 
 const COLOR_SWATCHES = [
@@ -106,9 +109,19 @@ function handleCursor(handle: ResizeHandleId): string {
   return "grab";
 }
 
+function captureUrlForId(id: string): string {
+  const isWindows = navigator.userAgent.includes("Windows");
+  return isWindows
+    ? `http://lsrframe.localhost/capture/${id}`
+    : `lsrframe://localhost/capture/${id}`;
+}
+
 export function AnnotationStudio() {
+  const [workspaceMode, setWorkspaceMode] = useState<"studio" | "recorder">("studio");
   const [bootstrap, setBootstrap] = useState<BootstrapState | null>(null);
   const [captureMeta, setCaptureMeta] = useState<CaptureMeta | null>(null);
+  const [recentCaptures, setRecentCaptures] = useState<CaptureMeta[]>([]);
+  const [isDragOver, setIsDragOver] = useState(false);
   const [sourceImage, setSourceImage] = useState<HTMLImageElement | null>(null);
   const [history, setHistory] = useState<AnnotationHistoryState>(createInitialHistory);
   const [activeTool, setActiveTool] = useState<ToolId>("arrow");
@@ -129,6 +142,8 @@ export function AnnotationStudio() {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const stageRef = useRef<HTMLDivElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const historiesByIdRef = useRef<Map<string, AnnotationHistoryState>>(new Map());
+  const dropHandlerRef = useRef<(paths: string[]) => void>(() => {});
   const dragOriginRef = useRef<Point | null>(null);
   const panOriginRef = useRef<{ client: Point; startPan: Point } | null>(null);
   const interactRef = useRef<
@@ -157,12 +172,21 @@ export function AnnotationStudio() {
 
   const loadImageFromUrl = useCallback(
     (url: string, meta: CaptureMeta, revokeAfterLoad = false) => {
+      // Save current capture's annotation history before switching
+      setCaptureMeta((prevMeta) => {
+        if (prevMeta?.id) {
+          historiesByIdRef.current.set(prevMeta.id, history);
+        }
+        return prevMeta;
+      });
+
       const img = new Image();
       img.crossOrigin = "anonymous";
       img.onload = () => {
         setSourceImage(img);
         setCaptureMeta(meta);
-        setHistory(createInitialHistory());
+        const restored = historiesByIdRef.current.get(meta.id) ?? createInitialHistory();
+        setHistory(restored);
         setLiveEdit(null);
         setDraftAnnotation(null);
         fitToStage(img.naturalWidth, img.naturalHeight);
@@ -170,37 +194,32 @@ export function AnnotationStudio() {
       };
       img.src = url;
     },
-    [fitToStage],
+    [fitToStage, history],
   );
 
-  const loadActiveCapture = useCallback(
-    async (metaOverride?: CaptureMeta) => {
-      const isWindows = navigator.userAgent.includes("Windows");
-      const url = isWindows
-        ? `http://lsrframe.localhost/active?t=${Date.now()}`
-        : `lsrframe://localhost/active?t=${Date.now()}`;
-      const meta = metaOverride ?? bootstrap?.active_capture ?? {
-        width: 0,
-        height: 0,
-        scale_factor: 1,
-        display_id: 0,
-      };
-      loadImageFromUrl(url, meta, false);
+  const selectCapture = useCallback(
+    (meta: CaptureMeta) => {
+      setRecentCaptures((prev) => {
+        const exists = prev.some((c) => c.id === meta.id);
+        return exists ? prev : [meta, ...prev].slice(0, 20);
+      });
+      loadImageFromUrl(`${captureUrlForId(meta.id)}?t=${Date.now()}`, meta, false);
     },
-    [bootstrap?.active_capture, loadImageFromUrl],
+    [loadImageFromUrl],
   );
 
   const refreshBootstrap = useCallback(async () => {
     try {
       const data = await invoke<BootstrapState>("get_bootstrap_state");
       setBootstrap(data);
+      setRecentCaptures(data.recent_captures ?? []);
       if (data.active_capture) {
-        await loadActiveCapture(data.active_capture);
+        selectCapture(data.active_capture);
       }
     } catch (err) {
       showToast(formatInvokeError(err, "Failed to load application state"));
     }
-  }, [loadActiveCapture, showToast]);
+  }, [selectCapture, showToast]);
 
   useEffect(() => {
     void refreshBootstrap();
@@ -209,15 +228,52 @@ export function AnnotationStudio() {
   useEffect(() => {
     let unlisten: (() => void) | null = null;
     listen<CaptureMeta>("snip-ready", (event) => {
-      void loadActiveCapture(event.payload);
-      showToast("Snip captured — ready to annotate");
+      selectCapture(event.payload);
+      showToast(`Captured: ${event.payload.label}`);
     }).then((fn) => {
       unlisten = fn;
     });
     return () => {
       if (unlisten) unlisten();
     };
-  }, [loadActiveCapture, showToast]);
+  }, [selectCapture, showToast]);
+
+  // Keep native OS drag-and-drop callback in a ref and subscribe once on mount
+  useEffect(() => {
+    dropHandlerRef.current = async (paths: string[]) => {
+      const first = paths[0];
+      if (!first) return;
+      try {
+        const meta = await invoke<CaptureMeta>("load_image_file", { path: first });
+        selectCapture(meta);
+        showToast(`Opened ${meta.label}`);
+      } catch (err) {
+        showToast(formatInvokeError(err, "Could not open dropped image"));
+      }
+    };
+  }, [selectCapture, showToast]);
+
+  useEffect(() => {
+    let unlisten: (() => void) | null = null;
+    getCurrentWebview()
+      .onDragDropEvent((event) => {
+        if (event.payload.type === "over" || event.payload.type === "enter") {
+          setIsDragOver(true);
+        } else if (event.payload.type === "drop") {
+          setIsDragOver(false);
+          dropHandlerRef.current(event.payload.paths);
+        } else {
+          setIsDragOver(false);
+        }
+      })
+      .then((fn) => {
+        unlisten = fn;
+      })
+      .catch(() => {});
+    return () => {
+      if (unlisten) unlisten();
+    };
+  }, []);
 
   // Redraw canvas whenever image, annotations, live edit, draft, or crop changes
   useEffect(() => {
@@ -656,7 +712,15 @@ export function AnnotationStudio() {
     const file = e.target.files?.[0];
     if (!file) return;
     const url = URL.createObjectURL(file);
-    loadImageFromUrl(url, { width: 0, height: 0, scale_factor: 1, display_id: 0 }, true);
+    const localMeta: CaptureMeta = {
+      id: `local-${Date.now()}`,
+      label: file.name,
+      width: 0,
+      height: 0,
+      scale_factor: 1,
+      display_id: 0,
+    };
+    loadImageFromUrl(url, localMeta, true);
     e.target.value = "";
   };
 
@@ -694,9 +758,32 @@ export function AnnotationStudio() {
             <span className="h-2.5 w-2.5 rounded-full bg-rose-500" />
           </div>
           <span className="text-sm font-semibold tracking-tight">LazyScreenRecorder</span>
-          <span className="rounded-md border border-[var(--border-subtle)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--text-muted)]">
-            Studio
-          </span>
+          <div className="ml-2 inline-flex rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-bg)] p-0.5 text-xs">
+            <button
+              type="button"
+              onClick={() => setWorkspaceMode("studio")}
+              className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 font-medium transition ${
+                workspaceMode === "studio"
+                  ? "bg-[var(--surface-panel)] text-[var(--text-primary)] shadow-xs"
+                  : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+              }`}
+            >
+              <Scissors className="h-3.5 w-3.5" />
+              Snip Studio
+            </button>
+            <button
+              type="button"
+              onClick={() => setWorkspaceMode("recorder")}
+              className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 font-medium transition ${
+                workspaceMode === "recorder"
+                  ? "bg-rose-600 text-white shadow-xs"
+                  : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+              }`}
+            >
+              <Video className="h-3.5 w-3.5" />
+              Screen Recorder
+            </button>
+          </div>
         </div>
 
         <div className="flex items-center gap-2">
@@ -806,7 +893,16 @@ export function AnnotationStudio() {
         </div>
       )}
 
-      {/* Main Studio Body */}
+      {/* Main Workspace Body: Screen Recorder vs Annotation Studio */}
+      {workspaceMode === "recorder" && bootstrap ? (
+        <RecorderPanel
+          displays={bootstrap.displays}
+          encoders={bootstrap.encoders}
+          settings={bootstrap.settings}
+          onUpdateSettings={handleSaveSettings}
+          onToast={showToast}
+        />
+      ) : (
       <div className="flex min-h-0 flex-1">
         {/* Left Annotation Tool Rail */}
         <aside className="flex w-14 flex-col items-center gap-1 border-r border-[var(--border-subtle)] bg-[var(--surface-panel)] py-3">
@@ -949,7 +1045,7 @@ export function AnnotationStudio() {
 
           {/* Bottom-right Zoom & Pan Pill */}
           {sourceImage && (
-            <div className="fixed bottom-4 right-64 flex items-center gap-1 rounded-lg bg-slate-950/90 px-2 py-1 text-xs text-slate-200 shadow-lg ring-1 ring-white/15">
+            <div className="fixed bottom-16 right-64 flex items-center gap-1 rounded-lg bg-slate-950/90 px-2 py-1 text-xs text-slate-200 shadow-lg ring-1 ring-white/15">
               <button
                 type="button"
                 aria-label="Zoom out"
@@ -1071,6 +1167,55 @@ export function AnnotationStudio() {
           </div>
         </aside>
       </div>
+      )}
+
+      {/* Recent Captures Strip (Non-Destructive Multi-Snip) */}
+      {workspaceMode === "studio" && recentCaptures.length > 0 && (
+        <footer className="flex items-center gap-2 overflow-x-auto border-t border-[var(--border-subtle)] bg-[var(--surface-panel)] px-4 py-2">
+          <span className="shrink-0 text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+            Recent ({recentCaptures.length})
+          </span>
+          <div className="flex items-center gap-2">
+            {recentCaptures.map((item) => {
+              const active = captureMeta?.id === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => selectCapture(item)}
+                  className={`group flex shrink-0 items-center gap-2 rounded-lg border px-2 py-1 text-left transition ${
+                    active
+                      ? "border-rose-500 bg-rose-500/10"
+                      : "border-[var(--border-subtle)] hover:bg-black/5 dark:hover:bg-white/5"
+                  }`}
+                >
+                  <img
+                    src={captureUrlForId(item.id)}
+                    alt=""
+                    className="h-7 w-10 rounded object-cover ring-1 ring-black/15"
+                  />
+                  <div className="max-w-32 truncate">
+                    <div className="truncate text-[11px] font-medium">{item.label}</div>
+                    <div className="font-mono text-[10px] text-[var(--text-muted)]">
+                      {item.width}×{item.height}
+                    </div>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        </footer>
+      )}
+
+      {/* Native OS Drag-and-Drop Overlay */}
+      {isDragOver && (
+        <div className="pointer-events-none fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 backdrop-blur-xs">
+          <div className="rounded-2xl border-2 border-dashed border-rose-500 bg-slate-900/95 px-10 py-8 text-center text-white shadow-2xl">
+            <div className="text-base font-semibold">Drop image into Annotation Studio</div>
+            <div className="mt-1 text-xs text-slate-300">Supports PNG, JPG, and WebP</div>
+          </div>
+        </div>
+      )}
 
       {/* 3s Auto-Dismiss Toast */}
       {toast && (

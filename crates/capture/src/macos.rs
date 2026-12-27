@@ -1,7 +1,12 @@
 use std::ffi::c_void;
 use std::process::Command;
 
-use lsr_core::geometry::{DisplayInfo, Rect};
+use core_foundation::array::CFArray;
+use core_foundation::base::{CFType, TCFType};
+use core_foundation::dictionary::CFDictionary;
+use core_foundation::number::CFNumber;
+use core_foundation::string::CFString;
+use lsr_core::geometry::{DisplayInfo, Rect, WindowInfo};
 
 use crate::{CaptureBackend, CaptureError, CaptureFrame, PermissionStatus};
 
@@ -41,12 +46,34 @@ extern "C" {
     fn CGDisplayModeGetPixelWidth(mode: *mut c_void) -> usize;
     fn CGDisplayModeGetPixelHeight(mode: *mut c_void) -> usize;
     fn CGDisplayModeRelease(mode: *mut c_void);
+    fn CGWindowListCopyWindowInfo(option: u32, relative_to_window: u32) -> *const c_void;
 }
 
 /// Trigger macOS's native Screen Recording permission request so the app is registered
 /// in System Settings → Privacy & Security → Screen & System Audio Recording.
 pub fn request_screen_capture_access() -> bool {
     unsafe { CGRequestScreenCaptureAccess() }
+}
+
+fn cf_dict_i64(dict: &CFDictionary<CFString, CFType>, key: &str) -> Option<i64> {
+    let k = CFString::new(key);
+    dict.find(&k)
+        .and_then(|v| v.downcast::<CFNumber>())
+        .and_then(|n| n.to_i64())
+}
+
+fn cf_dict_f64(dict: &CFDictionary<CFString, CFType>, key: &str) -> Option<f64> {
+    let k = CFString::new(key);
+    dict.find(&k)
+        .and_then(|v| v.downcast::<CFNumber>())
+        .and_then(|n| n.to_f64())
+}
+
+fn cf_dict_string(dict: &CFDictionary<CFString, CFType>, key: &str) -> Option<String> {
+    let k = CFString::new(key);
+    dict.find(&k)
+        .and_then(|v| v.downcast::<CFString>())
+        .map(|s| s.to_string())
 }
 
 pub struct MacOsBackend;
@@ -139,6 +166,107 @@ impl CaptureBackend for MacOsBackend {
         }
 
         Ok(out)
+    }
+
+    fn list_windows(&self) -> Result<Vec<WindowInfo>, CaptureError> {
+        let displays = self.list_displays()?;
+        let self_pid = std::process::id() as i64;
+
+        // kCGWindowListOptionOnScreenOnly (1) | kCGWindowListExcludeDesktopElements (16) = 17
+        let arr_ptr = unsafe { CGWindowListCopyWindowInfo(17, 0) };
+        if arr_ptr.is_null() {
+            return Ok(Vec::new());
+        }
+
+        let arr: CFArray<CFDictionary<CFString, CFType>> =
+            unsafe { CFArray::wrap_under_create_rule(arr_ptr as _) };
+
+        let mut windows = Vec::new();
+
+        for dict_ref in arr.iter() {
+            let dict = &*dict_ref;
+            let layer = cf_dict_i64(dict, "kCGWindowLayer").unwrap_or(-1);
+            // Layer 0 = normal application windows
+            if layer != 0 {
+                continue;
+            }
+            let pid = cf_dict_i64(dict, "kCGWindowOwnerPID").unwrap_or(0);
+            if pid == self_pid {
+                continue;
+            }
+            let alpha = cf_dict_f64(dict, "kCGWindowAlpha").unwrap_or(1.0);
+            if alpha <= 0.05 {
+                continue;
+            }
+
+            let bounds_key = CFString::new("kCGWindowBounds");
+            let Some(bounds_val) = dict.find(&bounds_key) else {
+                continue;
+            };
+            let Some(bounds_dict) = bounds_val.downcast::<CFDictionary>() else {
+                continue;
+            };
+            let bounds_typed: CFDictionary<CFString, CFType> =
+                unsafe { CFDictionary::wrap_under_get_rule(bounds_dict.as_concrete_TypeRef()) };
+
+            let x = cf_dict_f64(&bounds_typed, "X").unwrap_or(0.0).round() as i32;
+            let y = cf_dict_f64(&bounds_typed, "Y").unwrap_or(0.0).round() as i32;
+            let w = cf_dict_f64(&bounds_typed, "Width").unwrap_or(0.0).round() as u32;
+            let h = cf_dict_f64(&bounds_typed, "Height").unwrap_or(0.0).round() as u32;
+            if w < 48 || h < 48 {
+                continue;
+            }
+
+            let cx = x + (w as i32 / 2);
+            let cy = y + (h as i32 / 2);
+            let matching_display = displays
+                .iter()
+                .find(|d| {
+                    let b = d.logical_bounds;
+                    cx >= b.x
+                        && cx < b.x + b.width as i32
+                        && cy >= b.y
+                        && cy < b.y + b.height as i32
+                })
+                .or_else(|| displays.first());
+
+            let Some(display) = matching_display else {
+                continue;
+            };
+
+            let local_x = (x - display.logical_bounds.x).max(0);
+            let local_y = (y - display.logical_bounds.y).max(0);
+            let max_w = display.logical_bounds.width.saturating_sub(local_x as u32);
+            let max_h = display.logical_bounds.height.saturating_sub(local_y as u32);
+            if max_w < 32 || max_h < 32 {
+                continue;
+            }
+
+            let win_id = cf_dict_i64(dict, "kCGWindowNumber").unwrap_or(0) as u32;
+            let owner_name = cf_dict_string(dict, "kCGWindowOwnerName").unwrap_or_default();
+            let title = cf_dict_string(dict, "kCGWindowName").unwrap_or_default();
+
+            windows.push(WindowInfo {
+                id: win_id,
+                title,
+                owner_name,
+                bounds: Rect {
+                    x,
+                    y,
+                    width: w,
+                    height: h,
+                },
+                local_bounds: Rect {
+                    x: local_x,
+                    y: local_y,
+                    width: w.min(max_w),
+                    height: h.min(max_h),
+                },
+                display_id: display.id,
+            });
+        }
+
+        Ok(windows)
     }
 
     fn capture_display(&self, display_id: u32) -> Result<CaptureFrame, CaptureError> {

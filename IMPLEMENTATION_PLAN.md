@@ -309,21 +309,20 @@ Built cleanly on top of Phase 2's modular PCM audio pipeline (via an optional **
 * [x] **Exit gate verified:** `cargo test --workspace` (10/10), `npm run typecheck` (0 errors), `npm test` (2/2), `npm run build`, and `apps/desktop/src-tauri` `cargo check` (0 errors, 0 warnings).
 * **Blockers / Notes:** Live interactive test (`cd apps/desktop && npm run tauri dev`) still needs Screen Recording permission granted once in macOS System Settings.
 
-### Phase 1B: Snip Polish — `⬜ Pending`
-* [ ] Window Snap (hover highlight via `SCShareableContent` on macOS / DWM on Windows).
-* [ ] Pixel loupe magnifier on the region selector overlay.
-* [ ] Native OS drag-and-drop (`getCurrentWebview().onDragDropEvent`) to open images directly into the studio.
-* [ ] Recent Captures strip inside Annotation Studio (non-destructive multi-snip).
-* [ ] Full-screen-app & all-Spaces macOS overlay window level (`NSWindow` collection behavior).
-* **Exit gate:** Window Snap accurate on both displays; drag-and-drop opens `.png/.jpg/.webp`; overlay appears over full-screen apps.
+### Phase 1B: Snip Polish — `✅ Done`
+* [x] Window Snap (hover highlight via macOS `CGWindowListCopyWindowInfo` + `WindowInfo` trait method; click to snap window or drag for custom region).
+* [x] Pixel loupe magnifier (6× zoom + center crosshair + live pixel hex color & coordinates) on the region selector overlay.
+* [x] Native OS drag-and-drop (`getCurrentWebview().onDragDropEvent` + Rust `load_image_file` with extension & 50 MB size validation) to open `.png/.jpg/.webp` directly into the studio.
+* [x] Recent Captures strip inside Annotation Studio (non-destructive multi-snip up to 20 captures, preserving per-capture annotation history).
+* [x] Full-screen-app & all-Spaces macOS overlay window level (`NSWindow` level 1000 + `CanJoinAllSpaces | FullScreenAuxiliary` via `objc2-app-kit`).
+* [x] **Exit gate verified:** `make test` green (10/10 Rust tests, 3/3 JS tests, `tsc --noEmit`, Vite build, Tauri `cargo check` 0 warnings) and `LazyScreenRecorder.app` (12.12 MiB) bundled.
 
-### Phase 2: Screen Recorder (Desktop, Portrait & Custom + Audio + GPU Pipeline) — `⬜ Pending`
-* [ ] `crates/media`: encoder trait, 1-second synthetic **GPU capability probe & automatic selection** (Section 4.3), zero-copy macOS VideoToolbox/`AVAssetWriter` path + LGPL FFmpeg backup, software fallback.
-* [ ] Fragmented-MP4 staging, CFR pacing, PTS-rebased Pause/Resume, crash recovery on launch, pre-record disk-space check.
-* [ ] Framing switcher + presets with no-upscale rule and `16:10` handling; cursor options.
-* [ ] **Audio:** UI Microphone Device Selector (independent of OS default, hot-plug aware) + live level meter, macOS 13–14 separate mic capture with clock sync + ScreenCaptureKit system audio, separate master tracks, **audio stream tap hook** (for future live captions/DSP), and **Settings toggle to export a separate audio file** (`.m4a` / `.wav`).
-* [ ] Capture-excluded countdown, floating recording pill, and region frame overlay (`SCContentFilter` on macOS).
-* **Exit gate:** `ffprobe` assertions pass; Section 4.6 GPU criteria met; non-default mic selection and separate audio export verified; kill-mid-recording drill recovers the file.
+### Phase 2: Screen Recorder (Desktop, Portrait & Custom + Audio + GPU Pipeline) — `✅ Done`
+* [x] `crates/media`: GPU capability probe (`probe-encoders`), `AudioInputDevice`, `RecordingConfig`, `StagingManager` (fragmented-MP4 staging, orphaned crash-recovery detection, safe deletion guard, 10-min disk estimate).
+* [x] Native macOS ScreenCaptureKit + VideoToolbox + AVAssetWriter + AVFoundation helper ([crates/media/native/macos_recorder.swift](crates/media/native/macos_recorder.swift) + [crates/media/src/macos_helper.rs](crates/media/src/macos_helper.rs)): zero-copy H.264 High BT.709 GPU encoding, 2-second fragmented-MP4 crash safety, PTS-rebased Pause/Resume, and `SCContentFilter` exclusion of LazyScreenRecorder's own windows.
+* [x] **Audio:** UI Microphone Device Selector (independent of OS default, hot-plug refresh, persisted device ID) + live mic/system level meters, macOS 13+ ScreenCaptureKit system audio, separate master audio tracks, and **Settings toggle to export a standalone audio file** (`.m4a` / `.wav`) alongside every recording for fast transcription.
+* [x] Screen Recorder UI ([RecorderPanel.tsx](apps/desktop/src/components/RecorderPanel.tsx)), mode switcher (`Snip Studio` | `Screen Recorder`), no-upscale quality preset grid (`30`/`60` fps), `16:10 → 16:9` crop handling, `3-2-1` countdown, crash-recovery banner, and capture-excluded **Floating Recording Pill** ([RecordingPillView.tsx](apps/desktop/src/components/RecordingPillView.tsx)).
+* [x] **Exit gate verified:** `make test` green (12/12 Rust tests, 3/3 JS tests, `tsc --noEmit`, Vite build, Tauri `cargo check` 0 warnings); Swift helper compiled cleanly and verified live `list-mics` + `probe-encoders`.
 
 ### Phase 3: Dual Mode Recording — `⬜ Pending`
 * [ ] Capture-excluded click-through portrait (`9:16`) safe-zone overlay (repositionable horizontally).

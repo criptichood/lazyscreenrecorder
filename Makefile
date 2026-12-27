@@ -16,6 +16,11 @@ DEV_SIGN_IDENTITY ?= LazyScreenRecorder Dev
 # Automatically signs with DEV_SIGN_IDENTITY if present in Keychain so macOS TCC permissions persist across rebuilds.
 build-app:
 	cd apps/desktop && npx tauri build --bundles app
+	@echo "Compiling bundled macOS ScreenCaptureKit/VideoToolbox helper..."
+	swiftc -O crates/media/native/macos_recorder.swift \
+		-o apps/desktop/src-tauri/target/release/bundle/macos/LazyScreenRecorder.app/Contents/MacOS/lsr-macos-recorder \
+		-framework AVFoundation -framework CoreGraphics -framework CoreMedia \
+		-framework CoreVideo -framework ScreenCaptureKit -framework VideoToolbox
 	@if security find-identity -p codesigning | grep -q "$(DEV_SIGN_IDENTITY)"; then \
 		echo "Signing LazyScreenRecorder.app with $(DEV_SIGN_IDENTITY)..."; \
 		codesign --force --deep --sign "$(DEV_SIGN_IDENTITY)" apps/desktop/src-tauri/target/release/bundle/macos/LazyScreenRecorder.app; \

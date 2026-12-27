@@ -1,0 +1,362 @@
+#[cfg(target_os = "macos")]
+use std::io::{BufRead, BufReader, Write};
+#[cfg(target_os = "macos")]
+use std::path::PathBuf;
+#[cfg(target_os = "macos")]
+use std::process::{Child, ChildStdin, Command, Stdio};
+#[cfg(target_os = "macos")]
+use std::sync::{Arc, Mutex};
+
+#[cfg(target_os = "macos")]
+use lsr_core::settings::SeparateAudioFormat;
+#[cfg(target_os = "macos")]
+use serde::Serialize;
+
+#[cfg(target_os = "macos")]
+use crate::{
+    AudioInputDevice, CompletedRecording, EncoderCapability, MediaError, RecordingConfig,
+    RecordingPhase, RecordingTelemetry, StagingManager,
+};
+
+#[cfg(target_os = "macos")]
+const SWIFT_SOURCE: &str = include_str!("../native/macos_recorder.swift");
+
+/// Ensure the native macOS ScreenCaptureKit + VideoToolbox helper binary is compiled and cached.
+#[cfg(target_os = "macos")]
+pub fn ensure_helper_binary() -> Result<PathBuf, MediaError> {
+    // 1. Check alongside current executable (bundled inside LazyScreenRecorder.app/Contents/MacOS/)
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(dir) = exe.parent() {
+            let bundled = dir.join("lsr-macos-recorder");
+            if bundled.is_file() {
+                return Ok(bundled);
+            }
+        }
+    }
+
+    // 2. Compile & cache in ~/Library/Caches/LazyScreenRecorder/bin/ (content-hashed by source length + version)
+    let cache_base = dirs::cache_dir()
+        .unwrap_or_else(std::env::temp_dir)
+        .join("LazyScreenRecorder")
+        .join("bin");
+    std::fs::create_dir_all(&cache_base)?;
+
+    let hash_tag = format!("v{}_{}", lsr_core::APP_VERSION, SWIFT_SOURCE.len());
+    let bin_path = cache_base.join(format!("lsr-macos-recorder-{hash_tag}"));
+    if bin_path.is_file() {
+        return Ok(bin_path);
+    }
+
+    let src_path = cache_base.join("macos_recorder.swift");
+    std::fs::write(&src_path, SWIFT_SOURCE)?;
+
+    let output = Command::new("swiftc")
+        .args([
+            "-O",
+            src_path.to_str().unwrap_or("macos_recorder.swift"),
+            "-o",
+            bin_path.to_str().unwrap_or("lsr-macos-recorder"),
+            "-framework",
+            "AVFoundation",
+            "-framework",
+            "CoreGraphics",
+            "-framework",
+            "CoreMedia",
+            "-framework",
+            "CoreVideo",
+            "-framework",
+            "ScreenCaptureKit",
+            "-framework",
+            "VideoToolbox",
+        ])
+        .output()?;
+
+    if !output.status.success() {
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        return Err(MediaError::Encoder(format!(
+            "Failed to compile macOS recorder helper: {stderr}"
+        )));
+    }
+
+    Ok(bin_path)
+}
+
+#[cfg(target_os = "macos")]
+pub fn list_audio_inputs() -> Result<Vec<AudioInputDevice>, MediaError> {
+    let bin = ensure_helper_binary()?;
+    let out = Command::new(bin).arg("list-mics").output()?;
+    if !out.status.success() {
+        return Err(MediaError::Encoder(
+            String::from_utf8_lossy(&out.stderr).to_string(),
+        ));
+    }
+    let devices: Vec<AudioInputDevice> = serde_json::from_slice(&out.stdout)?;
+    Ok(devices)
+}
+
+#[cfg(target_os = "macos")]
+pub fn probe_live_encoders() -> Result<Vec<EncoderCapability>, MediaError> {
+    let bin = ensure_helper_binary()?;
+    let out = Command::new(bin).arg("probe-encoders").output()?;
+    if !out.status.success() {
+        return Err(MediaError::Encoder(
+            String::from_utf8_lossy(&out.stderr).to_string(),
+        ));
+    }
+    let caps: Vec<EncoderCapability> = serde_json::from_slice(&out.stdout)?;
+    Ok(caps)
+}
+
+#[cfg(target_os = "macos")]
+#[derive(Serialize)]
+struct HelperJobConfig {
+    display_id: u32,
+    crop_rect: Option<lsr_core::geometry::Rect>,
+    output_width: u32,
+    output_height: u32,
+    fps: u32,
+    bitrate_mbps: u32,
+    capture_mic: bool,
+    mic_device_id: Option<String>,
+    capture_system_audio: bool,
+    show_cursor: bool,
+    video_path: String,
+    separate_audio_path: Option<String>,
+    separate_audio_format: Option<String>,
+    exclude_bundle_id: Option<String>,
+}
+
+#[cfg(target_os = "macos")]
+pub struct ActiveMacOsRecording {
+    child: Child,
+    stdin: ChildStdin,
+    config_path: PathBuf,
+    completed: Arc<Mutex<Option<Result<CompletedRecording, String>>>>,
+    telemetry: Arc<Mutex<RecordingTelemetry>>,
+}
+
+#[cfg(target_os = "macos")]
+impl ActiveMacOsRecording {
+    pub fn start<F>(
+        config: &RecordingConfig,
+        staging: &StagingManager,
+        on_telemetry: F,
+    ) -> Result<Self, MediaError>
+    where
+        F: Fn(RecordingTelemetry) + Send + 'static,
+    {
+        let bin = ensure_helper_binary()?;
+        let session_id = chrono::Local::now().format("%Y%m%d_%H%M%S").to_string();
+        let (video_path, mut audio_path) = staging.allocate_session_paths(&session_id)?;
+        if matches!(config.separate_audio_format, SeparateAudioFormat::Wav) {
+            audio_path.set_extension("wav");
+        }
+
+        let separate_audio_path = if config.save_separate_audio {
+            Some(audio_path.display().to_string())
+        } else {
+            None
+        };
+
+        let job = HelperJobConfig {
+            display_id: config.display_id,
+            crop_rect: config.crop_rect,
+            output_width: config.output_width,
+            output_height: config.output_height,
+            fps: config.fps,
+            bitrate_mbps: config.bitrate_mbps,
+            capture_mic: config.capture_mic,
+            mic_device_id: config.mic_device_id.clone(),
+            capture_system_audio: config.capture_system_audio,
+            show_cursor: config.show_cursor,
+            video_path: video_path.display().to_string(),
+            separate_audio_path,
+            separate_audio_format: Some(match config.separate_audio_format {
+                SeparateAudioFormat::M4a => "m4a".into(),
+                SeparateAudioFormat::Wav => "wav".into(),
+            }),
+            exclude_bundle_id: Some("com.lazyscreenrecorder.desktop".into()),
+        };
+
+        let config_path = staging.dir().join(format!("job_{session_id}.json"));
+        std::fs::write(&config_path, serde_json::to_string_pretty(&job)?)?;
+
+        let mut child = Command::new(bin)
+            .args([
+                "record",
+                "--config",
+                config_path.to_str().unwrap_or("job.json"),
+            ])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()?;
+
+        let stdin = child
+            .stdin
+            .take()
+            .ok_or_else(|| MediaError::Encoder("Failed to open recorder stdin".into()))?;
+        let stdout = child
+            .stdout
+            .take()
+            .ok_or_else(|| MediaError::Encoder("Failed to open recorder stdout".into()))?;
+
+        let telemetry = Arc::new(Mutex::new(RecordingTelemetry {
+            phase: RecordingPhase::Recording,
+            elapsed_ms: 0,
+            mic_level: 0.0,
+            system_level: 0.0,
+            dropped_frames: 0,
+            active_encoder: "VideoToolbox H.264 (Hardware)".into(),
+            staging_video_path: Some(video_path.display().to_string()),
+        }));
+        let completed: Arc<Mutex<Option<Result<CompletedRecording, String>>>> =
+            Arc::new(Mutex::new(None));
+
+        let telemetry_bg = Arc::clone(&telemetry);
+        let completed_bg = Arc::clone(&completed);
+        let staging_vid_str = video_path.display().to_string();
+
+        std::thread::spawn(move || {
+            let reader = BufReader::new(stdout);
+            for line in reader.lines().map_while(Result::ok) {
+                let Ok(val) = serde_json::from_str::<serde_json::Value>(&line) else {
+                    continue;
+                };
+                match val.get("type").and_then(|t| t.as_str()) {
+                    Some("telemetry") => {
+                        let phase = match val.get("phase").and_then(|p| p.as_str()) {
+                            Some("paused") => RecordingPhase::Paused,
+                            _ => RecordingPhase::Recording,
+                        };
+                        let t = RecordingTelemetry {
+                            phase,
+                            elapsed_ms: val.get("elapsed_ms").and_then(|v| v.as_u64()).unwrap_or(0),
+                            mic_level: val
+                                .get("mic_level")
+                                .and_then(|v| v.as_f64())
+                                .unwrap_or(0.0) as f32,
+                            system_level: val
+                                .get("system_level")
+                                .and_then(|v| v.as_f64())
+                                .unwrap_or(0.0) as f32,
+                            dropped_frames: val
+                                .get("dropped_frames")
+                                .and_then(|v| v.as_u64())
+                                .unwrap_or(0),
+                            active_encoder: val
+                                .get("active_encoder")
+                                .and_then(|v| v.as_str())
+                                .unwrap_or("VideoToolbox H.264 (Hardware)")
+                                .to_string(),
+                            staging_video_path: Some(staging_vid_str.clone()),
+                        };
+                        if let Ok(mut guard) = telemetry_bg.lock() {
+                            *guard = t.clone();
+                        }
+                        on_telemetry(t);
+                    }
+                    Some("completed") => {
+                        let rec = CompletedRecording {
+                            video_path: val
+                                .get("video_path")
+                                .and_then(|v| v.as_str())
+                                .unwrap_or(&staging_vid_str)
+                                .to_string(),
+                            separate_audio_path: val
+                                .get("separate_audio_path")
+                                .and_then(|v| v.as_str())
+                                .map(ToString::to_string),
+                            duration_ms: val
+                                .get("duration_ms")
+                                .and_then(|v| v.as_u64())
+                                .unwrap_or(0),
+                            width: val.get("width").and_then(|v| v.as_u64()).unwrap_or(0) as u32,
+                            height: val.get("height").and_then(|v| v.as_u64()).unwrap_or(0) as u32,
+                            fps: val.get("fps").and_then(|v| v.as_u64()).unwrap_or(60) as u32,
+                            size_bytes: val
+                                .get("size_bytes")
+                                .and_then(|v| v.as_u64())
+                                .unwrap_or(0),
+                            active_encoder: val
+                                .get("active_encoder")
+                                .and_then(|v| v.as_str())
+                                .unwrap_or("VideoToolbox H.264 (Hardware)")
+                                .to_string(),
+                        };
+                        if let Ok(mut guard) = completed_bg.lock() {
+                            *guard = Some(Ok(rec));
+                        }
+                    }
+                    Some("error") => {
+                        let msg = val
+                            .get("message")
+                            .and_then(|v| v.as_str())
+                            .unwrap_or("Recorder error")
+                            .to_string();
+                        if let Ok(mut guard) = completed_bg.lock() {
+                            *guard = Some(Err(msg));
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        });
+
+        Ok(Self {
+            child,
+            stdin,
+            config_path,
+            completed,
+            telemetry,
+        })
+    }
+
+    pub fn pause(&mut self) -> Result<(), MediaError> {
+        writeln!(self.stdin, "{{\"cmd\":\"pause\"}}")?;
+        self.stdin.flush()?;
+        Ok(())
+    }
+
+    pub fn resume(&mut self) -> Result<(), MediaError> {
+        writeln!(self.stdin, "{{\"cmd\":\"resume\"}}")?;
+        self.stdin.flush()?;
+        Ok(())
+    }
+
+    pub fn current_telemetry(&self) -> RecordingTelemetry {
+        self.telemetry
+            .lock()
+            .map(|g| g.clone())
+            .unwrap_or_else(|_| RecordingTelemetry {
+                phase: RecordingPhase::Recording,
+                elapsed_ms: 0,
+                mic_level: 0.0,
+                system_level: 0.0,
+                dropped_frames: 0,
+                active_encoder: "VideoToolbox H.264 (Hardware)".into(),
+                staging_video_path: None,
+            })
+    }
+
+    pub fn stop(mut self) -> Result<CompletedRecording, MediaError> {
+        let _ = writeln!(self.stdin, "{{\"cmd\":\"stop\"}}");
+        let _ = self.stdin.flush();
+        let _ = self.child.wait();
+        let _ = std::fs::remove_file(&self.config_path);
+
+        // Wait briefly for stdout reader thread to parse the final `completed` JSON line
+        for _ in 0..40 {
+            if let Ok(mut guard) = self.completed.lock() {
+                if let Some(res) = guard.take() {
+                    return res.map_err(MediaError::Encoder);
+                }
+            }
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+
+        Err(MediaError::Encoder(
+            "Recorder exited without returning completion metadata".into(),
+        ))
+    }
+}

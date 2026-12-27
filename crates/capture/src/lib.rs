@@ -10,7 +10,7 @@ pub mod windows;
 #[cfg(target_os = "linux")]
 pub mod linux;
 
-use lsr_core::geometry::{DisplayInfo, Rect};
+use lsr_core::geometry::{DisplayInfo, Rect, WindowInfo};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
@@ -45,6 +45,9 @@ pub trait CaptureBackend: Send + Sync {
     fn backend_name(&self) -> &'static str;
     fn permissions(&self) -> PermissionStatus;
     fn list_displays(&self) -> Result<Vec<DisplayInfo>, CaptureError>;
+    fn list_windows(&self) -> Result<Vec<WindowInfo>, CaptureError> {
+        Ok(Vec::new())
+    }
     fn capture_display(&self, display_id: u32) -> Result<CaptureFrame, CaptureError>;
 
     fn capture_region(

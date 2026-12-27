@@ -23,6 +23,19 @@ pub struct DisplayInfo {
     pub scale_factor: f64,
 }
 
+/// Metadata for a visible on-screen window (used for Window Snap hover highlight).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WindowInfo {
+    pub id: u32,
+    pub title: String,
+    pub owner_name: String,
+    /// Global logical screen bounds.
+    pub bounds: Rect,
+    /// Display-local logical bounds (relative to the display's origin) when projected onto a display.
+    pub local_bounds: Rect,
+    pub display_id: u32,
+}
+
 impl DisplayInfo {
     /// Convert a display-local logical region into clamped physical pixels.
     pub fn logical_region_to_physical(&self, local_logical: Rect) -> Rect {

@@ -1,5 +1,6 @@
 import { AnnotationStudio } from "./components/AnnotationStudio";
 import { OverlayView } from "./components/OverlayView";
+import { RecordingPillView } from "./components/RecordingPillView";
 
 export function App() {
   const params = new URLSearchParams(window.location.search);
@@ -9,6 +10,10 @@ export function App() {
     const displayId = Number(params.get("displayId") ?? "0");
     const scaleFactor = Number(params.get("scale") ?? "1");
     return <OverlayView displayId={displayId} scaleFactor={scaleFactor} />;
+  }
+
+  if (mode === "pill") {
+    return <RecordingPillView />;
   }
 
   return <AnnotationStudio />;
