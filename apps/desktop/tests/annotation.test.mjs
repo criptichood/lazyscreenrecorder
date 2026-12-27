@@ -3,17 +3,22 @@ import assert from "node:assert/strict";
 
 import {
   applyCropRect,
+  clampRectToBounds,
   clearAllAnnotations,
   createInitialHistory,
   deleteSelectedAnnotation,
   hitTestAnnotation,
+  hitTestCropHandle,
   hitTestHandle,
+  isPointInRect,
   moveAnnotationBy,
+  moveCropRect,
   nextStepBadgeNumber,
   normalizeRect,
   pushAnnotation,
   redoHistory,
   resizeAnnotationHandle,
+  resizeCropHandle,
   undoHistory,
 } from "../src/annotationReducer.ts";
 
@@ -103,4 +108,22 @@ test("hitTestHandle and resizeAnnotationHandle resize arrows and boxes", () => {
   assert.equal(hitTestHandle(box, 150, 130, 10), "se");
   const resizedBox = resizeAnnotationHandle(box, "se", { x: 250, y: 200 });
   assert.deepEqual(resizedBox.rect, { x: 50, y: 50, width: 200, height: 150 });
+});
+
+test("crop helpers hit-test, resize, move, and clamp inside bounds", () => {
+  const crop = { x: 100, y: 80, width: 300, height: 200 };
+  assert.equal(hitTestCropHandle(crop, 102, 82, 12), "nw");
+  assert.equal(hitTestCropHandle(crop, 400, 280, 12), "se");
+  assert.equal(hitTestCropHandle(crop, 250, 180, 12), null);
+  assert.equal(isPointInRect(crop, 250, 180), true);
+  assert.equal(isPointInRect(crop, 50, 180), false);
+
+  const resized = resizeCropHandle(crop, "se", { x: 600, y: 500 }, 500, 400);
+  assert.deepEqual(resized, { x: 100, y: 80, width: 400, height: 320 });
+
+  const moved = moveCropRect(crop, 500, -500, 800, 600);
+  assert.deepEqual(moved, { x: 500, y: 0, width: 300, height: 200 });
+
+  const clamped = clampRectToBounds({ x: -20, y: 350, width: 900, height: 200 }, 800, 600);
+  assert.deepEqual(clamped, { x: 0, y: 350, width: 800, height: 200 });
 });

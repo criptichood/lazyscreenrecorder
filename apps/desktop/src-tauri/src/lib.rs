@@ -59,6 +59,13 @@ struct CaptureMeta {
     height: u32,
     scale_factor: f64,
     display_id: u32,
+    source_path: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+struct CaptureLibraryState {
+    active_capture: Option<CaptureMeta>,
+    recent_captures: Vec<CaptureMeta>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -139,6 +146,174 @@ fn close_countdown_window(app: &AppHandle) {
 fn close_region_picker_window(app: &AppHandle) {
     if let Some(win) = app.get_webview_window("region-picker") {
         let _ = win.close();
+    }
+}
+
+fn close_quick_menu_window(app: &AppHandle) {
+    if let Some(win) = app.get_webview_window("quick-menu") {
+        let _ = win.close();
+    }
+}
+
+fn show_quick_menu(app: &AppHandle) -> Result<(), String> {
+    close_quick_menu_window(app);
+    let state = app.state::<AppState>();
+    let displays = state.backend.list_displays().unwrap_or_default();
+    let primary = displays
+        .iter()
+        .find(|d| d.is_primary)
+        .or_else(|| displays.first());
+    let width = 376.0_f64;
+    let height = 392.0_f64;
+    let (x, y) = primary
+        .map(|d| {
+            (
+                d.logical_bounds.x as f64 + (d.logical_bounds.width as f64 - width).max(0.0) / 2.0,
+                d.logical_bounds.y as f64 + (d.logical_bounds.height as f64 - height).max(0.0) / 2.0,
+            )
+        })
+        .unwrap_or((320.0, 200.0));
+
+    let url = WebviewUrl::App(PathBuf::from("index.html?mode=quick-menu"));
+    let win = WebviewWindowBuilder::new(app, "quick-menu", url)
+        .title("Quick Actions")
+        .position(x, y)
+        .inner_size(width, height)
+        .transparent(true)
+        .decorations(false)
+        .always_on_top(true)
+        .resizable(false)
+        .skip_taskbar(true)
+        .focused(true)
+        .build()
+        .map_err(|e| format!("Failed to open Quick Actions: {e}"))?;
+    configure_macos_overlay_window(&win);
+    let _ = win.set_focus();
+    Ok(())
+}
+
+fn trigger_quick_record(app: &AppHandle) -> Result<(), String> {
+    let state = app.state::<AppState>();
+    let perms = state.backend.permissions();
+    if !perms.screen_recording {
+        #[cfg(target_os = "macos")]
+        {
+            let _ = lsr_capture::macos::request_screen_capture_access();
+        }
+        let msg = "Screen Recording permission is not active yet. Enable it in System Settings, then try Quick Record again.".to_string();
+        focus_main_window(app);
+        let _ = app.emit("app-toast", &msg);
+        return Err(msg);
+    }
+
+    #[cfg(target_os = "macos")]
+    {
+        let recording_active = state
+            .active_recording
+            .lock()
+            .map(|guard| guard.is_some())
+            .unwrap_or(false);
+        if recording_active {
+            let _ = app.emit("app-toast", "A recording is already in progress.");
+            return Ok(());
+        }
+    }
+
+    let _ = app.emit("quick-record-request", ());
+    Ok(())
+}
+
+fn register_global_shortcuts(app: &AppHandle, settings: &AppSettings) -> Option<String> {
+    let gs = app.global_shortcut();
+    let mut warnings = Vec::new();
+
+    let snip = settings.snip_hotkey.trim().to_string();
+    if let Err(err) = gs.on_shortcut(snip.as_str(), |app, _shortcut, event| {
+        if event.state == ShortcutState::Pressed {
+            if let Err(msg) = trigger_region_snip(app) {
+                focus_main_window(app);
+                let _ = app.emit("app-toast", msg);
+            }
+        }
+    }) {
+        warnings.push(format!(
+            "Snip shortcut '{snip}' could not be registered ({err})."
+        ));
+    }
+
+    let record = settings.record_hotkey.trim().to_string();
+    if let Err(err) = gs.on_shortcut(record.as_str(), |app, _shortcut, event| {
+        if event.state == ShortcutState::Pressed {
+            let _ = trigger_quick_record(app);
+        }
+    }) {
+        warnings.push(format!(
+            "Quick Record shortcut '{record}' could not be registered ({err})."
+        ));
+    }
+
+    let menu = settings.quick_menu_hotkey.trim().to_string();
+    if let Err(err) = gs.on_shortcut(menu.as_str(), |app, _shortcut, event| {
+        if event.state == ShortcutState::Pressed {
+            if let Err(msg) = show_quick_menu(app) {
+                let _ = app.emit("app-toast", msg);
+            }
+        }
+    }) {
+        warnings.push(format!(
+            "Quick Actions shortcut '{menu}' could not be registered ({err})."
+        ));
+    }
+
+    if warnings.is_empty() {
+        None
+    } else {
+        Some(format!(
+            "{} Remap shortcuts in Settings → Shortcuts.",
+            warnings.join(" ")
+        ))
+    }
+}
+
+#[tauri::command]
+fn close_quick_menu(app: AppHandle) {
+    close_quick_menu_window(&app);
+}
+
+#[tauri::command]
+fn run_quick_action(app: AppHandle, action: String) -> Result<(), String> {
+    close_quick_menu_window(&app);
+    match action.as_str() {
+        "snip_region" => {
+            if let Err(msg) = trigger_region_snip(&app) {
+                focus_main_window(&app);
+                let _ = app.emit("app-toast", &msg);
+                return Err(msg);
+            }
+            Ok(())
+        }
+        "snip_full" => {
+            let app_handle = app.clone();
+            std::thread::spawn(move || {
+                let state = app_handle.state::<AppState>();
+                if let Err(msg) = capture_fullscreen_snip(app_handle.clone(), state, None) {
+                    focus_main_window(&app_handle);
+                    let _ = app_handle.emit("app-toast", msg);
+                }
+            });
+            Ok(())
+        }
+        "quick_record" => trigger_quick_record(&app),
+        "open_app" => {
+            focus_main_window(&app);
+            Ok(())
+        }
+        "open_settings" => {
+            focus_main_window(&app);
+            let _ = app.emit("open-settings-request", ());
+            Ok(())
+        }
+        _ => Err("Unknown quick action".into()),
     }
 }
 
@@ -498,6 +673,7 @@ fn commit_region_snip(
         height: cropped.height,
         scale_factor: cropped.scale_factor,
         display_id: cropped.display_id,
+        source_path: None,
     };
 
     store_capture(&state, meta.clone(), png_bytes)?;
@@ -548,6 +724,7 @@ fn capture_fullscreen_snip(
         height: frame.height,
         scale_factor: frame.scale_factor,
         display_id: frame.display_id,
+        source_path: None,
     };
 
     store_capture(&state, meta.clone(), png_bytes)?;
@@ -602,9 +779,91 @@ fn load_image_file(state: State<'_, AppState>, path: String) -> Result<CaptureMe
         height,
         scale_factor: 1.0,
         display_id: 0,
+        source_path: Some(
+            std::fs::canonicalize(&file_path)
+                .unwrap_or(file_path)
+                .display()
+                .to_string(),
+        ),
     };
     store_capture(&state, meta.clone(), png_bytes)?;
     Ok(meta)
+}
+
+#[tauri::command]
+async fn pick_image_file(window: tauri::Window) -> Result<Option<String>, String> {
+    let file = rfd::AsyncFileDialog::new()
+        .set_parent(&window)
+        .add_filter("Images", &["png", "jpg", "jpeg", "webp"])
+        .pick_file()
+        .await;
+    Ok(file.map(|handle| handle.path().display().to_string()))
+}
+
+#[tauri::command]
+fn overwrite_image_file(path: String, bytes: Vec<u8>) -> Result<String, String> {
+    let target = PathBuf::from(&path);
+    let ext = target
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(|s| s.to_ascii_lowercase())
+        .unwrap_or_default();
+    if !matches!(ext.as_str(), "png" | "jpg" | "jpeg" | "webp") {
+        return Err("Original file is not a supported image format".into());
+    }
+    if !target.is_file() {
+        return Err("Original image file no longer exists on disk".into());
+    }
+    std::fs::write(&target, &bytes).map_err(|e| format!("Failed to update original image: {e}"))?;
+    Ok(target.display().to_string())
+}
+
+#[tauri::command]
+fn set_capture_source_path(
+    state: State<'_, AppState>,
+    id: String,
+    path: String,
+) -> Result<(), String> {
+    let mut metas = state.capture_metas.lock().map_err(|e| e.to_string())?;
+    if let Some(meta) = metas.iter_mut().find(|m| m.id == id) {
+        meta.source_path = Some(path);
+    }
+    Ok(())
+}
+
+#[tauri::command]
+fn get_hotkey_warning(state: State<'_, AppState>) -> Result<Option<String>, String> {
+    state
+        .hotkey_warning
+        .lock()
+        .map_err(|e| e.to_string())
+        .map(|g| g.clone())
+}
+
+#[tauri::command]
+fn delete_capture(state: State<'_, AppState>, id: String) -> Result<CaptureLibraryState, String> {
+    let recent_captures: Vec<CaptureMeta> = {
+        let mut pngs = state.capture_pngs.lock().map_err(|e| e.to_string())?;
+        let mut metas = state.capture_metas.lock().map_err(|e| e.to_string())?;
+        metas.retain(|m| m.id != id);
+        pngs.remove(&id);
+        metas.iter().cloned().collect()
+    };
+    let mut active_id = state
+        .active_capture_id
+        .lock()
+        .map_err(|e| e.to_string())?;
+    if active_id.as_deref() == Some(id.as_str()) {
+        *active_id = recent_captures.first().map(|c| c.id.clone());
+    }
+    let active_capture = active_id
+        .as_ref()
+        .and_then(|aid| recent_captures.iter().find(|c| &c.id == aid).cloned())
+        .or_else(|| recent_captures.first().cloned());
+    Ok(CaptureLibraryState {
+        active_capture,
+        recent_captures,
+    })
 }
 
 #[tauri::command]
@@ -768,11 +1027,22 @@ fn ensure_safe_extension(path: &Path) -> Result<(), String> {
 }
 
 #[tauri::command]
-fn save_settings(state: State<'_, AppState>, settings: AppSettings) -> Result<AppSettings, String> {
+async fn save_settings(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    settings: AppSettings,
+) -> Result<AppSettings, String> {
     let path = default_settings_path().map_err(|e| e.to_string())?;
     save_settings_to(&path, &settings).map_err(|e| e.to_string())?;
-    let mut guard = state.settings.lock().map_err(|e| e.to_string())?;
-    *guard = settings.clone();
+    {
+        let mut guard = state.settings.lock().map_err(|e| e.to_string())?;
+        *guard = settings.clone();
+    }
+    let _ = app.global_shortcut().unregister_all();
+    let warning = register_global_shortcuts(&app, &settings);
+    if let Ok(mut guard) = state.hotkey_warning.lock() {
+        *guard = warning;
+    }
     Ok(settings)
 }
 
@@ -2096,9 +2366,21 @@ pub fn run() {
         .setup(move |app| {
             let snip_item = MenuItem::with_id(app, "snip_region", "New Region Snip", true, None::<&str>)?;
             let full_item = MenuItem::with_id(app, "snip_full", "Full Screen Snip", true, None::<&str>)?;
+            let record_item = MenuItem::with_id(app, "quick_record", "Quick Record Region", true, None::<&str>)?;
+            let quick_menu_item = MenuItem::with_id(app, "quick_menu", "Quick Actions Menu", true, None::<&str>)?;
             let show_item = MenuItem::with_id(app, "show_studio", "Open LazyScreenRecorder", true, None::<&str>)?;
             let quit_item = MenuItem::with_id(app, "quit", "Quit LazyScreenRecorder", true, None::<&str>)?;
-            let menu = Menu::with_items(app, &[&snip_item, &full_item, &show_item, &quit_item])?;
+            let menu = Menu::with_items(
+                app,
+                &[
+                    &snip_item,
+                    &full_item,
+                    &record_item,
+                    &quick_menu_item,
+                    &show_item,
+                    &quit_item,
+                ],
+            )?;
 
             let mut tray_builder = TrayIconBuilder::new()
                 .menu(&menu)
@@ -2117,8 +2399,21 @@ pub fn run() {
                         let app_handle = app.clone();
                         std::thread::spawn(move || {
                             let state = app_handle.state::<AppState>();
-                            let _ = capture_fullscreen_snip(app_handle.clone(), state, None);
+                            if let Err(msg) =
+                                capture_fullscreen_snip(app_handle.clone(), state, None)
+                            {
+                                focus_main_window(&app_handle);
+                                let _ = app_handle.emit("app-toast", msg);
+                            }
                         });
+                    }
+                    "quick_record" => {
+                        let _ = trigger_quick_record(app);
+                    }
+                    "quick_menu" => {
+                        if let Err(msg) = show_quick_menu(app) {
+                            let _ = app.emit("app-toast", msg);
+                        }
                     }
                     "show_studio" => focus_main_window(app),
                     "quit" => app.exit(0),
@@ -2136,18 +2431,11 @@ pub fn run() {
                 })
                 .build(app)?;
 
-            let hotkey = initial_settings.snip_hotkey.clone();
-            let app_handle = app.handle().clone();
-            if let Err(err) = app.global_shortcut().on_shortcut(hotkey.as_str(), move |app, _shortcut, event| {
-                if event.state == ShortcutState::Pressed {
-                    let _ = trigger_region_snip(app);
-                }
-            }) {
-                let state = app_handle.state::<AppState>();
+            let warning = register_global_shortcuts(app.handle(), &initial_settings);
+            {
+                let state = app.state::<AppState>();
                 if let Ok(mut warn) = state.hotkey_warning.lock() {
-                    *warn = Some(format!(
-                        "Could not register global hotkey '{hotkey}' ({err}). You can remap it in Settings."
-                    ));
+                    *warn = warning;
                 };
             }
 
@@ -2173,6 +2461,10 @@ pub fn run() {
             commit_region_snip,
             capture_fullscreen_snip,
             load_image_file,
+            pick_image_file,
+            overwrite_image_file,
+            set_capture_source_path,
+            delete_capture,
             get_active_capture_png,
             copy_png_to_clipboard,
             save_png_dialog,
@@ -2180,6 +2472,9 @@ pub fn run() {
             pick_save_directory,
             open_external_url,
             save_settings,
+            get_hotkey_warning,
+            close_quick_menu,
+            run_quick_action,
             list_audio_inputs,
             get_presets_for_display,
             list_orphaned_recordings,

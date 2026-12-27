@@ -48,6 +48,8 @@ pub enum ImageExportFormat {
 pub struct AppSettings {
     pub schema_version: u32,
     pub snip_hotkey: String,
+    pub record_hotkey: String,
+    pub quick_menu_hotkey: String,
     pub default_save_dir: Option<String>,
     pub filename_prefix: String,
     pub auto_copy_after_snip: bool,
@@ -68,13 +70,23 @@ pub struct AppSettings {
 impl Default for AppSettings {
     fn default() -> Self {
         #[cfg(target_os = "macos")]
-        let default_hotkey = "Cmd+Option+S".to_string();
+        let (default_snip, default_record, default_menu) = (
+            "Cmd+Option+S".to_string(),
+            "Cmd+Option+R".to_string(),
+            "Cmd+Option+M".to_string(),
+        );
         #[cfg(not(target_os = "macos"))]
-        let default_hotkey = "Ctrl+Shift+S".to_string();
+        let (default_snip, default_record, default_menu) = (
+            "Ctrl+Shift+S".to_string(),
+            "Ctrl+Shift+R".to_string(),
+            "Ctrl+Shift+M".to_string(),
+        );
 
         Self {
             schema_version: 1,
-            snip_hotkey: default_hotkey,
+            snip_hotkey: default_snip,
+            record_hotkey: default_record,
+            quick_menu_hotkey: default_menu,
             default_save_dir: None,
             filename_prefix: "Snip".to_string(),
             auto_copy_after_snip: false,
@@ -134,6 +146,22 @@ mod tests {
 
         let loaded = load_settings_from(&path).unwrap();
         assert_eq!(loaded, s);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn older_settings_without_new_hotkeys_use_defaults() {
+        let dir = std::env::temp_dir().join("lsr_settings_compat_test");
+        let path = dir.join("settings.json");
+        let _ = fs::remove_file(&path);
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(&path, r#"{"schema_version":1,"snip_hotkey":"Cmd+Option+S"}"#).unwrap();
+
+        let loaded = load_settings_from(&path).unwrap();
+        let defaults = AppSettings::default();
+        assert_eq!(loaded.snip_hotkey, "Cmd+Option+S");
+        assert_eq!(loaded.record_hotkey, defaults.record_hotkey);
+        assert_eq!(loaded.quick_menu_hotkey, defaults.quick_menu_hotkey);
         let _ = fs::remove_dir_all(&dir);
     }
 }

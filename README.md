@@ -4,38 +4,126 @@
 
 # LazyScreenRecorder
 
-**Fast, lightweight, GPU-accelerated Screenshot, Annotation Studio & Dual-Mode (`16:9` + `9:16`) Screen Recorder for macOS, Windows, and Linux.**
+**Native macOS screenshot annotation studio and GPU screen recorder with Dual-Mode (`16:9` + `9:16`) export.**<br />
+Built with Rust, Tauri v2, React 19, TypeScript, and a ScreenCaptureKit / VideoToolbox Swift helper.
 
-[![Release](https://img.shields.io/github/v/release/criptichood/lazyscreenrecorder?style=flat-square&color=e11d48)](https://github.com/criptichood/lazyscreenrecorder/releases/latest)
-[![CI](https://img.shields.io/github/actions/workflow/status/criptichood/lazyscreenrecorder/ci.yml?style=flat-square&label=CI)](https://github.com/criptichood/lazyscreenrecorder/actions/workflows/ci.yml)
-[![Platforms](https://img.shields.io/badge/platforms-macOS%20%7C%20Windows%20%7C%20Linux-0f172a?style=flat-square)](https://github.com/criptichood/lazyscreenrecorder/releases/latest)
-[![License: MIT](https://img.shields.io/badge/license-MIT-10b981?style=flat-square)](LICENSE)
+[![Releases](docs/badges/releases.svg)](https://github.com/criptichood/lazyscreenrecorder/releases)
+[![CI](https://github.com/criptichood/lazyscreenrecorder/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/criptichood/lazyscreenrecorder/actions/workflows/ci.yml)
+[![Build & Release](https://github.com/criptichood/lazyscreenrecorder/actions/workflows/build.yml/badge.svg)](https://github.com/criptichood/lazyscreenrecorder/actions/workflows/build.yml)
+[![Platforms](docs/badges/platforms.svg)](https://github.com/criptichood/lazyscreenrecorder/releases)
+[![License: MIT](docs/badges/license.svg)](LICENSE)
 
-[**Download Latest Release**](https://github.com/criptichood/lazyscreenrecorder/releases/latest)
+[**Releases & Downloads**](https://github.com/criptichood/lazyscreenrecorder/releases)
 
 </div>
 
 ---
 
+## Current Status (Read First)
+
+- **macOS 13+** is the working, feature-complete target: Snip capture and annotation, Screen Recorder, Dual-Mode recording, audio export, review/export workspace, Settings, global shortcuts, and Quick Actions are implemented.
+- **Windows and Linux desktop builds** compile in CI, but their native capture/recording backends are still stubs. They return “not yet implemented” errors for display capture and recording. The headless CLI `--synthetic` mode works for permission-free CI/testing.
+- **No AI features are implemented.** The “AI Cuts / Smart Cuts” controls visible in the Review Workspace timeline are non-functional UI placeholders. There is no AI model, API integration, transcript analysis, or automatic editing in the app.
+- **No MCP functionality is implemented.** There is no MCP server, MCP client, or MCP tool integration in this repository. The headless CLI is only a probe/snip harness; any “future MCP” wording is a roadmap label, not a shipped feature.
+- **Releases are tag-driven.** The Build & Release workflow only creates a GitHub Release when a `v*` tag is pushed (for example `v0.3.2`). A normal commit push runs CI but does **not** run the release packaging workflow. Manual `workflow_dispatch` runs produce downloadable build artifacts without publishing a release.
+
+---
+
 ## Why LazyScreenRecorder?
 
-Built for developers, creators, and teams who want Windows Snipping Tool speed on macOS, Windows, and Linux, plus a native GPU screen recorder that outputs both Desktop (`16:9`) and Mobile (`9:16`) videos from a single recording.
+A fast local workflow for capturing, annotating, and recording on macOS without a browser tab or a heavy suite:
 
-### Highlights
+- **Snip → annotate → save or paste** in a few keystrokes.
+- **Record once, export both Desktop (`16:9`) and Mobile (`9:16`)** with synchronized audio.
+- **Desktop-native controls:** global shortcuts, tray menu, Quick Actions popup, floating recording pill, native save/open dialogs, and configurable Settings.
 
-* **Instant Snip & Spacious Annotation Studio:** Press `Cmd+Option+S` (macOS) or `Ctrl+Shift+S` (Windows/Linux) to freeze all displays, hover to **Window Snap** or drag a custom region with a **6x Pixel Loupe**, then annotate immediately with Arrows, Shapes, Pen, Highlighter, Text Callouts, Numbered Step Badges (`1, 2, 3`), **Solid Redaction** (default for secrets), Pixelate, Blur, and Crop.
-* **Pro Canvas Ergonomics:** Smooth mouse-wheel zoom, Spacebar/Select-drag panning, interactive corner and arrow endpoint resize handles, native OS drag-and-drop (`.png`, `.jpg`, `.webp`), non-destructive **Recent Captures** strip, and one-click `Cmd+C` flattened sRGB clipboard copy.
-* **GPU-Accelerated Screen Recorder:** Zero-copy ScreenCaptureKit + VideoToolbox H.264 hardware encoding on macOS 13+ (with automatic software fallback), crash-safe 2-second fragmented MP4 staging with recovery on relaunch, PTS-rebased Pause/Resume, and a capture-excluded floating recording pill.
-* **Multi-Mic Picker & Separate Audio Export:** Pick any connected microphone independently of the OS default with a live audio level meter, capture macOS 13+ System Audio, and toggle **"Also Save Separate Audio File"** (`.m4a` / `.wav`) in Settings for instant Whisper/transcription workflows.
-* **Dual Mode Recording (`16:9` + `9:16` Simultaneously):** Enable a click-through, capture-excluded `9:16` Safe-Zone Guide on screen, record a single hi-res master once, nudge the mobile horizontal crop in **Dual Review & Save**, and export both `_desktop.mp4` and `_mobile.mp4` with identical synced audio in one click.
+---
+
+## Features
+
+### Snip Capture
+
+- Freeze the screen and capture with **New Snip** (`Cmd+Option+S` on macOS by default).
+- Choose a region with the **6× pixel loupe**, or switch to **Window Snap** to hover and click a window.
+- **Capture Full Screen** captures the entire primary display immediately.
+- **Open Image** uses the native file picker (PNG, JPEG, WebP), and images can also be dragged and dropped onto the window.
+- Recent captures are kept in a 5-item non-destructive strip with delete support and context menus.
+
+### Annotation Studio
+
+- Tools: Select/Move, Arrow, Rectangle, Ellipse, Pen, Highlighter, Text callout, numbered Step Badge, solid Redaction, Pixelate, Blur, and Crop.
+- **Interactive Crop:** drag a crop rectangle, resize from corner handles, drag inside to move it, then press **Apply Crop** or `Enter`; press `Esc` or **Cancel** to abort.
+- **Undo / Redo** history per capture is preserved when switching between recent captures.
+- Smooth mouse-wheel zoom, `Space` + drag panning, `Fit to window`, and keyboard shortcuts shown in Settings → Shortcuts.
+- **Blur** uses a canvas downscale/upscale fallback so it also works reliably in WKWebView.
+- **Save / Overwrite Original:** opening an existing image or saving a snip remembers its file path. The first time you save a brand-new snip, you choose a destination with the native save dialog. Once the image has a file path, pressing **Save** (`Cmd+S` / `Ctrl+S`) or clicking **Save** prompts to **Replace Original**, **Save as New Copy**, or **Cancel**. Replace Original preserves the original file’s PNG/JPEG/WebP format so the saved file can still be opened normally.
+- **Save As** (`Cmd+Shift+S` / `Ctrl+Shift+S`) writes a new file through the native save dialog; the newly saved path becomes the remembered original for future Save actions.
+- Export controls in Settings: PNG/WebP/JPEG format, compression quality, and native Retina (`2×`) vs standard (`1×`) scale.
+- **Copy** (`Cmd+C` / `Ctrl+C`) copies the flattened sRGB image to the clipboard.
+
+### Screen Recorder
+
+- **Redesigned setup workspace** with a page summary strip and three columns:
+  1. **Source & Framing** — display selection, quality/frame-rate summary, Desktop `16:9`, Portrait `9:16`, Custom Region, Dual Mode (`16:9` + `9:16`), and capture frame controls.
+  2. **Audio & Capture** — microphone picker independent of OS default, live mic test meter, gain, voice limiter, system audio, cursor capture, countdown, hide Studio on start, and separate audio export.
+  3. **Quality & Output** — quality presets with upscaling warnings, `30`/`60 fps`, compression tier (Compact / Balanced / High), estimated file size, encoder preference (Auto / Prefer Hardware GPU / Software CPU), and the primary **Start Recording** action.
+- **Interactive recording frame picker:** drag, move, and resize the capture frame before recording; portrait and Dual Mode maintain their aspect ratio.
+- **Dual Mode:** records one master and lets you position the `9:16` mobile crop. The mobile crop follows the mouse with a dead-zone panning behavior, a live dimmed guide overlay, and a **Lock / Resume 9:16 Position** control on the recording pill.
+- **Native macOS pipeline:** ScreenCaptureKit capture with VideoToolbox H.264 hardware encoding and automatic software fallback.
+- **Floating recording pill:** Pause/Resume, Mute, Stop, elapsed time, recording state, and 9:16 lock control.
+- **Crash-safe staging:** fragmented MP4 recording under `LazyScreenRecorder/staging` with orphan recovery on relaunch.
+- **Separate audio export:** standalone `.m4a` or `.wav` file alongside the video for transcription workflows.
+
+### Review, Playback & Export
+
+- Custom in-app video player with fullscreen mode and pop-out player window.
+- Live motion sidecar preview for mouse-follow mobile framing during review.
+- Review workspace supports Dual Mode preview, saving Desktop/Mobile variants, exporting both with synced audio, saving/discarding staged recordings, and browsing staged/saved libraries.
+- The timeline/edit workspace is currently a **visual scaffold**: playback, review, and export work, while the trim/split/edit tools and AI Smart Cuts do not perform edits yet.
+- Recording diagnostics stay out of the main UI and are written to `~/Library/Caches/LazyScreenRecorder/recorder_last.log`.
+
+### Settings, Shortcuts & Quick Actions
+
+Settings is a tabbed dialog:
+
+- **General** — filename prefix, default save folder, export scale, export format and compression quality, auto-copy snip to clipboard, hide Studio when recording, separate audio format, encoder preference, and About/version information.
+- **Shortcuts** — configurable global shortcuts with clear descriptions, click-to-record key capture, reset-to-default, conflict validation, and a reference list of Snip editor shortcuts.
+
+Default global shortcuts:
+
+| Action | macOS | Windows / Linux |
+| --- | --- | --- |
+| Snip Region | `Cmd+Option+S` | `Ctrl+Shift+S` |
+| Quick Record Region | `Cmd+Option+R` | `Ctrl+Shift+R` |
+| Quick Actions Menu | `Cmd+Option+M` | `Ctrl+Shift+M` |
+
+- Shortcut changes are registered immediately after **Save Settings**; conflicts are reported in a warning banner with a direct link back to Settings → Shortcuts.
+- **Quick Record Region** switches to the Screen Recorder workspace, opens the region frame picker, and starts the countdown/recording flow for the selected area.
+- **Quick Actions Menu** opens a compact centered popup with: Snip a Region, Capture Full Screen, Quick Record Region, Open LazyScreenRecorder, and Settings.
+- The **menu bar tray** includes New Region Snip, Full Screen Snip, Quick Record Region, Quick Actions Menu, Open LazyScreenRecorder, and Quit.
+
+---
+
+## Platform Support
+
+| Platform | Desktop UI / Build | Capture & Recording |
+| --- | --- | --- |
+| macOS 13+ | Yes | Full implementation: ScreenCaptureKit, VideoToolbox, Swift helper, system audio, multi-mic, Dual Mode, export |
+| Windows | Builds (NSIS/MSI) | Stub only — WGC backend not yet implemented |
+| Linux | Builds (deb/AppImage) | Stub only — XDG Portal/PipeWire backend not yet implemented |
+
+The Rust workspace (`lsr-core`, `lsr-capture`, `lsr-media`, `lsr-cli`) is compiled and tested across macOS, Ubuntu, and Windows in CI.
 
 ---
 
 ## Quick Start
 
-1. Download the installer for your OS from [**Releases**](https://github.com/criptichood/lazyscreenrecorder/releases/latest) (macOS Apple Silicon / Intel `.dmg`, Windows `.exe`/`.msi`, Linux `.AppImage`/`.deb`).
-2. Launch **LazyScreenRecorder** (on macOS, grant Screen Recording permission once in System Settings).
-3. Press `Cmd+Option+S` (or click **New Snip**) to annotate and `Cmd+C` paste anywhere, or switch to **Screen Recorder** to record in Desktop, Portrait, or Dual Mode.
+1. Download an installer from [**Releases**](https://github.com/criptichood/lazyscreenrecorder/releases) once a `v*` release has been published, or build locally with `make build-dmg` (macOS).
+2. Launch **LazyScreenRecorder**. On macOS, grant **Screen Recording** (and **Microphone** if recording voice) in System Settings → Privacy & Security, then relaunch if prompted.
+3. Press `Cmd+Option+S` (or click **New Snip**) to capture and annotate, or switch to **Screen Recorder** to set up a recording.
+4. In Snip, `Cmd+S` updates the original file (with confirmation) and `Cmd+Shift+S` saves a new copy. `Cmd+Option+R` starts Quick Record Region and `Cmd+Option+M` opens Quick Actions.
+
+> **macOS Gatekeeper note:** local and CI builds are ad-hoc signed unless you provide your own signing identity; on first launch you may need to right-click the app → **Open**. CI builds are not notarized.
 
 ---
 
@@ -43,46 +131,88 @@ Built for developers, creators, and teams who want Windows Snipping Tool speed o
 <summary><strong>Build from Source & Local Development</strong></summary>
 
 ### Prerequisites
-* Rust (`cargo` + `rustc` stable)
-* Node.js 24+ (`npm`)
-* macOS 13.0+ with Xcode Command Line Tools (`swiftc`) for native macOS ScreenCaptureKit + VideoToolbox builds
+
+- Rust (`cargo` + `rustc` stable)
+- Node.js 24+ (`npm`)
+- macOS 13.0+ with Xcode Command Line Tools (`swiftc`) for the native macOS helper
 
 ### Commands
+
 ```bash
 # Install frontend dependencies
 cd apps/desktop && npm install && cd ../..
 
-# Run all Rust tests, frontend typecheck, Node unit tests, Vite build, and Tauri check
+# Full gate: Rust workspace tests, TS typecheck, Node tests, Vite build, Tauri check
 make test
 
-# Build and launch the standalone macOS .app bundle
+# Build and launch the standalone macOS .app bundle (compiles + bundles the Swift helper)
 make open-app
 
-# Run the headless CLI probe
+# Build a distributable macOS DMG installer into dist/
+make build-dmg
+
+# Run in Tauri live-reload dev mode
+make dev
+
+# Headless CLI probe (permission-free synthetic capture for CI)
 cargo run -p lsr-cli -- probe
+cargo run -p lsr-cli -- --synthetic snip --output capture.png
 ```
 
-</details>
+Build outputs:
 
-<details>
-<summary><strong>Headless CLI Harness (Automation & Future MCP Foundation)</strong></summary>
+- macOS app bundle: `apps/desktop/src-tauri/target/release/bundle/macos/LazyScreenRecorder.app`
+- macOS DMG: `dist/LazyScreenRecorder-<version>-<arch>.dmg`
 
-```bash
-# Inspect permissions, attached displays, and GPU encoders as JSON
-cargo run -p lsr-cli -- probe
-
-# Capture primary display to PNG (add --synthetic for permission-free CI testing)
-cargo run -p lsr-cli -- snip --output capture.png
-```
+The macOS packaging script compiles `crates/media/native/macos_recorder.swift` into the app bundle’s `Contents/MacOS/lsr-macos-recorder` before signing. At runtime the app prefers that bundled helper; development runs can fall back to compiling/caching it under `~/Library/Caches/LazyScreenRecorder/bin/`.
 
 </details>
 
 ---
 
-## Roadmap & Security Audit
+## Releases & CI
 
-* Full phased plan and live progress checklist: [IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md)
-* Production readiness audit and Before/After scorecard (`8.8 / 10`): [docs/AUDIT_PLAN.md](docs/AUDIT_PLAN.md)
+### Workflows
+
+- **`.github/workflows/ci.yml`** runs on pushes to `main` and pull requests: Rust workspace tests across macOS (ARM/Intel), Ubuntu, and Windows; frontend typecheck, Node tests, and Vite build.
+- **`.github/workflows/build.yml`** builds release packages on `v*` tag pushes and can be run manually with `workflow_dispatch` to test packaging without creating a release.
+
+Build matrix and artifacts:
+
+- **macOS ARM64 (`macos-15`)** → `LazyScreenRecorder-<version>-arm64.dmg` with the Swift helper compiled into the app bundle.
+- **macOS x64 (`macos-15-intel`)** → `LazyScreenRecorder-<version>-x64.dmg`.
+- **Linux x64 (`ubuntu-22.04`)** → `.deb` and `.AppImage`.
+- **Windows x64 (`windows-latest`)** → NSIS `-setup.exe` and `.msi`.
+- On a `v*` tag, a final job downloads all artifacts, verifies filenames are unique, generates `SHA256SUMS.txt`, and creates the GitHub Release with `softprops/action-gh-release`.
+
+### How to publish a release
+
+A normal `git push` does **not** trigger Build & Release; the tag is required. After updating and committing the version consistently in:
+
+- `Cargo.toml` (`workspace.package`)
+- `apps/desktop/package.json`
+- `apps/desktop/src-tauri/Cargo.toml`
+- `apps/desktop/src-tauri/tauri.conf.json`
+
+run:
+
+```bash
+git tag v0.3.2
+git push origin v0.3.2
+```
+
+Pushing that tag triggers `.github/workflows/build.yml`, builds all platform installers, and publishes the GitHub Release. Until a tag is pushed (or the workflow is run manually), the Actions tab shows no Build & Release runs and the repository has no releases.
+
+---
+
+## Known Limitations
+
+- Windows/Linux capture, recording, and dual export backends are not implemented yet (UI and build scaffolding exist).
+- No AI functionality, Smart Cuts, transcription, or automatic editing is implemented; timeline edit controls are placeholders.
+- No MCP server/client integration is implemented.
+- CI macOS DMGs are ad-hoc signed and not notarized.
+- Auto-update is not implemented.
+- `IMPLEMENTATION_PLAN.md` and `docs/AUDIT_PLAN.md` are historical planning/audit documents and may be stale; trust the current source and configuration.
 
 ## License
 

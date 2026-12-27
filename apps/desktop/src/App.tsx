@@ -3,6 +3,7 @@ import { CountdownView } from "./components/CountdownView";
 import { OverlayView } from "./components/OverlayView";
 import { PlayerWindow } from "./components/PlayerWindow";
 import { PortraitGuideView } from "./components/PortraitGuideView";
+import { QuickMenuView } from "./components/QuickMenuView";
 import { RecordingPillView } from "./components/RecordingPillView";
 import { RegionPickerView } from "./components/RegionPickerView";
 
@@ -32,6 +33,10 @@ export function App() {
 
   if (mode === "player") {
     return <PlayerWindow />;
+  }
+
+  if (mode === "quick-menu") {
+    return <QuickMenuView />;
   }
 
   if (mode === "region-picker") {

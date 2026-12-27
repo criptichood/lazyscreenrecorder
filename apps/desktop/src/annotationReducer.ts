@@ -1,11 +1,82 @@
 import type { Annotation, AnnotationDoc, AnnotationHistoryState, Point, Rect } from "./types.ts";
 
 export type ResizeHandleId = "nw" | "ne" | "sw" | "se" | "from" | "to";
+export type CropHandleId = "nw" | "ne" | "sw" | "se";
 
 export interface HandlePoint {
   id: ResizeHandleId;
   x: number;
   y: number;
+}
+
+export function isPointInRect(rect: Rect, x: number, y: number, pad = 0): boolean {
+  return (
+    x >= rect.x - pad &&
+    x <= rect.x + rect.width + pad &&
+    y >= rect.y - pad &&
+    y <= rect.y + rect.height + pad
+  );
+}
+
+export function hitTestCropHandle(
+  rect: Rect,
+  x: number,
+  y: number,
+  hitRadius = 14,
+): CropHandleId | null {
+  const corners: { id: CropHandleId; cx: number; cy: number }[] = [
+    { id: "nw", cx: rect.x, cy: rect.y },
+    { id: "ne", cx: rect.x + rect.width, cy: rect.y },
+    { id: "sw", cx: rect.x, cy: rect.y + rect.height },
+    { id: "se", cx: rect.x + rect.width, cy: rect.y + rect.height },
+  ];
+  for (const corner of corners) {
+    if (Math.hypot(x - corner.cx, y - corner.cy) <= hitRadius) {
+      return corner.id;
+    }
+  }
+  return null;
+}
+
+export function resizeCropHandle(
+  rect: Rect,
+  handle: CropHandleId,
+  target: Point,
+  boundsW: number,
+  boundsH: number,
+): Rect {
+  let x1 = rect.x;
+  let y1 = rect.y;
+  let x2 = rect.x + rect.width;
+  let y2 = rect.y + rect.height;
+  if (handle === "nw") {
+    x1 = target.x;
+    y1 = target.y;
+  } else if (handle === "ne") {
+    x2 = target.x;
+    y1 = target.y;
+  } else if (handle === "sw") {
+    x1 = target.x;
+    y2 = target.y;
+  } else if (handle === "se") {
+    x2 = target.x;
+    y2 = target.y;
+  }
+  return clampRectToBounds(normalizeRect(x1, y1, x2, y2), boundsW, boundsH);
+}
+
+export function moveCropRect(rect: Rect, dx: number, dy: number, boundsW: number, boundsH: number): Rect {
+  const x = Math.max(0, Math.min(Math.max(0, boundsW - rect.width), rect.x + dx));
+  const y = Math.max(0, Math.min(Math.max(0, boundsH - rect.height), rect.y + dy));
+  return { ...rect, x: Math.round(x), y: Math.round(y) };
+}
+
+export function clampRectToBounds(rect: Rect, boundsW: number, boundsH: number): Rect {
+  const x = Math.max(0, Math.min(boundsW - 1, rect.x));
+  const y = Math.max(0, Math.min(boundsH - 1, rect.y));
+  const width = Math.max(1, Math.min(boundsW - x, rect.width));
+  const height = Math.max(1, Math.min(boundsH - y, rect.height));
+  return { x, y, width, height };
 }
 
 export function createInitialHistory(): AnnotationHistoryState {

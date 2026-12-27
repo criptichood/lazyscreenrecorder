@@ -68,12 +68,21 @@ const COMPRESSION_TIERS: Record<
   high: { label: "High", factor: 1.6, rateLabel: "~14–28 MB/min" },
 };
 
+const FRAMING_LABELS: Record<FramingMode, string> = {
+  desktop16x9: "Desktop 16:9",
+  portrait9x16: "Portrait 9:16",
+  custom_region: "Custom region",
+  dual_mode: "Dual Mode · 16:9 + 9:16",
+};
+
 interface RecorderPanelProps {
   displays: DisplayInfo[];
   encoders: EncoderCapability[];
   settings: AppSettings;
   onUpdateSettings: (next: AppSettings) => Promise<void>;
   onToast: (msg: string) => void;
+  quickRecordRequest?: number;
+  onQuickRecordConsumed?: () => void;
 }
 
 function formatDuration(ms: number): string {
@@ -94,6 +103,8 @@ export function RecorderPanel({
   settings,
   onUpdateSettings,
   onToast,
+  quickRecordRequest = 0,
+  onQuickRecordConsumed,
 }: RecorderPanelProps) {
   const [selectedDisplayId, setSelectedDisplayId] = useState<number>(() => {
     if (
@@ -141,6 +152,7 @@ export function RecorderPanel({
   const [previewNonce, setPreviewNonce] = useState<number>(0);
   const [previewMotion, setPreviewMotion] = useState<VideoMotion | null>(null);
   const [recordOptionsOpen, setRecordOptionsOpen] = useState<boolean>(false);
+  const quickRecordHandledRef = useRef(0);
 
   const refreshMics = useCallback(async () => {
     try {
@@ -351,6 +363,46 @@ export function RecorderPanel({
       void invoke("hide_portrait_guide");
     };
   }, []);
+
+  useEffect(() => {
+    if (quickRecordRequest === 0) {
+      quickRecordHandledRef.current = 0;
+      return;
+    }
+    if (quickRecordHandledRef.current === quickRecordRequest) return;
+    quickRecordHandledRef.current = quickRecordRequest;
+    onQuickRecordConsumed?.();
+    const disp =
+      displays.find((d) => d.id === selectedDisplayId) ??
+      displays.find((d) => d.is_primary) ??
+      displays[0];
+    if (!disp) {
+      onToast("Select a display first");
+      return;
+    }
+    if (telemetry !== null || busy) {
+      onToast("A recording is already in progress.");
+      return;
+    }
+    void invoke("open_region_picker", {
+      displayId: disp.id,
+      framingMode,
+      autoStart: true,
+      offsetRatio: mobileOffsetRatio,
+    }).catch((err) => {
+      onToast(typeof err === "string" ? err : "Could not open recording frame setup");
+    });
+  }, [
+    quickRecordRequest,
+    onQuickRecordConsumed,
+    displays,
+    selectedDisplayId,
+    telemetry,
+    busy,
+    framingMode,
+    mobileOffsetRatio,
+    onToast,
+  ]);
 
   const activePreset = presets.find((p) => p.id === selectedPresetId) ?? presets[0];
   const activeDisplay = displays.find((d) => d.id === selectedDisplayId) ?? displays[0];
@@ -728,10 +780,10 @@ export function RecorderPanel({
 
   return (
     <div className="flex min-h-0 flex-1 overflow-hidden bg-[var(--surface-bg)]">
-      <div className="min-h-0 flex-1 overflow-auto p-6">
+      <div className="min-h-0 flex-1 overflow-auto px-6 py-7">
         <div
           className={`mx-auto flex w-full flex-col gap-5 ${
-            showReview ? "max-w-[1460px]" : "max-w-4xl"
+            showReview ? "max-w-[1460px]" : "max-w-[1360px]"
           }`}
         >
           {showReview ? (
@@ -759,6 +811,29 @@ export function RecorderPanel({
             />
           ) : (
             <>
+        <div className="flex flex-wrap items-end justify-between gap-4">
+          <div>
+            <h1 className="text-xl font-semibold tracking-tight">Screen Recorder</h1>
+            <p className="mt-1 text-xs text-[var(--text-muted)]">
+              Choose your source, framing and audio setup, then start a clean capture.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2 text-[11px]">
+            <span className="rounded-full border border-[var(--border-subtle)] bg-[var(--surface-panel)] px-2.5 py-1 text-[var(--text-muted)]">
+              {activeDisplay?.name ?? "Display"}
+            </span>
+            <span className="rounded-full border border-[var(--border-subtle)] bg-[var(--surface-panel)] px-2.5 py-1 text-[var(--text-muted)]">
+              {FRAMING_LABELS[framingMode]}
+            </span>
+            <span className="rounded-full border border-[var(--border-subtle)] bg-[var(--surface-panel)] px-2.5 py-1 text-[var(--text-muted)]">
+              {fps} fps
+            </span>
+            <span className="rounded-full border border-[var(--border-subtle)] bg-[var(--surface-panel)] px-2.5 py-1 font-mono text-[var(--text-muted)]">
+              {activePreset ? `${activePreset.width}×${activePreset.height}` : "—"}
+            </span>
+          </div>
+        </div>
+
               {/* Active Recording Live Banner */}
         {isRecording && telemetry && (
           <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-rose-500/40 bg-rose-500/10 p-5">
@@ -845,8 +920,8 @@ export function RecorderPanel({
         )}
 
         {/* Main Configuration Grid */}
-        <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
-          {/* Left: Display, Framing & Quality Presets */}
+        <div className="grid grid-cols-1 items-stretch gap-5 lg:grid-cols-2 xl:grid-cols-3">
+          {/* Source & Framing */}
           <section className="flex flex-col gap-4 rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-panel)] p-5">
             <div className="flex items-center justify-between">
               <h2 className="text-sm font-semibold">Source & Framing</h2>
@@ -1022,91 +1097,16 @@ export function RecorderPanel({
               </div>
             )}
 
-            <div className="space-y-2">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-medium text-[var(--text-muted)]">
-                  Quality Preset (No Upscaling)
-                </span>
-                <div className="inline-flex rounded-lg border border-[var(--border-subtle)] p-0.5 text-[11px]">
-                  {[30, 60].map((rate) => (
-                    <button
-                      key={rate}
-                      type="button"
-                      disabled={isRecording}
-                      onClick={() => setFps(rate)}
-                      className={`rounded-md px-2 py-0.5 font-medium ${
-                        fps === rate ? "bg-rose-600 text-white" : "text-[var(--text-muted)]"
-                      }`}
-                    >
-                      {rate} fps
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 gap-1.5">
-                {visiblePresets.map((p) => {
-                  const active = selectedPresetId === p.id;
-                  return (
-                    <button
-                      key={p.id}
-                      type="button"
-                      disabled={isRecording || !p.selectable}
-                      onClick={() => setSelectedPresetId(p.id)}
-                      title={p.warning ?? undefined}
-                      className={`flex items-center justify-between rounded-lg border px-3 py-2 text-left text-xs transition ${
-                        active
-                          ? "border-rose-500 bg-rose-500/10"
-                          : "border-[var(--border-subtle)] hover:bg-black/5 dark:hover:bg-white/5"
-                      } disabled:cursor-not-allowed disabled:opacity-45`}
-                    >
-                      <div>
-                        <div className="font-medium">{p.label}</div>
-                        {p.warning && (
-                          <div className="text-[10px] text-amber-500">{p.warning}</div>
-                        )}
-                      </div>
-                      <span className="font-mono text-[11px] text-[var(--text-muted)]">
-                        {p.width}×{p.height}
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
-              {/* Video Compression / Bitrate Tier (Compact / Balanced / High) */}
-              <div className="space-y-1.5 pt-2">
-                <div className="text-xs font-medium text-[var(--text-muted)]">
-                  Compression &amp; File Size
-                </div>
-                <div className="grid grid-cols-3 gap-1.5">
-                  {(["compact", "balanced", "high"] as const).map((tier) => {
-                    const meta = COMPRESSION_TIERS[tier];
-                    const active = compressionTier === tier;
-                    return (
-                      <button
-                        key={tier}
-                        type="button"
-                        disabled={isRecording}
-                        onClick={() => setCompressionTier(tier)}
-                        className={`rounded-lg border px-2 py-1.5 text-center text-xs transition ${
-                          active
-                            ? "border-rose-500 bg-rose-500/10 text-rose-500"
-                            : "border-[var(--border-subtle)] hover:bg-black/5 dark:hover:bg-white/5"
-                        }`}
-                      >
-                        <div className="font-semibold">{meta.label}</div>
-                        <div className="font-mono text-[10px] opacity-75">{meta.rateLabel}</div>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-            </div>
           </section>
 
-          {/* Right: Multi-Mic Selector, System Audio, Separate Audio Export & Controls */}
+          {/* Audio & Controls */}
           <section className="flex flex-col gap-4 rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-panel)] p-5">
-            <h2 className="text-sm font-semibold">Audio & Recording Controls</h2>
+            <div className="flex items-center justify-between">
+              <h2 className="text-sm font-semibold">Audio & Recording Controls</h2>
+              <span className="text-[11px] text-[var(--text-muted)]">
+                {captureMic ? "Mic on" : "Mic off"} · {captureSystemAudio ? "System on" : "System off"}
+              </span>
+            </div>
 
             {/* Microphone Device Selector (Independent of OS default) */}
             <div className="space-y-2.5 rounded-xl border border-[var(--border-subtle)] p-3.5">
@@ -1295,8 +1295,113 @@ export function RecorderPanel({
               </div>
             </div>
 
+          </section>
+
+          {/* Quality & Output */}
+          <section className="flex flex-col gap-4 rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-panel)] p-5 lg:col-span-2 xl:col-span-1">
+            <div className="flex items-center justify-between">
+              <h2 className="text-sm font-semibold">Quality & Output</h2>
+              <span className="rounded-md bg-black/5 px-2 py-0.5 font-mono text-[11px] text-[var(--text-muted)] dark:bg-white/10">
+                {activePreset ? `${activePreset.width}×${activePreset.height}` : "—"}
+              </span>
+            </div>
+
+            <div className="space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-medium text-[var(--text-muted)]">
+                  Quality Preset (No Upscaling)
+                </span>
+                <div className="inline-flex rounded-lg border border-[var(--border-subtle)] p-0.5 text-[11px]">
+                  {[30, 60].map((rate) => (
+                    <button
+                      key={rate}
+                      type="button"
+                      disabled={isRecording}
+                      onClick={() => setFps(rate)}
+                      className={`rounded-md px-2 py-0.5 font-medium ${
+                        fps === rate ? "bg-rose-600 text-white" : "text-[var(--text-muted)]"
+                      }`}
+                    >
+                      {rate} fps
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 gap-1.5">
+                {visiblePresets.map((p) => {
+                  const active = selectedPresetId === p.id;
+                  return (
+                    <button
+                      key={p.id}
+                      type="button"
+                      disabled={isRecording || !p.selectable}
+                      onClick={() => setSelectedPresetId(p.id)}
+                      title={p.warning ?? undefined}
+                      className={`flex items-center justify-between rounded-lg border px-3 py-2 text-left text-xs transition ${
+                        active
+                          ? "border-rose-500 bg-rose-500/10"
+                          : "border-[var(--border-subtle)] hover:bg-black/5 dark:hover:bg-white/5"
+                      } disabled:cursor-not-allowed disabled:opacity-45`}
+                    >
+                      <div>
+                        <div className="font-medium">{p.label}</div>
+                        {p.warning && (
+                          <div className="text-[10px] text-amber-500">{p.warning}</div>
+                        )}
+                      </div>
+                      <span className="font-mono text-[11px] text-[var(--text-muted)]">
+                        {p.width}×{p.height}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div className="space-y-1.5 pt-2">
+                <div className="text-xs font-medium text-[var(--text-muted)]">
+                  Compression &amp; File Size
+                </div>
+                <div className="grid grid-cols-3 gap-1.5">
+                  {(["compact", "balanced", "high"] as const).map((tier) => {
+                    const meta = COMPRESSION_TIERS[tier];
+                    const active = compressionTier === tier;
+                    return (
+                      <button
+                        key={tier}
+                        type="button"
+                        disabled={isRecording}
+                        onClick={() => setCompressionTier(tier)}
+                        className={`rounded-lg border px-2 py-1.5 text-center text-xs transition ${
+                          active
+                            ? "border-rose-500 bg-rose-500/10 text-rose-500"
+                            : "border-[var(--border-subtle)] hover:bg-black/5 dark:hover:bg-white/5"
+                        }`}
+                      >
+                        <div className="font-semibold">{meta.label}</div>
+                        <div className="font-mono text-[10px] opacity-75">{meta.rateLabel}</div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+
+            <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-bg)] px-3 py-2.5 text-[11px] leading-relaxed text-[var(--text-muted)]">
+              <div className="flex items-center justify-between">
+                <span>Active encoder</span>
+                <span className="font-medium text-[var(--text-primary)]">
+                  {encoders[0]?.display_name ?? "VideoToolbox HW"}
+                </span>
+              </div>
+              <div className="mt-1.5 flex items-center justify-between">
+                <span>Estimated size</span>
+                <span className="font-mono">{COMPRESSION_TIERS[compressionTier].rateLabel}</span>
+              </div>
+            </div>
+
             {/* Start Recording CTA */}
-            <div className="mt-auto pt-2">
+            <div className="mt-auto pt-1">
               <button
                 type="button"
                 disabled={busy || isRecording || countdownLeft !== null || !activePreset?.selectable}

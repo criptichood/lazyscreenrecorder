@@ -38,6 +38,8 @@ export type ExportScale = "native2x" | "standard1x";
 export interface AppSettings {
   schema_version: number;
   snip_hotkey: string;
+  record_hotkey: string;
+  quick_menu_hotkey: string;
   default_save_dir: string | null;
   filename_prefix: string;
   auto_copy_after_snip: boolean;
@@ -71,6 +73,12 @@ export interface CaptureMeta {
   height: number;
   scale_factor: number;
   display_id: number;
+  source_path?: string | null;
+}
+
+export interface CaptureLibraryState {
+  active_capture: CaptureMeta | null;
+  recent_captures: CaptureMeta[];
 }
 
 export interface BootstrapState {

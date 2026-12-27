@@ -17,7 +17,7 @@ jobs:
   rust-test:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - name: Run Rust workspace unit tests
@@ -26,8 +26,8 @@ jobs:
   frontend-check:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v6
-      - uses: actions/setup-node@v6
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
         with:
           node-version: 24
       - name: Install, typecheck, test, and build frontend
@@ -58,9 +58,9 @@ jobs:
             artifact_name: windows-x64
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v4
 
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@v4
         with:
           node-version: 24
 
@@ -77,50 +77,62 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf
+          sudo apt-get install -y \
+            libwebkit2gtk-4.1-dev \
+            libayatana-appindicator3-dev \
+            librsvg2-dev \
+            libxdo-dev \
+            libssl-dev \
+            libfuse2 \
+            patchelf
 
       - name: Install frontend dependencies
         working-directory: apps/desktop
         run: npm ci
 
-      - name: Disable Spotlight indexing on macOS 15 (prevents DMG hdiutil busy errors)
+      - name: Disable Spotlight indexing on macOS 15
         if: runner.os == 'macOS'
         run: sudo mdutil -a -i off || true
 
-      - name: Build Tauri desktop bundle (macOS with DMG retry)
+      - name: Build installable DMG with bundled macOS helper
         if: runner.os == 'macOS'
+        shell: bash
+        env:
+          CI: "true"
+          OUT_DIR: ${{ github.workspace }}/dist-artifacts
+          SIGN_IDENTITY: "-"
+        run: bash scripts/package-macos.sh "${{ matrix.target }}"
+
+      - name: Build Tauri desktop bundle (Linux)
+        if: runner.os == 'Linux'
         working-directory: apps/desktop
         env:
           CI: "true"
-        run: |
-          for attempt in 1 2 3; do
-            echo "Build attempt $attempt..."
-            if npx tauri build --target ${{ matrix.target }}; then
-              break
-            fi
-            hdiutil detach /Volumes/LazyScreenRecorder -force 2>/dev/null || true
-            if [ "$attempt" -eq 3 ]; then
-              exit 1
-            fi
-            sleep 5
-          done
+        run: npx tauri build --target ${{ matrix.target }} --bundles deb,appimage
 
-      - name: Build Tauri desktop bundle (Linux / Windows)
+      - name: Build Tauri desktop bundle (Windows)
+        if: runner.os == 'Windows'
+        working-directory: apps/desktop
+        env:
+          CI: "true"
+        run: npx tauri build --target ${{ matrix.target }} --bundles nsis,msi
+
+      - name: Collect Linux / Windows release artifacts
         if: runner.os != 'macOS'
-        working-directory: apps/desktop
-        env:
-          CI: "true"
-        run: npx tauri build --target ${{ matrix.target }}
-
-      - name: Collect release artifacts
         shell: bash
         run: |
           mkdir -p dist-artifacts
           BUNDLE_DIR="apps/desktop/src-tauri/target/${{ matrix.target }}/release/bundle"
-          find "$BUNDLE_DIR" -maxdepth 2 \( -name "*.dmg" -o -name "*.AppImage" -o -name "*.deb" -o -name "*.msi" -o -name "*-setup.exe" \) -exec cp -v {} dist-artifacts/ \;
+          find "$BUNDLE_DIR" -maxdepth 2 \( -name "*.AppImage" -o -name "*.deb" -o -name "*.msi" -o -name "*-setup.exe" \) -exec cp -v {} dist-artifacts/ \;
           ls -la dist-artifacts
 
-      - uses: actions/upload-artifact@v7
+      - name: Verify release artifacts exist
+        shell: bash
+        run: |
+          ls -la dist-artifacts
+          test -n "$(find dist-artifacts -maxdepth 1 -type f -print -quit)"
+
+      - uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.artifact_name }}
           path: dist-artifacts/*
@@ -128,12 +140,12 @@ jobs:
 
   release:
     needs: [rust-test, frontend-check, desktop-build]
-    if: ${{ always() && startsWith(github.ref, 'refs/tags/v') && needs.rust-test.result == 'success' && needs.frontend-check.result == 'success' }}
+    if: ${{ startsWith(github.ref, 'refs/tags/v') && needs.rust-test.result == 'success' && needs.frontend-check.result == 'success' && needs.desktop-build.result == 'success' }}
     permissions:
       contents: write
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@v4
         with:
           path: downloaded
           merge-multiple: false

@@ -5,9 +5,11 @@ import { getCurrentWebview } from "@tauri-apps/api/webview";
 import {
   AlertTriangle,
   ArrowUpRight,
+  Check,
   Circle,
   Copy,
   Crop,
+  Download,
   Droplets,
   FolderOpen,
   Grid2x2,
@@ -27,25 +29,32 @@ import {
   Type,
   Undo2,
   Video,
+  X,
   ZoomIn,
   ZoomOut,
 } from "lucide-react";
 
 import {
   applyCropRect,
+  clampRectToBounds,
   clearAllAnnotations,
   createInitialHistory,
   deleteSelectedAnnotation,
   hitTestAnnotation,
+  hitTestCropHandle,
   hitTestHandle,
+  isPointInRect,
   moveAnnotationBy,
+  moveCropRect,
   nextStepBadgeNumber,
   normalizeRect,
   pushAnnotation,
   redoHistory,
   resizeAnnotationHandle,
+  resizeCropHandle,
   undoHistory,
   updateAnnotation,
+  type CropHandleId,
   type ResizeHandleId,
 } from "../annotationReducer";
 import {
@@ -60,14 +69,16 @@ import type {
   AnnotationHistoryState,
   AppSettings,
   BootstrapState,
+  CaptureLibraryState,
   CaptureMeta,
+  ImageExportFormat,
   Point,
   Rect,
   ToolId,
 } from "../types";
 import { ErrorBoundary } from "./ErrorBoundary";
 import { RecorderPanel } from "./RecorderPanel";
-import { SettingsDialog } from "./SettingsDialog";
+import { SettingsDialog, type SettingsTab } from "./SettingsDialog";
 
 const COLOR_SWATCHES = [
   "#e11d48", // rose
@@ -144,6 +155,18 @@ function captureUrlForId(id: string): string {
     : `lsrframe://localhost/capture/${id}`;
 }
 
+function exportFormatFromPath(path: string): ImageExportFormat {
+  const ext = path.split(".").pop()?.toLowerCase() ?? "";
+  if (ext === "jpg" || ext === "jpeg") return "jpg";
+  if (ext === "webp") return "webp";
+  return "png";
+}
+
+function fileNameFromPath(path: string): string {
+  const parts = path.split(/[\\/]/);
+  return parts[parts.length - 1] || path;
+}
+
 export function AnnotationStudio() {
   const [workspaceMode, setWorkspaceMode] = useState<"studio" | "recorder">("studio");
   const [bootstrap, setBootstrap] = useState<BootstrapState | null>(null);
@@ -161,23 +184,39 @@ export function AnnotationStudio() {
   const [isPanning, setIsPanning] = useState(false);
   const [hoverCursor, setHoverCursor] = useState<string>("crosshair");
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settingsTab, setSettingsTab] = useState<SettingsTab>("general");
   const [toast, setToast] = useState<string | null>(null);
+  const [savePrompt, setSavePrompt] = useState<{ path: string } | null>(null);
+  const [savingImage, setSavingImage] = useState(false);
+  const [quickRecordRequest, setQuickRecordRequest] = useState(0);
   const [draftAnnotation, setDraftAnnotation] = useState<Annotation | null>(null);
   const [liveEdit, setLiveEdit] = useState<Annotation | null>(null);
   const [draftCrop, setDraftCrop] = useState<Rect | null>(null);
   const [textInput, setTextInput] = useState<{ at: Point; value: string } | null>(null);
   const [stageSize, setStageSize] = useState<{ width: number; height: number }>({ width: 0, height: 0 });
+  const [contextMenu, setContextMenu] = useState<{
+    x: number;
+    y: number;
+    target: CaptureMeta;
+  } | null>(null);
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const stageRef = useRef<HTMLDivElement | null>(null);
   const stageLayoutRef = useRef<StageImageLayout | null>(null);
-  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const textInputRef = useRef<HTMLInputElement | null>(null);
   const historiesByIdRef = useRef<Map<string, AnnotationHistoryState>>(new Map());
+  const sourcePathsByIdRef = useRef<Map<string, string>>(new Map());
   const historyRef = useRef<AnnotationHistoryState>(history);
   const zoomRef = useRef<number>(zoom);
   const panRef = useRef<Point>(pan);
   const dropHandlerRef = useRef<(paths: string[]) => void>(() => {});
   const dragOriginRef = useRef<Point | null>(null);
+  const cropInteractRef = useRef<
+    | { mode: "draw"; start: Point }
+    | { mode: "move"; start: Point; original: Rect }
+    | { mode: "resize"; handle: CropHandleId; original: Rect }
+    | null
+  >(null);
 
   historyRef.current = history;
   zoomRef.current = zoom;
@@ -208,24 +247,32 @@ export function AnnotationStudio() {
   }, []);
 
   const loadImageFromUrl = useCallback(
-    (url: string, meta: CaptureMeta, revokeAfterLoad = false) => {
+    (url: string, meta: CaptureMeta, revokeAfterLoad = false, preservePrevious = true) => {
       // Save current capture's annotation history via ref (never depend on `history` state!)
-      setCaptureMeta((prevMeta) => {
-        if (prevMeta?.id) {
-          historiesByIdRef.current.set(prevMeta.id, historyRef.current);
-        }
-        return prevMeta;
-      });
+      if (preservePrevious) {
+        setCaptureMeta((prevMeta) => {
+          if (prevMeta?.id) {
+            historiesByIdRef.current.set(prevMeta.id, historyRef.current);
+          }
+          return prevMeta;
+        });
+      }
 
       const img = new Image();
       img.crossOrigin = "anonymous";
       img.onload = () => {
         setSourceImage(img);
         setCaptureMeta(meta);
+        if (meta.source_path) {
+          sourcePathsByIdRef.current.set(meta.id, meta.source_path);
+        }
         const restored = historiesByIdRef.current.get(meta.id) ?? createInitialHistory();
         setHistory(restored);
         setLiveEdit(null);
         setDraftAnnotation(null);
+        setDraftCrop(null);
+        setTextInput(null);
+        cropInteractRef.current = null;
         fitToStage(img.naturalWidth, img.naturalHeight);
         if (revokeAfterLoad) URL.revokeObjectURL(url);
       };
@@ -274,15 +321,44 @@ export function AnnotationStudio() {
   }, [refreshBootstrap]);
 
   useEffect(() => {
-    let unlisten: (() => void) | null = null;
+    let unlistenSnip: (() => void) | null = null;
+    let unlistenToast: (() => void) | null = null;
+    let unlistenQuickRecord: (() => void) | null = null;
+    let unlistenOpenSettings: (() => void) | null = null;
+
     listen<CaptureMeta>("snip-ready", (event) => {
+      setWorkspaceMode("studio");
       selectCapture(event.payload);
       showToast(`Captured: ${event.payload.label}`);
     }).then((fn) => {
-      unlisten = fn;
+      unlistenSnip = fn;
     });
+
+    listen<string>("app-toast", (event) => {
+      if (event.payload) showToast(event.payload);
+    }).then((fn) => {
+      unlistenToast = fn;
+    });
+
+    listen("quick-record-request", () => {
+      setWorkspaceMode("recorder");
+      setQuickRecordRequest((n) => n + 1);
+    }).then((fn) => {
+      unlistenQuickRecord = fn;
+    });
+
+    listen("open-settings-request", () => {
+      setSettingsTab("general");
+      setSettingsOpen(true);
+    }).then((fn) => {
+      unlistenOpenSettings = fn;
+    });
+
     return () => {
-      if (unlisten) unlisten();
+      if (unlistenSnip) unlistenSnip();
+      if (unlistenToast) unlistenToast();
+      if (unlistenQuickRecord) unlistenQuickRecord();
+      if (unlistenOpenSettings) unlistenOpenSettings();
     };
   }, [selectCapture, showToast]);
 
@@ -322,6 +398,42 @@ export function AnnotationStudio() {
       if (unlisten) unlisten();
     };
   }, []);
+
+  const textEditing = textInput !== null;
+  useEffect(() => {
+    if (!textEditing) return;
+    const frame = requestAnimationFrame(() => {
+      textInputRef.current?.focus();
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [textEditing]);
+
+  useEffect(() => {
+    if (!contextMenu) return;
+    const close = () => setContextMenu(null);
+    window.addEventListener("pointerdown", close);
+    window.addEventListener("keydown", close);
+    window.addEventListener("blur", close);
+    window.addEventListener("resize", close);
+    return () => {
+      window.removeEventListener("pointerdown", close);
+      window.removeEventListener("keydown", close);
+      window.removeEventListener("blur", close);
+      window.removeEventListener("resize", close);
+    };
+  }, [contextMenu]);
+
+  useEffect(() => {
+    if (!savePrompt) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !savingImage) {
+        e.preventDefault();
+        setSavePrompt(null);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [savePrompt, savingImage]);
 
   // Track stage viewport dimensions so the HiDPI canvas always matches native screen pixels
   useEffect(() => {
@@ -374,8 +486,9 @@ export function AnnotationStudio() {
       annotations: list,
       selectedId: history.selectedId,
       activeCrop,
+      showCropHandles: activeTool === "crop" || draftCrop !== null,
     });
-  }, [workspaceMode, sourceImage, stageSize, zoom, pan, history, liveEdit, draftAnnotation, draftCrop]);
+  }, [workspaceMode, sourceImage, stageSize, zoom, pan, history, liveEdit, draftAnnotation, draftCrop, activeTool]);
 
   const handleCopyToClipboard = useCallback(async () => {
     if (!sourceImage) return;
@@ -394,26 +507,45 @@ export function AnnotationStudio() {
     }
   }, [bootstrap?.settings.export_scale, captureMeta?.scale_factor, history.present, showToast, sourceImage]);
 
-  const handleSaveAs = useCallback(async () => {
-    if (!sourceImage) return;
-    try {
+  const renderFlattenedBytes = useCallback(
+    async (format: ImageExportFormat, qualityPercent: number) => {
+      if (!sourceImage) throw new Error("No image is open");
       const scale = bootstrap?.settings.export_scale ?? "native2x";
-      const format = bootstrap?.settings.export_format ?? "png";
-      const quality = bootstrap?.settings.export_quality ?? 85;
-      const bytes = await exportFlattenedImageBytes(
+      return exportFlattenedImageBytes(
         sourceImage,
         history.present,
         captureMeta?.scale_factor ?? 1,
         scale,
         format,
-        quality / 100,
+        qualityPercent / 100,
       );
+    },
+    [bootstrap?.settings.export_scale, captureMeta?.scale_factor, history.present, sourceImage],
+  );
+
+  const rememberSavedPath = useCallback((id: string, path: string) => {
+    sourcePathsByIdRef.current.set(id, path);
+    setCaptureMeta((prev) => (prev && prev.id === id ? { ...prev, source_path: path } : prev));
+    setRecentCaptures((prev) =>
+      prev.map((item) => (item.id === id ? { ...item, source_path: path } : item)),
+    );
+    void invoke("set_capture_source_path", { id, path }).catch(() => {});
+  }, []);
+
+  const handleSaveAs = useCallback(async () => {
+    if (!sourceImage) return;
+    const meta = captureMeta;
+    try {
+      const format = bootstrap?.settings.export_format ?? "png";
+      const quality = bootstrap?.settings.export_quality ?? 85;
+      const bytes = await renderFlattenedBytes(format, quality);
       const savedPath = await invoke<string | null>("save_image_dialog", {
         bytes: Array.from(bytes),
         format,
         prefix: bootstrap?.settings.filename_prefix ?? "Snip",
       });
       if (savedPath) {
+        if (meta) rememberSavedPath(meta.id, savedPath);
         const kb = Math.round(bytes.byteLength / 1024);
         showToast(`Saved ${format.toUpperCase()} (${kb} KB) to ${savedPath}`);
       }
@@ -423,13 +555,123 @@ export function AnnotationStudio() {
   }, [
     bootstrap?.settings.export_format,
     bootstrap?.settings.export_quality,
-    bootstrap?.settings.export_scale,
     bootstrap?.settings.filename_prefix,
-    captureMeta?.scale_factor,
-    history.present,
+    captureMeta,
+    rememberSavedPath,
+    renderFlattenedBytes,
     showToast,
     sourceImage,
   ]);
+
+  const handleReplaceOriginal = useCallback(
+    async (path: string) => {
+      if (!sourceImage) return;
+      setSavingImage(true);
+      try {
+        const format = exportFormatFromPath(path);
+        const quality = bootstrap?.settings.export_quality ?? 85;
+        const bytes = await renderFlattenedBytes(format, quality);
+        const writtenPath = await invoke<string>("overwrite_image_file", {
+          path,
+          bytes: Array.from(bytes),
+        });
+        if (captureMeta) rememberSavedPath(captureMeta.id, writtenPath);
+        setSavePrompt(null);
+        const kb = Math.round(bytes.byteLength / 1024);
+        showToast(`Updated original · ${fileNameFromPath(writtenPath)} (${kb} KB)`);
+      } catch (err) {
+        showToast(formatInvokeError(err, "Could not update original image"));
+      } finally {
+        setSavingImage(false);
+      }
+    },
+    [
+      bootstrap?.settings.export_quality,
+      captureMeta,
+      rememberSavedPath,
+      renderFlattenedBytes,
+      showToast,
+      sourceImage,
+    ],
+  );
+
+  const handleSave = useCallback(() => {
+    if (!sourceImage || !captureMeta) return;
+    const path = sourcePathsByIdRef.current.get(captureMeta.id) ?? captureMeta.source_path ?? null;
+    if (path) {
+      setSavePrompt({ path });
+      return;
+    }
+    void handleSaveAs();
+  }, [captureMeta, handleSaveAs, sourceImage]);
+
+  const commitCrop = useCallback(() => {
+    const rect = draftCrop ?? historyRef.current.present.cropRect;
+    if (!rect) return;
+    if (rect.width < 10 || rect.height < 10) {
+      showToast("Crop area is too small");
+      return;
+    }
+    setHistory((h) => applyCropRect(h, rect));
+    setDraftCrop(null);
+    cropInteractRef.current = null;
+    setActiveTool("select");
+    showToast(`Crop applied · ${Math.round(rect.width)} × ${Math.round(rect.height)} px`);
+  }, [draftCrop, showToast]);
+
+  const cancelCrop = useCallback(() => {
+    setDraftCrop(null);
+    cropInteractRef.current = null;
+    setActiveTool("select");
+  }, []);
+
+  const handleDeleteCapture = useCallback(
+    async (target?: CaptureMeta | null) => {
+      const meta = target ?? captureMeta;
+      if (!meta) return;
+      const deletingCurrent = captureMeta?.id === meta.id;
+      const clearEditor = () => {
+        setSourceImage(null);
+        setCaptureMeta(null);
+        setHistory(createInitialHistory());
+        setDraftAnnotation(null);
+        setLiveEdit(null);
+        setDraftCrop(null);
+        setTextInput(null);
+        setSavePrompt(null);
+        cropInteractRef.current = null;
+      };
+      if (meta.id.startsWith("local-")) {
+        historiesByIdRef.current.delete(meta.id);
+        sourcePathsByIdRef.current.delete(meta.id);
+        setRecentCaptures((prev) => prev.filter((c) => c.id !== meta.id));
+        if (deletingCurrent) clearEditor();
+        showToast("Image deleted");
+        return;
+      }
+      try {
+        const lib = await invoke<CaptureLibraryState>("delete_capture", { id: meta.id });
+        historiesByIdRef.current.delete(meta.id);
+        sourcePathsByIdRef.current.delete(meta.id);
+        setRecentCaptures(lib.recent_captures);
+        if (deletingCurrent) {
+          clearEditor();
+          if (lib.active_capture) {
+            loadImageFromUrl(
+              `${captureUrlForId(lib.active_capture.id)}?t=${Date.now()}`,
+              lib.active_capture,
+              false,
+              false,
+            );
+          }
+        }
+        showToast("Image deleted");
+      } catch (err) {
+        showToast(formatInvokeError(err, "Could not delete image"));
+      }
+    },
+    [captureMeta, loadImageFromUrl, showToast],
+  );
 
   // Focus-aware keyboard shortcuts + Spacebar pan hold
   useEffect(() => {
@@ -441,6 +683,7 @@ export function AnnotationStudio() {
         target?.isContentEditable;
 
       if (isEditingText) return;
+      if (savePrompt || settingsOpen) return;
 
       if (e.code === "Space" && !e.repeat) {
         e.preventDefault();
@@ -460,7 +703,19 @@ export function AnnotationStudio() {
         void handleCopyToClipboard();
       } else if (mod && e.key.toLowerCase() === "s") {
         e.preventDefault();
-        void handleSaveAs();
+        if (e.shiftKey) {
+          void handleSaveAs();
+        } else {
+          handleSave();
+        }
+      } else if (e.key === "Enter" && activeTool === "crop" && sourceImage) {
+        if (draftCrop || historyRef.current.present.cropRect) {
+          e.preventDefault();
+          commitCrop();
+        }
+      } else if (e.key === "Escape" && activeTool === "crop") {
+        e.preventDefault();
+        cancelCrop();
       } else if (e.key === "Backspace" || e.key === "Delete") {
         setHistory((h) => deleteSelectedAnnotation(h));
       } else if (e.key.toLowerCase() === "v" && !mod) {
@@ -483,7 +738,7 @@ export function AnnotationStudio() {
       window.removeEventListener("keydown", onKeyDown);
       window.removeEventListener("keyup", onKeyUp);
     };
-  }, [fitToStage, handleCopyToClipboard, handleSaveAs, sourceImage]);
+  }, [activeTool, cancelCrop, commitCrop, draftCrop, fitToStage, handleCopyToClipboard, handleSave, handleSaveAs, savePrompt, settingsOpen, sourceImage]);
 
   // Native non-passive wheel listener for cursor-anchored smooth zoom (pins exact point under cursor)
   useEffect(() => {
@@ -641,7 +896,37 @@ export function AnnotationStudio() {
     }
 
     if (activeTool === "text") {
+      e.preventDefault();
+      e.stopPropagation();
       setTextInput({ at: p, value: "" });
+      return;
+    }
+
+    if (activeTool === "crop") {
+      e.preventDefault();
+      const imgW = sourceImage.naturalWidth;
+      const imgH = sourceImage.naturalHeight;
+      const editable = draftCrop ?? history.present.cropRect;
+      const handleRadius = Math.max(12, Math.round(18 / zoom));
+      if (editable) {
+        const handle = hitTestCropHandle(editable, p.x, p.y, handleRadius);
+        if (handle) {
+          e.currentTarget.setPointerCapture(e.pointerId);
+          cropInteractRef.current = { mode: "resize", handle, original: editable };
+          setDraftCrop(editable);
+          return;
+        }
+        if (isPointInRect(editable, p.x, p.y)) {
+          e.currentTarget.setPointerCapture(e.pointerId);
+          cropInteractRef.current = { mode: "move", start: p, original: editable };
+          setDraftCrop(editable);
+          return;
+        }
+      }
+      e.currentTarget.setPointerCapture(e.pointerId);
+      const start = { x: Math.max(0, Math.min(imgW, p.x)), y: Math.max(0, Math.min(imgH, p.y)) };
+      cropInteractRef.current = { mode: "draw", start };
+      setDraftCrop(clampRectToBounds({ x: start.x, y: start.y, width: 1, height: 1 }, imgW, imgH));
       return;
     }
 
@@ -685,13 +970,25 @@ export function AnnotationStudio() {
       return;
     }
 
+    if (cropInteractRef.current) {
+      const crop = cropInteractRef.current;
+      const imgW = sourceImage.naturalWidth;
+      const imgH = sourceImage.naturalHeight;
+      const clamped = { x: Math.max(0, Math.min(imgW, p.x)), y: Math.max(0, Math.min(imgH, p.y)) };
+      if (crop.mode === "draw") {
+        setDraftCrop(clampRectToBounds(normalizeRect(crop.start.x, crop.start.y, clamped.x, clamped.y), imgW, imgH));
+      } else if (crop.mode === "move") {
+        setDraftCrop(
+          moveCropRect(crop.original, clamped.x - crop.start.x, clamped.y - crop.start.y, imgW, imgH),
+        );
+      } else {
+        setDraftCrop(resizeCropHandle(crop.original, crop.handle, clamped, imgW, imgH));
+      }
+      return;
+    }
+
     const origin = dragOriginRef.current;
     if (origin) {
-      if (activeTool === "crop") {
-        setDraftCrop(normalizeRect(origin.x, origin.y, p.x, p.y));
-        return;
-      }
-
       if (activeTool === "pen" || activeTool === "highlighter") {
         setDraftAnnotation((prev) =>
           prev && (prev.kind === "pen" || prev.kind === "highlighter")
@@ -770,13 +1067,12 @@ export function AnnotationStudio() {
     interactRef.current = null;
     setLiveEdit(null);
 
-    if (draftCrop) {
-      if (draftCrop.width >= 10 && draftCrop.height >= 10) {
-        setHistory((h) => applyCropRect(h, draftCrop));
-        setActiveTool("select");
-      }
-      setDraftCrop(null);
+    if (cropInteractRef.current) {
+      cropInteractRef.current = null;
+      dragOriginRef.current = null;
+      return;
     }
+
     if (draftAnnotation) {
       const placedTool = activeTool;
       // Commit with selectedId cleared so changing color/stroke next starts a fresh object
@@ -811,6 +1107,10 @@ export function AnnotationStudio() {
 
   const handleToolSelect = (id: ToolId) => {
     setActiveTool(id);
+    if (id !== "crop") {
+      setDraftCrop(null);
+      cropInteractRef.current = null;
+    }
     // Clear selection whenever picking a drawing tool so color/stroke edits only apply to new objects
     if (id !== "select") {
       setHistory((h) => (h.selectedId ? { ...h, selectedId: null } : h));
@@ -835,20 +1135,16 @@ export function AnnotationStudio() {
     setStrokeWidth(nextWidth);
   };
 
-  const handleOpenLocalImage = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    const url = URL.createObjectURL(file);
-    const localMeta: CaptureMeta = {
-      id: `local-${Date.now()}`,
-      label: file.name,
-      width: 0,
-      height: 0,
-      scale_factor: 1,
-      display_id: 0,
-    };
-    loadImageFromUrl(url, localMeta, true);
-    e.target.value = "";
+  const handleOpenImage = async () => {
+    try {
+      const path = await invoke<string | null>("pick_image_file");
+      if (!path) return;
+      const meta = await invoke<CaptureMeta>("load_image_file", { path });
+      selectCapture(meta);
+      showToast(`Opened ${meta.label}`);
+    } catch (err) {
+      showToast(formatInvokeError(err, "Could not open image"));
+    }
   };
 
   const handleStartRegionSnip = async () => {
@@ -869,8 +1165,13 @@ export function AnnotationStudio() {
 
   const handleSaveSettings = async (next: AppSettings) => {
     const saved = await invoke<AppSettings>("save_settings", { settings: next });
-    setBootstrap((b) => (b ? { ...b, settings: saved } : b));
-    showToast("Settings saved");
+    const warning = await invoke<string | null>("get_hotkey_warning").catch(() => null);
+    setBootstrap((b) => (b ? { ...b, settings: saved, hotkey_warning: warning } : b));
+    showToast(
+      warning
+        ? "Settings saved · Some shortcuts could not be registered"
+        : "Settings saved",
+    );
   };
 
   const needsScreenPermission = bootstrap && !bootstrap.permissions.screen_recording;
@@ -889,10 +1190,16 @@ export function AnnotationStudio() {
     workspaceMode === "studio" &&
     sourceImage !== null &&
     STROKABLE_TOOLS.has(targetToolKind);
+  const cropEditable = draftCrop ?? (activeTool === "crop" ? history.present.cropRect : null);
   const showContextualBar =
     workspaceMode === "studio" &&
     sourceImage !== null &&
-    (showColorPicker || showStrokePicker || editingSelected || history.present.cropRect !== null);
+    (showColorPicker ||
+      showStrokePicker ||
+      editingSelected ||
+      history.present.cropRect !== null ||
+      activeTool === "crop" ||
+      draftCrop !== null);
   const displayedColor = selectedAnnotation ? selectedAnnotation.color : activeColor;
   const displayedStroke = selectedAnnotation ? selectedAnnotation.strokeWidth : strokeWidth;
   const activeToolLabel = TOOLS.find((t) => t.id === targetToolKind)?.label.split(" (")[0] ?? "Tool";
@@ -917,7 +1224,7 @@ export function AnnotationStudio() {
               }`}
             >
               <Scissors className="h-3.5 w-3.5" />
-              Snip Studio
+              Snip
             </button>
             <button
               type="button"
@@ -935,61 +1242,90 @@ export function AnnotationStudio() {
         </div>
 
         <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={handleStartRegionSnip}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-rose-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-rose-500"
-          >
-            <Scissors className="h-3.5 w-3.5" />
-            New Snip
-          </button>
-          <button
-            type="button"
-            onClick={handleFullscreenSnip}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] px-2.5 py-1.5 text-xs font-medium hover:bg-black/5 dark:hover:bg-white/5"
-          >
-            <Monitor className="h-3.5 w-3.5" />
-            Full Screen
-          </button>
-          <button
-            type="button"
-            onClick={() => fileInputRef.current?.click()}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] px-2.5 py-1.5 text-xs font-medium hover:bg-black/5 dark:hover:bg-white/5"
-          >
-            <FolderOpen className="h-3.5 w-3.5" />
-            Open Image
-          </button>
-          <input
-            ref={fileInputRef}
-            type="file"
-            accept="image/png,image/jpeg,image/webp"
-            onChange={handleOpenLocalImage}
-            className="hidden"
-          />
+          {workspaceMode === "studio" && (
+            <>
+              <button
+                type="button"
+                onClick={handleStartRegionSnip}
+                title="Select a region of the screen to capture"
+                className="inline-flex items-center gap-1.5 rounded-lg bg-rose-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-rose-500"
+              >
+                <Scissors className="h-3.5 w-3.5" />
+                New Snip
+              </button>
+              <button
+                type="button"
+                onClick={handleFullscreenSnip}
+                title="Immediately capture the entire primary display"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] px-2.5 py-1.5 text-xs font-medium hover:bg-black/5 dark:hover:bg-white/5"
+              >
+                <Monitor className="h-3.5 w-3.5" />
+                Capture Full Screen
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleOpenImage()}
+                title="Open an image file from disk"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] px-2.5 py-1.5 text-xs font-medium hover:bg-black/5 dark:hover:bg-white/5"
+              >
+                <FolderOpen className="h-3.5 w-3.5" />
+                Open Image
+              </button>
 
-          <div className="mx-1 h-5 w-px bg-[var(--border-subtle)]" />
-
+              {sourceImage && (
+                <>
+                  <div className="mx-1 h-5 w-px bg-[var(--border-subtle)]" />
+                  <button
+                    type="button"
+                    onClick={handleCopyToClipboard}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] px-2.5 py-1.5 text-xs font-medium hover:bg-black/5 dark:hover:bg-white/5"
+                  >
+                    <Copy className="h-3.5 w-3.5" />
+                    Copy
+                  </button>
+                  <button
+                    type="button"
+                    disabled={savingImage}
+                    onClick={handleSave}
+                    title={
+                      (captureMeta?.source_path ||
+                      (captureMeta && sourcePathsByIdRef.current.get(captureMeta.id)))
+                        ? "Save changes back to the original file"
+                        : "Save this image to disk"
+                    }
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--text-primary)] px-2.5 py-1.5 text-xs font-medium text-[var(--surface-panel)] hover:opacity-90 disabled:opacity-50"
+                  >
+                    <Save className="h-3.5 w-3.5" />
+                    Save
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleSaveAs}
+                    title="Save as a new image file"
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] px-2.5 py-1.5 text-xs font-medium hover:bg-black/5 dark:hover:bg-white/5"
+                  >
+                    <Download className="h-3.5 w-3.5" />
+                    Save As
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void handleDeleteCapture()}
+                    title="Delete this image"
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] px-2.5 py-1.5 text-xs font-medium text-rose-500 hover:bg-rose-500/10"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                    Delete
+                  </button>
+                </>
+              )}
+            </>
+          )}
           <button
             type="button"
-            disabled={!sourceImage}
-            onClick={handleCopyToClipboard}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] px-2.5 py-1.5 text-xs font-medium hover:bg-black/5 disabled:opacity-40 dark:hover:bg-white/5"
-          >
-            <Copy className="h-3.5 w-3.5" />
-            Copy
-          </button>
-          <button
-            type="button"
-            disabled={!sourceImage}
-            onClick={handleSaveAs}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] px-2.5 py-1.5 text-xs font-medium hover:bg-black/5 disabled:opacity-40 dark:hover:bg-white/5"
-          >
-            <Save className="h-3.5 w-3.5" />
-            Save As
-          </button>
-          <button
-            type="button"
-            onClick={() => setSettingsOpen(true)}
+            onClick={() => {
+              setSettingsTab("general");
+              setSettingsOpen(true);
+            }}
             aria-label="Open Settings"
             className="rounded-lg border border-[var(--border-subtle)] p-1.5 hover:bg-black/5 dark:hover:bg-white/5"
           >
@@ -1033,7 +1369,10 @@ export function AnnotationStudio() {
           <span>{bootstrap.hotkey_warning}</span>
           <button
             type="button"
-            onClick={() => setSettingsOpen(true)}
+            onClick={() => {
+              setSettingsTab("shortcuts");
+              setSettingsOpen(true);
+            }}
             className="underline hover:opacity-80"
           >
             Remap in Settings
@@ -1050,6 +1389,8 @@ export function AnnotationStudio() {
             settings={bootstrap.settings}
             onUpdateSettings={handleSaveSettings}
             onToast={showToast}
+            quickRecordRequest={quickRecordRequest}
+            onQuickRecordConsumed={() => setQuickRecordRequest(0)}
           />
         </ErrorBoundary>
       ) : (
@@ -1172,7 +1513,40 @@ export function AnnotationStudio() {
                 </button>
               )}
 
-              {history.present.cropRect && (
+              {activeTool === "crop" && !cropEditable && (
+                <span className="text-[11px] text-[var(--text-muted)]">
+                  Drag on the image to select the area to keep
+                </span>
+              )}
+
+              {activeTool === "crop" && cropEditable && (
+                <div className="ml-auto flex items-center gap-2 text-[11px]">
+                  <span className="font-mono text-[var(--text-muted)]">
+                    {cropEditable.width}×{cropEditable.height}
+                  </span>
+                  <span className="hidden text-[var(--text-muted)] lg:inline">
+                    Drag corners to resize · drag inside to move
+                  </span>
+                  <button
+                    type="button"
+                    onClick={cancelCrop}
+                    className="rounded-md border border-[var(--border-subtle)] px-2 py-1 font-medium hover:bg-black/5 dark:hover:bg-white/5"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    disabled={cropEditable.width < 10 || cropEditable.height < 10}
+                    onClick={commitCrop}
+                    className="inline-flex items-center gap-1 rounded-md bg-rose-600 px-2.5 py-1 font-medium text-white hover:bg-rose-500 disabled:opacity-40"
+                  >
+                    <Check className="h-3 w-3" />
+                    Apply Crop
+                  </button>
+                </div>
+              )}
+
+              {history.present.cropRect && activeTool !== "crop" && (
                 <div
                   className={`flex items-center gap-2 text-[11px] text-[var(--text-muted)] ${
                     editingSelected ? "border-l border-[var(--border-subtle)] pl-3" : "ml-auto"
@@ -1199,6 +1573,11 @@ export function AnnotationStudio() {
           onPointerDown={handleStagePointerDown}
           onPointerMove={handleStagePointerMove}
           onPointerUp={handleStagePointerUp}
+          onContextMenu={(e) => {
+            if (!sourceImage || !captureMeta) return;
+            e.preventDefault();
+            setContextMenu({ x: e.clientX, y: e.clientY, target: captureMeta });
+          }}
           style={{ cursor: sourceImage ? (isPanning ? "grabbing" : spacePressed || activeTool === "select" ? "grab" : "default") : "default" }}
           className="relative flex min-w-0 flex-1 select-none items-center justify-center overflow-hidden bg-[var(--surface-stage)]"
         >
@@ -1225,13 +1604,18 @@ export function AnnotationStudio() {
                 );
                 return (
                   <input
+                    ref={textInputRef}
                     type="text"
                     autoFocus
                     placeholder="Type callout, Enter to place…"
                     value={textInput.value}
                     onChange={(e) => setTextInput({ ...textInput, value: e.target.value })}
+                    onPointerDown={(e) => e.stopPropagation()}
                     onKeyDown={(e) => {
-                      if (e.key === "Enter") commitTextInput();
+                      if (e.key === "Enter") {
+                        e.preventDefault();
+                        e.currentTarget.blur();
+                      }
                       if (e.key === "Escape") setTextInput(null);
                     }}
                     onBlur={commitTextInput}
@@ -1243,6 +1627,42 @@ export function AnnotationStudio() {
                   />
                 );
               })()}
+
+              {activeTool === "crop" && (
+                <div className="absolute left-1/2 top-4 z-20 flex -translate-x-1/2 items-center gap-2 rounded-xl bg-slate-950/92 px-3 py-1.5 text-xs text-slate-100 shadow-xl ring-1 ring-white/15">
+                  <Crop className="h-3.5 w-3.5 shrink-0 text-rose-400" />
+                  {cropEditable ? (
+                    <>
+                      <span className="font-mono text-[11px]">
+                        {cropEditable.width} × {cropEditable.height}
+                      </span>
+                      <span className="hidden text-[11px] text-slate-400 sm:inline">
+                        Drag corners to resize, drag inside to move
+                      </span>
+                      <button
+                        type="button"
+                        onClick={cancelCrop}
+                        className="rounded-md border border-white/15 px-2 py-1 text-[11px] font-medium hover:bg-white/10"
+                      >
+                        Cancel
+                      </button>
+                      <button
+                        type="button"
+                        disabled={cropEditable.width < 10 || cropEditable.height < 10}
+                        onClick={commitCrop}
+                        className="inline-flex items-center gap-1 rounded-md bg-rose-600 px-2.5 py-1 text-[11px] font-medium text-white hover:bg-rose-500 disabled:opacity-40"
+                      >
+                        <Check className="h-3 w-3" />
+                        Apply Crop
+                      </button>
+                    </>
+                  ) : (
+                    <span className="text-[11px]">
+                      Drag on the image to select a crop area · press Enter to apply
+                    </span>
+                  )}
+                </div>
+              )}
             </>
           ) : (
             <div className="flex max-w-md flex-col items-center gap-4 rounded-2xl border border-dashed border-[var(--border-subtle)] bg-[var(--surface-panel)] p-10 text-center shadow-sm">
@@ -1269,7 +1689,7 @@ export function AnnotationStudio() {
                 </button>
                 <button
                   type="button"
-                  onClick={() => fileInputRef.current?.click()}
+                  onClick={() => void handleOpenImage()}
                   className="rounded-lg border border-[var(--border-subtle)] px-4 py-2 text-xs font-medium hover:bg-black/5 dark:hover:bg-white/5"
                 >
                   Open Image
@@ -1353,28 +1773,48 @@ export function AnnotationStudio() {
             {recentCaptures.map((item) => {
               const active = captureMeta?.id === item.id;
               return (
-                <button
+                <div
                   key={item.id}
-                  type="button"
-                  onClick={() => selectCapture(item)}
-                  className={`group flex shrink-0 items-center gap-2 rounded-lg border px-2 py-1 text-left transition ${
-                    active
-                      ? "border-rose-500 bg-rose-500/10"
-                      : "border-[var(--border-subtle)] hover:bg-black/5 dark:hover:bg-white/5"
-                  }`}
+                  className="group relative shrink-0"
+                  onContextMenu={(e) => {
+                    e.preventDefault();
+                    setContextMenu({ x: e.clientX, y: e.clientY, target: item });
+                  }}
                 >
-                  <img
-                    src={captureUrlForId(item.id)}
-                    alt=""
-                    className="h-7 w-10 rounded object-cover ring-1 ring-black/15"
-                  />
-                  <div className="max-w-32 truncate">
-                    <div className="truncate text-[11px] font-medium">{item.label}</div>
-                    <div className="font-mono text-[10px] text-[var(--text-muted)]">
-                      {item.width}×{item.height}
+                  <button
+                    type="button"
+                    onClick={() => selectCapture(item)}
+                    className={`flex items-center gap-2 rounded-lg border px-2 py-1 text-left transition ${
+                      active
+                        ? "border-rose-500 bg-rose-500/10"
+                        : "border-[var(--border-subtle)] hover:bg-black/5 dark:hover:bg-white/5"
+                    }`}
+                  >
+                    <img
+                      src={captureUrlForId(item.id)}
+                      alt=""
+                      className="h-7 w-10 rounded object-cover ring-1 ring-black/15"
+                    />
+                    <div className="max-w-32 truncate">
+                      <div className="truncate text-[11px] font-medium">{item.label}</div>
+                      <div className="font-mono text-[10px] text-[var(--text-muted)]">
+                        {item.width}×{item.height}
+                      </div>
                     </div>
-                  </div>
-                </button>
+                  </button>
+                  <button
+                    type="button"
+                    title="Delete image"
+                    aria-label={`Delete ${item.label}`}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      void handleDeleteCapture(item);
+                    }}
+                    className="absolute -right-1.5 -top-1.5 hidden h-5 w-5 items-center justify-center rounded-full bg-rose-600 text-white shadow-md hover:bg-rose-500 group-hover:flex"
+                  >
+                    <X className="h-3 w-3" />
+                  </button>
+                </div>
               );
             })}
           </div>
@@ -1385,9 +1825,91 @@ export function AnnotationStudio() {
       {isDragOver && (
         <div className="pointer-events-none fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 backdrop-blur-xs">
           <div className="rounded-2xl border-2 border-dashed border-rose-500 bg-slate-900/95 px-10 py-8 text-center text-white shadow-2xl">
-            <div className="text-base font-semibold">Drop image into Annotation Studio</div>
+            <div className="text-base font-semibold">Drop image into Snip</div>
             <div className="mt-1 text-xs text-slate-300">Supports PNG, JPG, and WebP</div>
           </div>
+        </div>
+      )}
+
+      {contextMenu && (
+        <div
+          role="menu"
+          onPointerDown={(e) => e.stopPropagation()}
+          style={{
+            left: Math.max(8, Math.min(contextMenu.x, window.innerWidth - 196)),
+            top: Math.max(8, Math.min(contextMenu.y, window.innerHeight - 164)),
+          }}
+          className="fixed z-[60] min-w-[188px] rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-panel)] p-1.5 text-xs shadow-2xl"
+        >
+          {contextMenu.target.id !== captureMeta?.id && (
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                const target = contextMenu.target;
+                setContextMenu(null);
+                selectCapture(target);
+              }}
+              className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left font-medium hover:bg-black/5 dark:hover:bg-white/5"
+            >
+              <FolderOpen className="h-3.5 w-3.5" />
+              Open Image
+            </button>
+          )}
+          {contextMenu.target.id === captureMeta?.id && sourceImage && (
+            <>
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  setContextMenu(null);
+                  void handleCopyToClipboard();
+                }}
+                className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left font-medium hover:bg-black/5 dark:hover:bg-white/5"
+              >
+                <Copy className="h-3.5 w-3.5" />
+                Copy Image
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  setContextMenu(null);
+                  handleSave();
+                }}
+                className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left font-medium hover:bg-black/5 dark:hover:bg-white/5"
+              >
+                <Save className="h-3.5 w-3.5" />
+                Save
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  setContextMenu(null);
+                  void handleSaveAs();
+                }}
+                className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left font-medium hover:bg-black/5 dark:hover:bg-white/5"
+              >
+                <Download className="h-3.5 w-3.5" />
+                Save As…
+              </button>
+              <div className="my-1 h-px bg-[var(--border-subtle)]" />
+            </>
+          )}
+          <button
+            type="button"
+            role="menuitem"
+            onClick={() => {
+              const target = contextMenu.target;
+              setContextMenu(null);
+              void handleDeleteCapture(target);
+            }}
+            className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left font-medium text-rose-500 hover:bg-rose-500/10"
+          >
+            <Trash2 className="h-3.5 w-3.5" />
+            Delete Image
+          </button>
         </div>
       )}
 
@@ -1401,9 +1923,81 @@ export function AnnotationStudio() {
         </div>
       )}
 
+      {savePrompt && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4 backdrop-blur-[2px]"
+          onPointerDown={(e) => {
+            if (e.target === e.currentTarget && !savingImage) setSavePrompt(null);
+          }}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="save-original-title"
+            className="w-full max-w-md overflow-hidden rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-panel)] shadow-2xl"
+          >
+            <div className="flex items-start gap-3 border-b border-[var(--border-subtle)] px-5 py-4">
+              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-rose-600/15 text-rose-500">
+                <Save className="h-4 w-4" />
+              </div>
+              <div className="min-w-0">
+                <h2 id="save-original-title" className="text-sm font-semibold">
+                  Update original image?
+                </h2>
+                <p className="mt-0.5 truncate font-mono text-[11px] text-[var(--text-muted)]" title={savePrompt.path}>
+                  {savePrompt.path}
+                </p>
+              </div>
+            </div>
+            <div className="space-y-2 px-5 py-4 text-xs leading-relaxed text-[var(--text-muted)]">
+              <p>
+                <strong className="text-[var(--text-primary)]">Replace Original</strong> overwrites
+                this file with your edited image in its current format (
+                {exportFormatFromPath(savePrompt.path).toUpperCase()}). This cannot be undone.
+              </p>
+              <p>
+                <strong className="text-[var(--text-primary)]">Save as New Copy</strong> keeps the
+                original untouched and asks where to save a copy.
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center justify-end gap-2 border-t border-[var(--border-subtle)] bg-[var(--surface-bg)] px-5 py-3">
+              <button
+                type="button"
+                autoFocus
+                disabled={savingImage}
+                onClick={() => setSavePrompt(null)}
+                className="rounded-lg border border-[var(--border-subtle)] px-3 py-1.5 text-xs font-medium hover:bg-black/5 disabled:opacity-50 dark:hover:bg-white/5"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={savingImage}
+                onClick={() => {
+                  setSavePrompt(null);
+                  void handleSaveAs();
+                }}
+                className="rounded-lg border border-[var(--border-subtle)] px-3 py-1.5 text-xs font-medium hover:bg-black/5 disabled:opacity-50 dark:hover:bg-white/5"
+              >
+                Save as New Copy
+              </button>
+              <button
+                type="button"
+                disabled={savingImage}
+                onClick={() => void handleReplaceOriginal(savePrompt.path)}
+                className="rounded-lg bg-rose-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-rose-500 disabled:opacity-50"
+              >
+                {savingImage ? "Updating…" : "Replace Original"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {bootstrap && (
         <SettingsDialog
           open={settingsOpen}
+          initialTab={settingsTab}
           appVersion={bootstrap.app_version}
           settings={bootstrap.settings}
           onClose={() => setSettingsOpen(false)}

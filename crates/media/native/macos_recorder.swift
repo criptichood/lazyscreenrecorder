@@ -209,8 +209,14 @@ func pixelFormatFourCC(_ format: OSType) -> String {
 
 func listMics() {
     let defaultId = AVCaptureDevice.default(for: .audio)?.uniqueID
+    let deviceTypes: [AVCaptureDevice.DeviceType]
+    if #available(macOS 14.0, *) {
+        deviceTypes = [.microphone, .external]
+    } else {
+        deviceTypes = [.builtInMicrophone, .externalUnknown]
+    }
     let discovery = AVCaptureDevice.DiscoverySession(
-        deviceTypes: [.microphone, .external],
+        deviceTypes: deviceTypes,
         mediaType: .audio,
         position: .unspecified
     )

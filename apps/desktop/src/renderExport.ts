@@ -112,12 +112,41 @@ function drawBlur(
   rh: number,
   radius: number,
 ) {
+  const w = Math.max(1, Math.round(rw));
+  const h = Math.max(1, Math.round(rh));
+  const sx = Math.round(rx);
+  const sy = Math.round(ry);
+  const strength = Math.max(3, radius);
+  const smallW = Math.max(1, Math.round(w / strength));
+  const smallH = Math.max(1, Math.round(h / strength));
+
+  const small = document.createElement("canvas");
+  small.width = smallW;
+  small.height = smallH;
+  const sctx = small.getContext("2d");
+  if (!sctx) return;
+  sctx.imageSmoothingEnabled = true;
+  sctx.imageSmoothingQuality = "high";
+  sctx.drawImage(sourceCanvas, sx, sy, w, h, 0, 0, smallW, smallH);
+
+  const midW = Math.max(smallW, Math.round(w / 2.5));
+  const midH = Math.max(smallH, Math.round(h / 2.5));
+  const mid = document.createElement("canvas");
+  mid.width = midW;
+  mid.height = midH;
+  const mctx = mid.getContext("2d");
+  if (!mctx) return;
+  mctx.imageSmoothingEnabled = true;
+  mctx.imageSmoothingQuality = "high";
+  mctx.drawImage(small, 0, 0, smallW, smallH, 0, 0, midW, midH);
+
   ctx.save();
   ctx.beginPath();
-  ctx.rect(rx, ry, rw, rh);
+  ctx.rect(sx, sy, w, h);
   ctx.clip();
-  ctx.filter = `blur(${Math.max(4, radius)}px)`;
-  ctx.drawImage(sourceCanvas, 0, 0);
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = "high";
+  ctx.drawImage(mid, 0, 0, midW, midH, sx, sy, w, h);
   ctx.restore();
 }
 
@@ -335,9 +364,10 @@ export function drawStageViewport(
     annotations: Annotation[];
     selectedId: string | null;
     activeCrop: Rect | null;
+    showCropHandles?: boolean;
   },
 ): StageImageLayout {
-  const { stageW, stageH, dpr, sourceImage, zoom, pan, annotations, selectedId, activeCrop } = opts;
+  const { stageW, stageH, dpr, sourceImage, zoom, pan, annotations, selectedId, activeCrop, showCropHandles } = opts;
   const imgW = sourceImage.naturalWidth;
   const imgH = sourceImage.naturalHeight;
   const layout = computeStageLayout(stageW, stageH, imgW, imgH, zoom, pan, dpr);
@@ -447,6 +477,26 @@ export function drawStageViewport(
     ctx.lineWidth = 2.5 / zoom;
     ctx.setLineDash([8 / zoom, 6 / zoom]);
     ctx.strokeRect(activeCrop.x, activeCrop.y, activeCrop.width, activeCrop.height);
+    ctx.setLineDash([]);
+
+    if (showCropHandles) {
+      const handleRadius = 7 / zoom;
+      const corners = [
+        { x: activeCrop.x, y: activeCrop.y },
+        { x: activeCrop.x + activeCrop.width, y: activeCrop.y },
+        { x: activeCrop.x, y: activeCrop.y + activeCrop.height },
+        { x: activeCrop.x + activeCrop.width, y: activeCrop.y + activeCrop.height },
+      ];
+      for (const corner of corners) {
+        ctx.fillStyle = "#ffffff";
+        ctx.strokeStyle = "#f43f5e";
+        ctx.lineWidth = 2.5 / zoom;
+        ctx.beginPath();
+        ctx.arc(corner.x, corner.y, handleRadius, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      }
+    }
     ctx.restore();
   }
   ctx.restore();

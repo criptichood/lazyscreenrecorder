@@ -219,7 +219,7 @@ export function RegionPickerView({
           ? "Dual Mode · Drag to move / resize the desktop recording container · 9:16 mobile crop follows your cursor live · Enter to start"
           : isPortrait
             ? "Portrait 9:16 · Drag to move · Drag any edge/corner to resize · Enter to start"
-            : "Drag box to move · Drag any edge/corner to resize · Enter to confirm · Esc to cancel"}
+            : `Drag box to move · Drag any edge/corner to resize · Enter to ${autoStart ? "start" : "confirm"} · Esc to cancel`}
       </div>
 
       {rect && rect.width > 4 && rect.height > 4 && (
