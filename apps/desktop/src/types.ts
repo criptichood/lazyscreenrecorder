@@ -242,3 +242,103 @@ export interface OrphanedRecording {
   modified_epoch_secs: number;
   has_motion?: boolean;
 }
+
+export type RecordingOrigin =
+  | { kind: "user" }
+  | { kind: "agent"; token_id: string; session_id: string };
+
+export interface ServiceStatus {
+  app_version: string;
+  backend: string;
+  permissions: PermissionStatus;
+  recording_active: boolean;
+  recording_phase: RecordedPhase | null;
+  recording_origin: RecordingOrigin | null;
+}
+
+export type RecordedPhase = "idle" | "recording" | "paused" | "finalizing";
+
+export interface McpTokenScopes {
+  metadata: boolean;
+  screenshot: boolean;
+  record_screen: boolean;
+  record_audio: boolean;
+  manage_recordings: boolean;
+}
+
+export interface McpApprovedClient {
+  bridge_path: string;
+  bridge_identifier: string;
+  bridge_requirement: string;
+  parent_name: string | null;
+  parent_identifier: string | null;
+  approved_at: number;
+}
+
+export interface McpTokenMetadata {
+  id: string;
+  label: string;
+  scopes: McpTokenScopes;
+  created_at: number;
+  expires_at: number | null;
+  last_used_at: number | null;
+  session_only: boolean;
+  approved_client: McpApprovedClient | null;
+}
+
+export interface McpStateSnapshot {
+  enabled: boolean;
+  tokens: McpTokenMetadata[];
+}
+
+export interface McpCreateTokenParams {
+  label: string;
+  scopes: McpTokenScopes;
+  persistent: boolean;
+  ttl_seconds: number | null;
+}
+
+export interface McpCreatedToken {
+  token: string;
+  metadata: McpTokenMetadata;
+}
+
+export interface McpServerStatus {
+  running: boolean;
+  socket_path: string | null;
+  active_sessions: number;
+  pending_approvals: number;
+  connected_labels: string[];
+}
+
+export interface McpPeerIdentity {
+  uid: number;
+  pid: number;
+  bridge_path: string;
+  bridge_identifier: string | null;
+  bridge_requirement: string | null;
+  parent_name: string | null;
+  parent_identifier: string | null;
+}
+
+export interface McpPendingApproval {
+  id: number;
+  token_id: string;
+  token_label: string;
+  peer: McpPeerIdentity;
+  requested_at: number;
+}
+
+export interface McpAuditEntry {
+  timestamp: number;
+  token_label: string | null;
+  action: string;
+  target: string | null;
+  outcome: string;
+}
+
+export interface McpSetupInfo {
+  bridge_path: string;
+  socket_path: string;
+  app_version: string;
+}

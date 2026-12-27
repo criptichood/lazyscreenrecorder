@@ -18,7 +18,9 @@ use lsr_media::{
     probe_baseline_encoders, AudioInputDevice, CompletedRecording, DualExportRequest,
     DualExportResult, EncoderCapability, OrphanedRecording, RecordingConfig, StagingManager,
 };
-use lsr_services::{service_status, CaptureService, RecordingService, ServiceStatus};
+use lsr_services::{
+    service_status, CaptureService, RecordingOrigin, RecordingService, ServiceStatus,
+};
 use serde::Serialize;
 use tauri::ipc::Response;
 use tauri::menu::{Menu, MenuItem};
@@ -52,7 +54,8 @@ struct AppState {
     settings: Mutex<AppSettings>,
     hotkey_warning: Mutex<Option<String>>,
     mcp: Arc<Mutex<lsr_mcp::McpRuntime>>,
-    mcp_server: Mutex<Option<lsr_mcp::ServerHandle>>,
+    mcp_server: Mutex<Option<Arc<lsr_mcp::ServerHandle>>>,
+    mcp_audit_cache: Mutex<Vec<lsr_mcp::AuditEntry>>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -409,6 +412,66 @@ fn open_pill_window(app: &AppHandle, anchor_x: f64, anchor_y: f64) {
     {
         configure_macos_overlay_window(&win);
     }
+}
+
+fn recording_pill_position(
+    displays: &[DisplayInfo],
+    display_id: u32,
+    crop_rect: Option<Rect>,
+) -> (f64, f64) {
+    let pill_w = 352.0;
+    let pill_h = 46.0;
+    displays
+        .iter()
+        .find(|d| d.id == display_id)
+        .map(|d| {
+            let dx = d.logical_bounds.x as f64;
+            let dy = d.logical_bounds.y as f64;
+            let dw = d.logical_bounds.width as f64;
+            let dh = d.logical_bounds.height as f64;
+            if let Some(r) = crop_rect {
+                let rx = dx + r.x as f64;
+                let ry = dy + r.y as f64;
+                let rw = r.width as f64;
+                let rh = r.height as f64;
+                let below = ry + rh + 12.0;
+                let above = ry - pill_h - 12.0;
+                let right = rx + rw + 14.0;
+                let left = rx - pill_w - 14.0;
+
+                if below + pill_h <= dy + dh - 12.0 {
+                    let cx = (rx + (rw - pill_w) / 2.0)
+                        .clamp(dx + 12.0, dx + dw - pill_w - 12.0);
+                    (cx, below)
+                } else if above >= dy + 28.0 {
+                    let cx = (rx + (rw - pill_w) / 2.0)
+                        .clamp(dx + 12.0, dx + dw - pill_w - 12.0);
+                    (cx, above)
+                } else if right + pill_w <= dx + dw - 12.0 {
+                    (right, (ry + 16.0).max(dy + 36.0))
+                } else if left >= dx + 12.0 {
+                    (left, (ry + 16.0).max(dy + 36.0))
+                } else {
+                    (
+                        (rx + (rw - pill_w) / 2.0)
+                            .clamp(dx + 12.0, dx + dw - pill_w - 12.0),
+                        dy + 36.0,
+                    )
+                }
+            } else {
+                let cx = dx + (dw - pill_w) / 2.0;
+                let cy = dy + dh - pill_h - 24.0;
+                (cx, cy)
+            }
+        })
+        .unwrap_or((40.0, 48.0))
+}
+
+pub(crate) fn record_preview_path(app: &AppHandle, video_path: &str) {
+    let state = app.state::<AppState>();
+    if let Ok(mut pv) = state.preview_video_path.lock() {
+        *pv = Some(PathBuf::from(video_path));
+    };
 }
 
 fn trigger_region_snip(app: &AppHandle) -> Result<(), String> {
@@ -922,6 +985,15 @@ fn copy_png_to_clipboard(png_bytes: Vec<u8>) -> Result<(), String> {
 }
 
 #[tauri::command]
+fn copy_text_to_clipboard(text: String) -> Result<(), String> {
+    let mut clipboard =
+        arboard::Clipboard::new().map_err(|e| format!("Clipboard unavailable: {e}"))?;
+    clipboard
+        .set_text(text)
+        .map_err(|e| format!("Failed to copy to clipboard: {e}"))
+}
+
+#[tauri::command]
 async fn save_image_dialog(
     window: tauri::Window,
     state: State<'_, AppState>,
@@ -1110,16 +1182,21 @@ fn get_mcp_state(state: State<'_, AppState>) -> Result<lsr_mcp::McpStateSnapshot
     Ok(runtime.snapshot())
 }
 
-#[tauri::command]
-fn set_mcp_enabled(
-    app: AppHandle,
-    state: State<'_, AppState>,
+fn set_mcp_enabled_impl(
+    app: &AppHandle,
+    state: &AppState,
     enabled: bool,
 ) -> Result<lsr_mcp::McpStateSnapshot, String> {
     if !enabled {
-        let handle = state.mcp_server.lock().map_err(|e| e.to_string())?.take();
+        let handle = {
+            let mut guard = state.mcp_server.lock().map_err(|e| e.to_string())?;
+            guard.take()
+        };
         if let Some(handle) = handle {
             handle.stop();
+            if let Ok(mut cache) = state.mcp_audit_cache.lock() {
+                *cache = handle.audit_entries();
+            }
         }
         let mut runtime = state.mcp.lock().map_err(|e| e.to_string())?;
         runtime.set_enabled(false).map_err(|e| e.to_string())?;
@@ -1128,11 +1205,16 @@ fn set_mcp_enabled(
 
     #[cfg(unix)]
     {
-        if let Some(handle) = state.mcp_server.lock().map_err(|e| e.to_string())?.as_ref() {
-            if handle.is_running() {
-                let runtime = state.mcp.lock().map_err(|e| e.to_string())?;
-                return Ok(runtime.snapshot());
-            }
+        let already_running = {
+            let guard = state.mcp_server.lock().map_err(|e| e.to_string())?;
+            guard
+                .as_ref()
+                .map(|handle| handle.is_running())
+                .unwrap_or(false)
+        };
+        if already_running {
+            let runtime = state.mcp.lock().map_err(|e| e.to_string())?;
+            return Ok(runtime.snapshot());
         }
         {
             let mut runtime = state.mcp.lock().map_err(|e| e.to_string())?;
@@ -1154,7 +1236,12 @@ fn set_mcp_enabled(
         ));
         let app_for_change = app.clone();
         let on_change = Arc::new(move || {
-            let _ = app_for_change.emit("mcp-state-changed", ());
+            let app_handle = app_for_change.clone();
+            let _ = app_for_change.run_on_main_thread(move || {
+                let _ = app_handle.emit("mcp-state-changed", ());
+                refresh_mcp_tray(&app_handle);
+                focus_main_if_pending_approval(&app_handle);
+            });
         });
         let config = lsr_mcp::ServerConfig::new(socket_path);
         let started = lsr_mcp::ControlServer::start(
@@ -1166,7 +1253,7 @@ fn set_mcp_enabled(
         );
         match started {
             Ok(handle) => {
-                *state.mcp_server.lock().map_err(|e| e.to_string())? = Some(handle);
+                *state.mcp_server.lock().map_err(|e| e.to_string())? = Some(Arc::new(handle));
             }
             Err(err) => {
                 let mut runtime = state.mcp.lock().map_err(|e| e.to_string())?;
@@ -1174,8 +1261,13 @@ fn set_mcp_enabled(
                 return Err(err.to_string());
             }
         }
-        let runtime = state.mcp.lock().map_err(|e| e.to_string())?;
-        Ok(runtime.snapshot())
+        let snapshot = state
+            .mcp
+            .lock()
+            .map_err(|e| e.to_string())?
+            .snapshot();
+        refresh_mcp_tray(app);
+        Ok(snapshot)
     }
 
     #[cfg(not(unix))]
@@ -1186,9 +1278,187 @@ fn set_mcp_enabled(
 }
 
 #[tauri::command]
+fn set_mcp_enabled(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    enabled: bool,
+) -> Result<lsr_mcp::McpStateSnapshot, String> {
+    let result = set_mcp_enabled_impl(&app, &state, enabled);
+    refresh_mcp_tray(&app);
+    result
+}
+
+#[derive(Serialize)]
+struct McpSetupInfo {
+    bridge_path: String,
+    socket_path: String,
+    app_version: String,
+}
+
+#[tauri::command]
+fn get_mcp_setup_info(_app: AppHandle) -> Result<McpSetupInfo, String> {
+    let bridge_path = std::env::current_exe()
+        .ok()
+        .and_then(|exe| exe.parent().map(|dir| dir.join("lsr-mcp")))
+        .ok_or_else(|| "Could not resolve the bundled MCP bridge path.".to_string())?;
+    let socket_path = lsr_mcp::default_socket_path().map_err(|e| e.to_string())?;
+    Ok(McpSetupInfo {
+        bridge_path: bridge_path.display().to_string(),
+        socket_path: socket_path.display().to_string(),
+        app_version: lsr_core::APP_VERSION.to_string(),
+    })
+}
+
+fn focus_main_if_pending_approval(app: &AppHandle) {
+    let handle = app
+        .state::<AppState>()
+        .mcp_server
+        .lock()
+        .ok()
+        .and_then(|guard| guard.clone());
+    if let Some(handle) = handle {
+        if !handle.pending_approvals().is_empty() {
+            focus_main_window(app);
+        }
+    }
+}
+
+pub(crate) fn refresh_mcp_tray(app: &AppHandle) {
+    let Some(tray) = app.tray_by_id("main-tray") else {
+        return;
+    };
+    let state = app.state::<AppState>();
+    let enabled = state
+        .mcp
+        .lock()
+        .map(|runtime| runtime.snapshot().enabled)
+        .unwrap_or(false);
+    let server_handle = state
+        .mcp_server
+        .lock()
+        .ok()
+        .and_then(|guard| guard.clone());
+    let (running, pending, labels) = server_handle
+        .map(|handle| {
+            let status = handle.status();
+            (status.running, status.pending_approvals, status.connected_labels)
+        })
+        .unwrap_or((false, 0, Vec::new()));
+    let recording = state.recording.snapshot();
+    let agent_owner = match recording.origin {
+        Some(RecordingOrigin::Agent { token_id, .. }) if recording.active => Some(token_id),
+        _ => None,
+    };
+    let agent_recording = agent_owner.is_some();
+    let agent_label = agent_owner.and_then(|token_id| {
+        state.mcp.lock().ok().and_then(|runtime| {
+            runtime
+                .snapshot()
+                .tokens
+                .into_iter()
+                .find(|token| token.id == token_id)
+                .map(|token| token.label)
+        })
+    });
+    let status_text = if agent_recording {
+        match agent_label {
+            Some(label) => format!("MCP: Agent recording ({label})"),
+            None => "MCP: Agent recording active".into(),
+        }
+    } else if !enabled {
+        "MCP: Off".into()
+    } else if !labels.is_empty() {
+        format!("MCP: Connected ({})", labels.join(", "))
+    } else if pending > 0 {
+        format!("MCP: Approval needed ({pending})")
+    } else {
+        "MCP: Waiting for client".into()
+    };
+    let disable_enabled = enabled || running || agent_recording;
+    let stop_agent_enabled = agent_recording;
+    let menu = (|| -> tauri::Result<_> {
+        let snip_item =
+            MenuItem::with_id(app, "snip_region", "New Region Snip", true, None::<&str>)?;
+        let full_item =
+            MenuItem::with_id(app, "snip_full", "Full Screen Snip", true, None::<&str>)?;
+        let record_item =
+            MenuItem::with_id(app, "quick_record", "Quick Record Region", true, None::<&str>)?;
+        let quick_menu_item =
+            MenuItem::with_id(app, "quick_menu", "Quick Actions Menu", true, None::<&str>)?;
+        let show_item = MenuItem::with_id(
+            app,
+            "show_studio",
+            "Open LazyScreenRecorder",
+            true,
+            None::<&str>,
+        )?;
+        let mcp_status_item = MenuItem::with_id(
+            app,
+            "mcp_status",
+            &status_text,
+            false,
+            None::<&str>,
+        )?;
+        let mcp_disable_item = MenuItem::with_id(
+            app,
+            "mcp_disable",
+            "Disable MCP / Stop Agent Sessions",
+            disable_enabled,
+            None::<&str>,
+        )?;
+        let mcp_stop_agent_item = MenuItem::with_id(
+            app,
+            "mcp_stop_agent",
+            "Stop Agent Recording",
+            stop_agent_enabled,
+            None::<&str>,
+        )?;
+        let mcp_open_item = MenuItem::with_id(
+            app,
+            "mcp_open_settings",
+            "MCP Settings...",
+            true,
+            None::<&str>,
+        )?;
+        let quit_item =
+            MenuItem::with_id(app, "quit", "Quit LazyScreenRecorder", true, None::<&str>)?;
+        Menu::with_items(
+            app,
+            &[
+                &snip_item,
+                &full_item,
+                &record_item,
+                &quick_menu_item,
+                &show_item,
+                &mcp_status_item,
+                &mcp_disable_item,
+                &mcp_stop_agent_item,
+                &mcp_open_item,
+                &quit_item,
+            ],
+        )
+    })();
+    if let Ok(menu) = menu {
+        let _ = tray.set_menu(Some(menu));
+    }
+    let _ = tray.set_tooltip(Some(format!("LazyScreenRecorder — {status_text}")));
+    let _ = tray.set_title(if agent_recording {
+        Some("MCP REC")
+    } else if !labels.is_empty() {
+        Some("MCP")
+    } else {
+        None::<&str>
+    });
+}
+
+#[tauri::command]
 fn get_mcp_server_status(state: State<'_, AppState>) -> Result<lsr_mcp::ServerStatus, String> {
-    let guard = state.mcp_server.lock().map_err(|e| e.to_string())?;
-    if let Some(handle) = guard.as_ref() {
+    let handle = state
+        .mcp_server
+        .lock()
+        .map_err(|e| e.to_string())?
+        .clone();
+    if let Some(handle) = handle {
         Ok(handle.status())
     } else {
         Ok(lsr_mcp::ServerStatus {
@@ -1196,6 +1466,7 @@ fn get_mcp_server_status(state: State<'_, AppState>) -> Result<lsr_mcp::ServerSt
             socket_path: None,
             active_sessions: 0,
             pending_approvals: 0,
+            connected_labels: Vec::new(),
         })
     }
 }
@@ -1204,9 +1475,12 @@ fn get_mcp_server_status(state: State<'_, AppState>) -> Result<lsr_mcp::ServerSt
 fn get_mcp_pending_approvals(
     state: State<'_, AppState>,
 ) -> Result<Vec<lsr_mcp::PendingApprovalInfo>, String> {
-    let guard = state.mcp_server.lock().map_err(|e| e.to_string())?;
-    Ok(guard
-        .as_ref()
+    let handle = state
+        .mcp_server
+        .lock()
+        .map_err(|e| e.to_string())?
+        .clone();
+    Ok(handle
         .map(|handle| handle.pending_approvals())
         .unwrap_or_default())
 }
@@ -1217,27 +1491,46 @@ fn resolve_mcp_approval(
     id: u64,
     approve: bool,
 ) -> Result<bool, String> {
-    let guard = state.mcp_server.lock().map_err(|e| e.to_string())?;
-    Ok(guard
-        .as_ref()
+    let handle = state
+        .mcp_server
+        .lock()
+        .map_err(|e| e.to_string())?
+        .clone();
+    Ok(handle
         .map(|handle| handle.resolve_approval(id, approve))
         .unwrap_or(false))
 }
 
 #[tauri::command]
 fn get_mcp_audit_log(state: State<'_, AppState>) -> Result<Vec<lsr_mcp::AuditEntry>, String> {
-    let guard = state.mcp_server.lock().map_err(|e| e.to_string())?;
-    Ok(guard
-        .as_ref()
-        .map(|handle| handle.audit_entries())
-        .unwrap_or_default())
+    let handle = state
+        .mcp_server
+        .lock()
+        .map_err(|e| e.to_string())?
+        .clone();
+    if let Some(handle) = handle {
+        Ok(handle.audit_entries())
+    } else {
+        Ok(state
+            .mcp_audit_cache
+            .lock()
+            .map(|cache| cache.clone())
+            .unwrap_or_default())
+    }
 }
 
 #[tauri::command]
 fn clear_mcp_audit_log(state: State<'_, AppState>) -> Result<(), String> {
-    let guard = state.mcp_server.lock().map_err(|e| e.to_string())?;
-    if let Some(handle) = guard.as_ref() {
+    let handle = state
+        .mcp_server
+        .lock()
+        .map_err(|e| e.to_string())?
+        .clone();
+    if let Some(handle) = handle {
         handle.clear_audit();
+    }
+    if let Ok(mut cache) = state.mcp_audit_cache.lock() {
+        cache.clear();
     }
     Ok(())
 }
@@ -1260,8 +1553,12 @@ fn rotate_mcp_token(
         let mut runtime = state.mcp.lock().map_err(|e| e.to_string())?;
         runtime.rotate_token(&token_id).map_err(|e| e.to_string())?
     };
-    let guard = state.mcp_server.lock().map_err(|e| e.to_string())?;
-    if let Some(handle) = guard.as_ref() {
+    let handle = state
+        .mcp_server
+        .lock()
+        .map_err(|e| e.to_string())?
+        .clone();
+    if let Some(handle) = handle {
         handle.kick_token(&token_id);
     }
     Ok(created)
@@ -1274,8 +1571,12 @@ fn revoke_mcp_token(state: State<'_, AppState>, token_id: String) -> Result<bool
         runtime.revoke_token(&token_id).map_err(|e| e.to_string())?
     };
     if revoked {
-        let guard = state.mcp_server.lock().map_err(|e| e.to_string())?;
-        if let Some(handle) = guard.as_ref() {
+        let handle = state
+            .mcp_server
+            .lock()
+            .map_err(|e| e.to_string())?
+            .clone();
+        if let Some(handle) = handle {
             handle.kick_token(&token_id);
         }
     }
@@ -1289,8 +1590,12 @@ fn revoke_all_mcp_tokens(state: State<'_, AppState>) -> Result<usize, String> {
         runtime.revoke_all().map_err(|e| e.to_string())?
     };
     if count > 0 {
-        let guard = state.mcp_server.lock().map_err(|e| e.to_string())?;
-        if let Some(handle) = guard.as_ref() {
+        let handle = state
+            .mcp_server
+            .lock()
+            .map_err(|e| e.to_string())?
+            .clone();
+        if let Some(handle) = handle {
             handle.kick_all();
         }
     }
@@ -1389,51 +1694,9 @@ fn start_recording(
             }
         }
 
-        // Position floating recording pill OUTSIDE the active recording region (below, above,
-        // or to the right/left side for tall portrait frames) so it never blocks your UI.
-        let pill_w = 352.0;
-        let pill_h = 46.0;
-        let (pill_x, pill_y) = state
-            .capture
-            .list_displays()
-            .ok()
-            .and_then(|list| list.into_iter().find(|d| d.id == config.display_id))
-            .map(|d| {
-                let dx = d.logical_bounds.x as f64;
-                let dy = d.logical_bounds.y as f64;
-                let dw = d.logical_bounds.width as f64;
-                let dh = d.logical_bounds.height as f64;
-                if let Some(r) = config.crop_rect {
-                    let rx = dx + r.x as f64;
-                    let ry = dy + r.y as f64;
-                    let rw = r.width as f64;
-                    let rh = r.height as f64;
-                    let below = ry + rh + 12.0;
-                    let above = ry - pill_h - 12.0;
-                    let right = rx + rw + 14.0;
-                    let left = rx - pill_w - 14.0;
-
-                    if below + pill_h <= dy + dh - 12.0 {
-                        let cx = (rx + (rw - pill_w) / 2.0).clamp(dx + 12.0, dx + dw - pill_w - 12.0);
-                        (cx, below)
-                    } else if above >= dy + 28.0 {
-                        let cx = (rx + (rw - pill_w) / 2.0).clamp(dx + 12.0, dx + dw - pill_w - 12.0);
-                        (cx, above)
-                    } else if right + pill_w <= dx + dw - 12.0 {
-                        (right, (ry + 16.0).max(dy + 36.0))
-                    } else if left >= dx + 12.0 {
-                        (left, (ry + 16.0).max(dy + 36.0))
-                    } else {
-                        ((rx + (rw - pill_w) / 2.0).clamp(dx + 12.0, dx + dw - pill_w - 12.0), dy + 36.0)
-                    }
-                } else {
-                    let cx = dx + (dw - pill_w) / 2.0;
-                    let cy = dy + dh - pill_h - 24.0;
-                    (cx, cy)
-                }
-            })
-            .unwrap_or((40.0, 48.0));
-
+        let displays = state.capture.list_displays().unwrap_or_default();
+        let (pill_x, pill_y) =
+            recording_pill_position(&displays, config.display_id, config.crop_rect);
         open_pill_window(&app, pill_x, pill_y);
         let _ = app.emit("recording-started", ());
         Ok(())
@@ -1568,13 +1831,10 @@ fn show_main_window(app: AppHandle) -> Result<(), String> {
     Ok(())
 }
 
-#[tauri::command]
-async fn stop_recording(
-    app: AppHandle,
-    state: State<'_, AppState>,
-) -> Result<CompletedRecording, String> {
+async fn stop_recording_impl(app: &AppHandle) -> Result<CompletedRecording, String> {
     #[cfg(target_os = "macos")]
     {
+        let state = app.state::<AppState>();
         if !state.recording.is_active() {
             return Err("No active recording".into());
         }
@@ -1584,9 +1844,9 @@ async fn stop_recording(
             .await
             .map_err(|e| format!("Stop task failed: {e}"));
 
-        close_pill_window(&app);
-        close_guide_window(&app);
-        focus_main_window(&app);
+        close_pill_window(app);
+        close_guide_window(app);
+        focus_main_window(app);
 
         let completed = match stop_res {
             Ok(Ok(c)) => c,
@@ -1600,17 +1860,22 @@ async fn stop_recording(
                 return Err(msg);
             }
         };
-        if let Ok(mut pv) = state.preview_video_path.lock() {
-            *pv = Some(PathBuf::from(&completed.video_path));
-        }
+        record_preview_path(app, &completed.video_path);
         let _ = app.emit("recording-completed", &completed);
         Ok(completed)
     }
     #[cfg(not(target_os = "macos"))]
     {
-        let _ = (app, state);
+        let _ = app;
         Err("Not supported on this OS yet".into())
     }
+}
+
+#[tauri::command]
+async fn stop_recording(app: AppHandle) -> Result<CompletedRecording, String> {
+    let result = stop_recording_impl(&app).await;
+    refresh_mcp_tray(&app);
+    result
 }
 
 fn verify_staged_file(path_str: &str) -> Result<PathBuf, String> {
@@ -2485,6 +2750,7 @@ pub fn run() {
         hotkey_warning: Mutex::new(None),
         mcp: Arc::new(Mutex::new(lsr_mcp::McpRuntime::load_or_memory())),
         mcp_server: Mutex::new(None),
+        mcp_audit_cache: Mutex::new(Vec::new()),
     };
 
     tauri::Builder::default()
@@ -2638,7 +2904,7 @@ pub fn run() {
                 ],
             )?;
 
-            let mut tray_builder = TrayIconBuilder::new()
+            let mut tray_builder = TrayIconBuilder::with_id("main-tray")
                 .menu(&menu)
                 .tooltip("LazyScreenRecorder");
 
@@ -2672,6 +2938,44 @@ pub fn run() {
                         }
                     }
                     "show_studio" => focus_main_window(app),
+                    "mcp_open_settings" => {
+                        focus_main_window(app);
+                        let _ = app.emit("open-mcp-settings-request", ());
+                    }
+                    "mcp_disable" => {
+                        let app_handle = app.clone();
+                        std::thread::spawn(move || {
+                            let state = app_handle.state::<AppState>();
+                            match set_mcp_enabled_impl(&app_handle, &state, false) {
+                                Ok(_) => {
+                                    let _ = app_handle.emit("mcp-state-changed", ());
+                                    let _ = app_handle.emit(
+                                        "app-toast",
+                                        "Local MCP disabled. Active agent sessions were stopped.",
+                                    );
+                                }
+                                Err(err) => {
+                                    let _ = app_handle.emit("app-toast", err);
+                                }
+                            }
+                            refresh_mcp_tray(&app_handle);
+                        });
+                    }
+                    "mcp_stop_agent" => {
+                        let app_handle = app.clone();
+                        tauri::async_runtime::spawn(async move {
+                            match stop_recording_impl(&app_handle).await {
+                                Ok(_) => {
+                                    let _ = app_handle
+                                        .emit("app-toast", "Agent recording stopped.");
+                                }
+                                Err(err) => {
+                                    let _ = app_handle.emit("app-toast", err);
+                                }
+                            }
+                            refresh_mcp_tray(&app_handle);
+                        });
+                    }
                     "quit" => app.exit(0),
                     _ => {}
                 })
@@ -2695,6 +2999,7 @@ pub fn run() {
                 };
             }
 
+            refresh_mcp_tray(app.handle());
             focus_main_window(app.handle());
             Ok(())
         })
@@ -2724,6 +3029,7 @@ pub fn run() {
             delete_capture,
             get_active_capture_png,
             copy_png_to_clipboard,
+            copy_text_to_clipboard,
             save_png_dialog,
             save_image_dialog,
             pick_save_directory,
@@ -2731,6 +3037,7 @@ pub fn run() {
             save_settings,
             get_mcp_state,
             set_mcp_enabled,
+            get_mcp_setup_info,
             get_mcp_server_status,
             get_mcp_pending_approvals,
             resolve_mcp_approval,
@@ -2785,10 +3092,9 @@ pub fn run() {
             }
             if let tauri::RunEvent::Exit = event {
                 let state = app_handle.state::<AppState>();
-                if let Ok(mut guard) = state.mcp_server.lock() {
-                    if let Some(handle) = guard.take() {
-                        handle.stop();
-                    }
+                let mcp_handle = state.mcp_server.lock().ok().and_then(|mut guard| guard.take());
+                if let Some(handle) = mcp_handle {
+                    handle.stop();
                 }
                 #[cfg(target_os = "macos")]
                 {

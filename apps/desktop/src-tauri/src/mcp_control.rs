@@ -9,7 +9,7 @@ use lsr_mcp::{
     CaptureTarget as McpCaptureTarget, RecordingFraming, StartRecordingArgs, TakeScreenshotArgs,
     ToolArguments, ToolCallContext, ToolExecutionError, ToolExecutor, ToolName,
 };
-use lsr_media::{MediaError, RecordingConfig, StagingManager};
+use lsr_media::{CompletedRecording, MediaError, RecordingConfig, StagingManager};
 use lsr_services::{
     service_status, CaptureService, CaptureTarget as ServiceTarget, RecordingOrigin,
     RecordingService, RecordingServiceError,
@@ -156,7 +156,7 @@ impl DesktopToolExecutor {
                 "height": frame.height,
                 "scale_factor": frame.scale_factor,
                 "display_id": frame.display_id,
-                "target": target_summary,
+                "target": target_summary.clone(),
                 "mime_type": "image/png",
             }))
         })();
@@ -164,6 +164,12 @@ impl DesktopToolExecutor {
             if let Some(main) = self.app.get_webview_window("main") {
                 let _ = main.show();
             }
+        }
+        if outcome.is_ok() {
+            let _ = self.app.emit(
+                "app-toast",
+                format!("MCP agent captured a screenshot of {target_summary}."),
+            );
         }
         outcome
     }
@@ -376,7 +382,10 @@ impl DesktopToolExecutor {
                     let _ = app_telemetry.emit("recording-telemetry", &telemetry);
                 },
                 move |message| {
+                    crate::close_pill_window(&app_error);
+                    crate::close_guide_window(&app_error);
                     let _ = app_error.emit("recording-failed", &message);
+                    crate::refresh_mcp_tray(&app_error);
                 },
                 move |offset| {
                     let _ = app_follow.emit("guide-follow-offset", offset);
@@ -389,8 +398,15 @@ impl DesktopToolExecutor {
                 "The recording start was cancelled.".into(),
             ));
         }
+        let displays = self.capture.list_displays().unwrap_or_default();
+        let (pill_x, pill_y) =
+            crate::recording_pill_position(&displays, config.display_id, config.crop_rect);
+        crate::open_pill_window(&self.app, pill_x, pill_y);
+        let _ = self.app.emit("recording-started", ());
+        crate::refresh_mcp_tray(&self.app);
         let max_duration = args.max_duration_seconds as u64;
         let recording = Arc::clone(&self.recording);
+        let app_timer = self.app.clone();
         std::thread::spawn(move || {
             let deadline = std::time::Instant::now() + Duration::from_secs(max_duration);
             while std::time::Instant::now() < deadline {
@@ -399,7 +415,24 @@ impl DesktopToolExecutor {
                 }
                 std::thread::sleep(Duration::from_millis(250));
             }
-            let _ = recording.stop_agent_generation(generation);
+            match recording.stop_agent_generation(generation) {
+                Ok(Some(completed)) => {
+                    crate::close_pill_window(&app_timer);
+                    crate::close_guide_window(&app_timer);
+                    crate::record_preview_path(&app_timer, &completed.video_path);
+                    let _ = app_timer.emit("recording-completed", &completed);
+                }
+                Ok(None) => {}
+                Err(_) => {
+                    crate::close_pill_window(&app_timer);
+                    crate::close_guide_window(&app_timer);
+                    let _ = app_timer.emit(
+                        "recording-failed",
+                        "Agent recording reached its time limit and could not be finalized.",
+                    );
+                }
+            }
+            crate::refresh_mcp_tray(&app_timer);
         });
         Ok(json!({
             "started": true,
@@ -488,6 +521,11 @@ impl DesktopToolExecutor {
             map.insert("video_path".into(), json!(video_path.display().to_string()));
             map.insert("separate_audio_path".into(), json!(audio_path));
         }
+        crate::close_pill_window(&self.app);
+        crate::close_guide_window(&self.app);
+        crate::record_preview_path(&self.app, &completed.video_path);
+        let _ = self.app.emit("recording-completed", &completed);
+        crate::refresh_mcp_tray(&self.app);
         Ok(value)
     }
 
@@ -520,6 +558,10 @@ impl DesktopToolExecutor {
         self.recording
             .discard_completed_recording(&completed)
             .map_err(map_recording_error)?;
+        crate::close_pill_window(&self.app);
+        crate::close_guide_window(&self.app);
+        let _ = self.app.emit("recording-failed", "Agent recording was cancelled.");
+        crate::refresh_mcp_tray(&self.app);
         Ok(json!({ "cancelled": true }))
     }
 
@@ -543,11 +585,30 @@ impl ToolExecutor for DesktopToolExecutor {
     }
 
     fn cancel_token(&self, token_id: &str) {
-        let _ = self.recording.stop_agent_for_token(token_id);
+        let result = self.recording.stop_agent_for_token(token_id);
+        self.handle_cancelled_agent_recording(result);
     }
 
     fn cancel_all(&self) {
-        let _ = self.recording.stop_agent_any();
+        let result = self.recording.stop_agent_any();
+        self.handle_cancelled_agent_recording(result);
+    }
+}
+
+impl DesktopToolExecutor {
+    fn handle_cancelled_agent_recording(
+        &self,
+        result: Result<Option<CompletedRecording>, RecordingServiceError>,
+    ) {
+        if matches!(result, Ok(Some(_))) || result.is_err() {
+            crate::close_pill_window(&self.app);
+            crate::close_guide_window(&self.app);
+            let _ = self.app.emit(
+                "recording-failed",
+                "Agent recording stopped because the MCP session ended.",
+            );
+            crate::refresh_mcp_tray(&self.app);
+        }
     }
 }
 

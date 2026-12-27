@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { defaultEncoderDisplayName, subscribeTauriEvent } from "../platform";
 import { AppWindow, Lock, Mic, MicOff, MousePointer2, Pause, Play, Square } from "lucide-react";
-import type { RecordingTelemetry } from "../types";
+import type { RecordingTelemetry, ServiceStatus } from "../types";
 
 function formatClock(ms: number): string {
   const totalSec = Math.floor(ms / 1000);
@@ -25,6 +25,7 @@ export function RecordingPillView() {
     staging_video_path: null,
   });
   const [stopping, setStopping] = useState(false);
+  const [agentControlled, setAgentControlled] = useState(false);
 
   useEffect(() => {
     document.documentElement.style.background = "transparent";
@@ -34,9 +35,30 @@ export function RecordingPillView() {
   }, []);
 
   useEffect(() => {
-    return subscribeTauriEvent<RecordingTelemetry>("recording-telemetry", (event) => {
+    const unTelemetry = subscribeTauriEvent<RecordingTelemetry>("recording-telemetry", (event) => {
       setTelemetry(event.payload);
     });
+    return () => unTelemetry();
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    const refreshOrigin = async () => {
+      try {
+        const status = await invoke<ServiceStatus>("get_service_status");
+        if (active) setAgentControlled(status.recording_origin?.kind === "agent");
+      } catch {
+        if (active) setAgentControlled(false);
+      }
+    };
+    void refreshOrigin();
+    const unStarted = subscribeTauriEvent("recording-started", () => void refreshOrigin());
+    const unMcp = subscribeTauriEvent("mcp-state-changed", () => void refreshOrigin());
+    return () => {
+      active = false;
+      unStarted();
+      unMcp();
+    };
   }, []);
 
   const isPaused = telemetry.phase === "paused";
@@ -98,6 +120,14 @@ export function RecordingPillView() {
         <span className="pointer-events-none font-mono text-xs font-semibold tabular-nums">
           {formatClock(telemetry.elapsed_ms)}
         </span>
+        {agentControlled && (
+          <span
+            title="Recording controlled by an approved MCP agent session"
+            className="pointer-events-none rounded bg-amber-500/20 px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wide text-amber-300"
+          >
+            Agent
+          </span>
+        )}
         <div
           className="pointer-events-none h-1.5 w-10 overflow-hidden rounded-full bg-white/10"
           title={`Mic level: ${pct}%`}

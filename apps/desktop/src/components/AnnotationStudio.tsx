@@ -77,6 +77,7 @@ import type {
   ToolId,
 } from "../types";
 import { ErrorBoundary } from "./ErrorBoundary";
+import { McpApprovalDialog } from "./McpApprovalDialog";
 import { RecorderPanel } from "./RecorderPanel";
 import { SettingsDialog, type SettingsTab } from "./SettingsDialog";
 
@@ -349,11 +350,17 @@ export function AnnotationStudio() {
       setSettingsOpen(true);
     });
 
+    const unlistenOpenMcpSettings = subscribeTauriEvent("open-mcp-settings-request", () => {
+      setSettingsTab("mcp");
+      setSettingsOpen(true);
+    });
+
     return () => {
       unlistenSnip();
       unlistenToast();
       unlistenQuickRecord();
       unlistenOpenSettings();
+      unlistenOpenMcpSettings();
     };
   }, [selectCapture, showToast]);
 
@@ -2009,6 +2016,7 @@ export function AnnotationStudio() {
           onSave={handleSaveSettings}
         />
       )}
+      <McpApprovalDialog onToast={showToast} />
     </div>
   );
 }

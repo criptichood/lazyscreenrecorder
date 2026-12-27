@@ -170,6 +170,7 @@ pub struct ServerStatus {
     pub socket_path: Option<String>,
     pub active_sessions: usize,
     pub pending_approvals: usize,
+    pub connected_labels: Vec<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -494,11 +495,16 @@ impl ServerHandle {
     }
 
     pub fn status(&self) -> ServerStatus {
+        #[cfg(unix)]
+        let connected_labels = unix_impl::connected_labels(&self.shared);
+        #[cfg(not(unix))]
+        let connected_labels = Vec::new();
         ServerStatus {
             running: self.is_running(),
             socket_path: Some(self.socket_path.to_string_lossy().to_string()),
             active_sessions: self.active_session_count(),
             pending_approvals: self.pending_approvals().len(),
+            connected_labels,
         }
     }
 }
@@ -560,6 +566,7 @@ mod unix_impl {
     pub(super) struct ConnectionEntry {
         pub stream: UnixStream,
         pub token_id: Option<String>,
+        pub token_label: Option<String>,
         pub session_id: Option<String>,
         pub cancellation: Cancellation,
     }
@@ -607,19 +614,27 @@ mod unix_impl {
             self.started.elapsed().as_millis() as u64
         }
 
-        fn update_connection(&self, conn_id: u64, token_id: &str, session_id: String) {
+        fn update_connection(
+            &self,
+            conn_id: u64,
+            token_id: &str,
+            token_label: &str,
+            session_id: String,
+        ) {
             if let Ok(mut connections) = self.connections.lock() {
                 if let Some(entry) = connections.get_mut(&conn_id) {
                     entry.token_id = Some(token_id.to_string());
+                    entry.token_label = Some(token_label.to_string());
                     entry.session_id = Some(session_id);
                 }
             }
         }
 
-        fn set_pending_token(&self, conn_id: u64, token_id: &str) {
+        fn set_pending_token(&self, conn_id: u64, token_id: &str, token_label: &str) {
             if let Ok(mut connections) = self.connections.lock() {
                 if let Some(entry) = connections.get_mut(&conn_id) {
                     entry.token_id = Some(token_id.to_string());
+                    entry.token_label = Some(token_label.to_string());
                 }
             }
         }
@@ -770,6 +785,7 @@ mod unix_impl {
                             ConnectionEntry {
                                 stream: control_stream,
                                 token_id: None,
+                                token_label: None,
                                 session_id: None,
                                 cancellation: cancellation.clone(),
                             },
@@ -960,7 +976,7 @@ mod unix_impl {
         let token_label = authenticated.label.clone();
         let scopes: TokenScopes = authenticated.scopes;
         let revision = authenticated.revision;
-        shared.set_pending_token(conn_id, &token_id);
+        shared.set_pending_token(conn_id, &token_id, &token_label);
 
         let connection_limit_exceeded = shared
             .connections
@@ -1158,7 +1174,7 @@ mod unix_impl {
                 return;
             }
         };
-        shared.update_connection(conn_id, &token_id, session_id.clone());
+        shared.update_connection(conn_id, &token_id, &token_label, session_id.clone());
         let grant = SessionGrant {
             session_id: session_id.clone(),
             token_label: token_label.clone(),
@@ -1602,6 +1618,23 @@ mod unix_impl {
             })
             .unwrap_or(0)
     }
+
+    pub(super) fn connected_labels(shared: &Shared) -> Vec<String> {
+        let mut labels: Vec<String> = shared
+            .connections
+            .lock()
+            .map(|connections| {
+                connections
+                    .values()
+                    .filter(|entry| entry.session_id.is_some())
+                    .filter_map(|entry| entry.token_label.clone())
+                    .collect()
+            })
+            .unwrap_or_default();
+        labels.sort();
+        labels.dedup();
+        labels
+    }
 }
 
 fn describe_capture_target(target: &crate::protocol::CaptureTarget) -> String {
@@ -1973,6 +2006,8 @@ mod unix_tests {
         assert!(session.scopes.screenshot);
         assert_eq!(session.session_id.starts_with("sess-"), true);
         assert_eq!(harness.handle.active_session_count(), 1);
+        let status = harness.handle.status();
+        assert_eq!(status.connected_labels, vec!["Agent Test".to_string()]);
 
         let reply = request(
             &mut client,
@@ -2001,6 +2036,7 @@ mod unix_tests {
         assert!(wait_until(Duration::from_secs(2), || {
             harness.handle.active_session_count() == 0
         }));
+        assert!(harness.handle.status().connected_labels.is_empty());
         assert!(wait_until(Duration::from_secs(2), || {
             harness
                 .executor

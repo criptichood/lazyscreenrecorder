@@ -41,6 +41,7 @@ import type {
   RecordingConfig,
   RecordingTelemetry,
   Rect,
+  ServiceStatus,
   VideoCompressionTier,
 } from "../types";
 import type { VideoMotion } from "../videoMotion";
@@ -161,6 +162,7 @@ export function RecorderPanel({
   const [previewNonce, setPreviewNonce] = useState<number>(0);
   const [previewMotion, setPreviewMotion] = useState<VideoMotion | null>(null);
   const [recordOptionsOpen, setRecordOptionsOpen] = useState<boolean>(false);
+  const [agentRecording, setAgentRecording] = useState<boolean>(false);
   const quickRecordHandledRef = useRef(0);
 
   const refreshMics = useCallback(async () => {
@@ -400,9 +402,36 @@ export function RecorderPanel({
     onToast,
   ]);
 
+  const isRecording = telemetry !== null;
+
+  useEffect(() => {
+    if (!isRecording) {
+      setAgentRecording(false);
+      return;
+    }
+    let active = true;
+    invoke<ServiceStatus>("get_service_status")
+      .then((status) => {
+        if (active) setAgentRecording(status.recording_origin?.kind === "agent");
+      })
+      .catch(() => {
+        if (active) setAgentRecording(false);
+      });
+    const unMcp = subscribeTauriEvent("mcp-state-changed", () => {
+      void invoke<ServiceStatus>("get_service_status")
+        .then((status) => {
+          if (active) setAgentRecording(status.recording_origin?.kind === "agent");
+        })
+        .catch(() => {});
+    });
+    return () => {
+      active = false;
+      unMcp();
+    };
+  }, [isRecording]);
+
   const activePreset = presets.find((p) => p.id === selectedPresetId) ?? presets[0];
   const activeDisplay = displays.find((d) => d.id === selectedDisplayId) ?? displays[0];
-  const isRecording = telemetry !== null;
   const isPaused = telemetry?.phase === "paused";
   const showReview = !isRecording && (completed !== null || previewingItem !== null);
 
@@ -852,6 +881,11 @@ export function RecorderPanel({
                   <span className="rounded-md bg-black/20 px-2 py-0.5 text-[11px] font-medium">
                     {isPaused ? "Paused" : "Recording"} · {telemetry.active_encoder}
                   </span>
+                  {agentRecording && (
+                    <span className="rounded-md bg-amber-500/20 px-2 py-0.5 text-[11px] font-semibold text-amber-500 dark:text-amber-300">
+                      Agent controlled
+                    </span>
+                  )}
                 </div>
                 <div className="mt-1 flex items-center gap-4 text-xs text-[var(--text-muted)]">
                   <span>Dropped frames: {telemetry.dropped_frames}</span>

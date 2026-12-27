@@ -7,6 +7,7 @@ import {
   Github,
   Info,
   Keyboard,
+  Plug,
   RotateCcw,
   Scissors,
   Sliders,
@@ -26,9 +27,10 @@ import type {
   SeparateAudioFormat,
 } from "../types";
 import { CustomSelect } from "./CustomSelect";
+import { McpSettingsPanel } from "./McpSettingsPanel";
 import { ToggleSwitch } from "./ToggleSwitch";
 
-export type SettingsTab = "general" | "shortcuts";
+export type SettingsTab = "general" | "shortcuts" | "mcp";
 
 interface SettingsDialogProps {
   open: boolean;
@@ -219,6 +221,7 @@ export function SettingsDialog({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (tab === "mcp") return;
     const shortcuts = [
       draft.snip_hotkey.trim(),
       draft.record_hotkey.trim(),
@@ -259,6 +262,7 @@ export function SettingsDialog({
   return (
     <dialog
       ref={dialogRef}
+      className={tab === "mcp" ? "settings-dialog-wide" : undefined}
       aria-labelledby="settings-title"
       onClose={() => {
         if (dialogRef.current) dialogRef.current.returnValue = "";
@@ -328,6 +332,20 @@ export function SettingsDialog({
           >
             <Keyboard className="h-3.5 w-3.5" />
             Shortcuts
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === "mcp"}
+            onClick={() => setTab("mcp")}
+            className={`flex items-center gap-1.5 border-b-2 px-3 py-2 text-xs font-medium transition ${
+              tab === "mcp"
+                ? "border-rose-500 text-[var(--text-primary)]"
+                : "border-transparent text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+            }`}
+          >
+            <Plug className="h-3.5 w-3.5" />
+            MCP
           </button>
         </div>
 
@@ -559,6 +577,8 @@ export function SettingsDialog({
               </div>
             </section>
           </div>
+        ) : tab === "mcp" ? (
+          <McpSettingsPanel />
         ) : (
           <div className="flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto px-6 py-5 text-xs">
             {/* Global Shortcuts */}
@@ -679,27 +699,39 @@ export function SettingsDialog({
         )}
 
         {/* Sticky Drawer Footer */}
-        <div className="flex shrink-0 items-center justify-end gap-2 border-t border-[var(--border-subtle)] px-6 py-3.5">
-          {error && (
-            <div className="mr-auto min-w-0 truncate text-[11px] text-rose-500" title={error}>
-              {error}
-            </div>
-          )}
-          <button
-            type="button"
-            onClick={onClose}
-            className="rounded-lg border border-[var(--border-subtle)] px-4 py-2 text-xs font-medium hover:bg-black/5 dark:hover:bg-white/5"
-          >
-            Cancel
-          </button>
-          <button
-            type="submit"
-            disabled={saving}
-            className="rounded-lg bg-rose-600 px-4 py-2 text-xs font-semibold text-white hover:bg-rose-500 disabled:opacity-50"
-          >
-            {saving ? "Saving…" : "Save Settings"}
-          </button>
-        </div>
+        {tab === "mcp" ? (
+          <div className="flex shrink-0 items-center justify-end gap-2 border-t border-[var(--border-subtle)] px-6 py-3.5">
+            <button
+              type="button"
+              onClick={onClose}
+              className="rounded-lg bg-rose-600 px-4 py-2 text-xs font-semibold text-white hover:bg-rose-500"
+            >
+              Done
+            </button>
+          </div>
+        ) : (
+          <div className="flex shrink-0 items-center justify-end gap-2 border-t border-[var(--border-subtle)] px-6 py-3.5">
+            {error && (
+              <div className="mr-auto min-w-0 truncate text-[11px] text-rose-500" title={error}>
+                {error}
+              </div>
+            )}
+            <button
+              type="button"
+              onClick={onClose}
+              className="rounded-lg border border-[var(--border-subtle)] px-4 py-2 text-xs font-medium hover:bg-black/5 dark:hover:bg-white/5"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={saving}
+              className="rounded-lg bg-rose-600 px-4 py-2 text-xs font-semibold text-white hover:bg-rose-500 disabled:opacity-50"
+            >
+              {saving ? "Saving…" : "Save Settings"}
+            </button>
+          </div>
+        )}
       </form>
     </dialog>
   );
