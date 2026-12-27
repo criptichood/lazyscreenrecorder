@@ -30,6 +30,19 @@ struct RecorderJobConfig: Codable {
     let exclude_bundle_id: String?
 }
 
+struct DualExportJobConfig: Codable {
+    let master_path: String
+    let desktop_output_path: String
+    let mobile_output_path: String
+    let desktop_crop: RectConfig
+    let desktop_width: Int
+    let desktop_height: Int
+    let mobile_crop: RectConfig
+    let mobile_width: Int
+    let mobile_height: Int
+    let fps: Int
+}
+
 struct AudioDeviceOut: Codable {
     let id: String
     let name: String
@@ -555,6 +568,79 @@ final class ScreenRecorderEngine: NSObject, SCStreamOutput, SCStreamDelegate, AV
     }
 }
 
+@available(macOS 13.0, *)
+func exportCroppedVariant(
+    asset: AVURLAsset,
+    crop: RectConfig,
+    outWidth: Int,
+    outHeight: Int,
+    fps: Int,
+    outputPath: String
+) async throws -> UInt64 {
+    let videoTracks = try await asset.loadTracks(withMediaType: .video)
+    guard let srcVideo = videoTracks.first else {
+        throw NSError(domain: "LSR", code: 10, userInfo: [NSLocalizedDescriptionKey: "Master video has no video track"])
+    }
+    let duration = try await asset.load(.duration)
+
+    let comp = AVMutableComposition()
+    guard let compVideo = comp.addMutableTrack(withMediaType: .video, preferredTrackID: kCMPersistentTrackID_Invalid) else {
+        throw NSError(domain: "LSR", code: 11, userInfo: [NSLocalizedDescriptionKey: "Cannot create video composition track"])
+    }
+    let range = CMTimeRange(start: .zero, duration: duration)
+    try compVideo.insertTimeRange(range, of: srcVideo, at: .zero)
+
+    let audioTracks = try await asset.loadTracks(withMediaType: .audio)
+    for srcAudio in audioTracks {
+        if let compAudio = comp.addMutableTrack(withMediaType: .audio, preferredTrackID: kCMPersistentTrackID_Invalid) {
+            try? compAudio.insertTimeRange(range, of: srcAudio, at: .zero)
+        }
+    }
+
+    let evenW = max(2, outWidth & ~1)
+    let evenH = max(2, outHeight & ~1)
+    let videoComp = AVMutableVideoComposition()
+    videoComp.renderSize = CGSize(width: evenW, height: evenH)
+    videoComp.frameDuration = CMTime(value: 1, timescale: CMTimeScale(max(1, fps)))
+
+    let instruction = AVMutableVideoCompositionInstruction()
+    instruction.timeRange = range
+    let layerInst = AVMutableVideoCompositionLayerInstruction(assetTrack: compVideo)
+
+    let scaleX = CGFloat(evenW) / CGFloat(max(1, crop.width))
+    let scaleY = CGFloat(evenH) / CGFloat(max(1, crop.height))
+    let translate = CGAffineTransform(translationX: -CGFloat(crop.x), y: -CGFloat(crop.y))
+    let scale = CGAffineTransform(scaleX: scaleX, y: scaleY)
+    layerInst.setTransform(translate.concatenating(scale), at: .zero)
+    instruction.layerInstructions = [layerInst]
+    videoComp.instructions = [instruction]
+
+    let outURL = URL(fileURLWithPath: outputPath)
+    try? FileManager.default.removeItem(at: outURL)
+
+    guard let exporter = AVAssetExportSession(asset: comp, presetName: AVAssetExportPresetHighestQuality) else {
+        throw NSError(domain: "LSR", code: 12, userInfo: [NSLocalizedDescriptionKey: "Cannot create AVAssetExportSession"])
+    }
+    exporter.videoComposition = videoComp
+    exporter.shouldOptimizeForNetworkUse = true
+
+    if #available(macOS 15.0, *) {
+        try await exporter.export(to: outURL, as: .mp4)
+    } else {
+        exporter.outputURL = outURL
+        exporter.outputFileType = .mp4
+        await exporter.export()
+        if exporter.status != .completed {
+            throw NSError(
+                domain: "LSR",
+                code: 13,
+                userInfo: [NSLocalizedDescriptionKey: exporter.error?.localizedDescription ?? "Dual export failed"]
+            )
+        }
+    }
+    return (try? FileManager.default.attributesOfItem(atPath: outputPath)[.size] as? UInt64) ?? 0
+}
+
 let args = CommandLine.arguments
 if args.count < 2 {
     fputs("Usage: lsr-macos-recorder <list-mics|probe-encoders|record --config path>\n", stderr)
@@ -615,6 +701,58 @@ case "record":
         }
     } else {
         emitEvent(["type": "error", "message": "macOS 13.0 or newer is required for screen recording"])
+        exit(2)
+    }
+case "export-dual":
+    guard args.count >= 4, args[2] == "--config" else {
+        fputs("Missing --config <path>\n", stderr)
+        exit(1)
+    }
+    let cfgPath = args[3]
+    guard let data = try? Data(contentsOf: URL(fileURLWithPath: cfgPath)),
+          let cfg = try? JSONDecoder().decode(DualExportJobConfig.self, from: data) else {
+        fputs("Failed to decode dual export config at \(cfgPath)\n", stderr)
+        exit(1)
+    }
+    if #available(macOS 13.0, *) {
+        let sem = DispatchSemaphore(value: 0)
+        Task {
+            let t0 = CFAbsoluteTimeGetCurrent()
+            do {
+                let asset = AVURLAsset(url: URL(fileURLWithPath: cfg.master_path))
+                let desktopBytes = try await exportCroppedVariant(
+                    asset: asset,
+                    crop: cfg.desktop_crop,
+                    outWidth: cfg.desktop_width,
+                    outHeight: cfg.desktop_height,
+                    fps: cfg.fps,
+                    outputPath: cfg.desktop_output_path
+                )
+                let mobileBytes = try await exportCroppedVariant(
+                    asset: asset,
+                    crop: cfg.mobile_crop,
+                    outWidth: cfg.mobile_width,
+                    outHeight: cfg.mobile_height,
+                    fps: cfg.fps,
+                    outputPath: cfg.mobile_output_path
+                )
+                let elapsedMs = UInt64(max(0, (CFAbsoluteTimeGetCurrent() - t0) * 1000.0))
+                emitEvent([
+                    "desktop_path": cfg.desktop_output_path,
+                    "mobile_path": cfg.mobile_output_path,
+                    "desktop_bytes": desktopBytes,
+                    "mobile_bytes": mobileBytes,
+                    "elapsed_ms": elapsedMs,
+                ])
+            } catch {
+                fputs("Dual export error: \(error.localizedDescription)\n", stderr)
+                exit(2)
+            }
+            sem.signal()
+        }
+        sem.wait()
+    } else {
+        fputs("macOS 13.0 or newer is required for dual export\n", stderr)
         exit(2)
     }
 default:

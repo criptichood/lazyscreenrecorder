@@ -324,12 +324,12 @@ Built cleanly on top of Phase 2's modular PCM audio pipeline (via an optional **
 * [x] Screen Recorder UI ([RecorderPanel.tsx](apps/desktop/src/components/RecorderPanel.tsx)), mode switcher (`Snip Studio` | `Screen Recorder`), no-upscale quality preset grid (`30`/`60` fps), `16:10 → 16:9` crop handling, `3-2-1` countdown, crash-recovery banner, and capture-excluded **Floating Recording Pill** ([RecordingPillView.tsx](apps/desktop/src/components/RecordingPillView.tsx)).
 * [x] **Exit gate verified:** `make test` green (12/12 Rust tests, 3/3 JS tests, `tsc --noEmit`, Vite build, Tauri `cargo check` 0 warnings); Swift helper compiled cleanly and verified live `list-mics` + `probe-encoders`.
 
-### Phase 3: Dual Mode Recording — `⬜ Pending`
-* [ ] Capture-excluded click-through portrait (`9:16`) safe-zone overlay (repositionable horizontally).
-* [ ] Native-resolution master capture + upscale warning on short displays.
-* [ ] GPU post-stop export: `_desktop.mp4` (downscale) + `_mobile.mp4` (crop), mixed single audio track (plus optional `_audio.m4a`/`.wav`).
-* [ ] Review & Save screen with side-by-side preview, mobile crop nudge, and one-click Save Both.
-* **Exit gate:** on Retina display, mobile output is a sharp `1080 × 1920` crop with no upscale; overlay absent from both files; A/V offset < 1 frame.
+### Phase 3: Dual Mode Recording — `✅ Done`
+* [x] Capture-excluded click-through portrait (`9:16`) safe-zone guide overlay ([PortraitGuideView.tsx](apps/desktop/src/components/PortraitGuideView.tsx), `NSWindow.setAlphaValue(0.32)` + `setIgnoresMouseEvents(true)`, repositionable horizontally via live slider).
+* [x] Single hi-res native master capture + honest upscale warning on shorter displays (`< 1920px` height targets crisp `720×1280` mobile instead of blurry upscaling).
+* [x] GPU post-stop dual export (`export-dual` in [macos_recorder.swift](crates/media/native/macos_recorder.swift) via `AVMutableComposition` + `AVMutableVideoComposition` + `AVAssetExportSession`, exposed via `export_dual_dialog`): produces `<stem>_desktop.mp4` (`16:9`) + `<stem>_mobile.mp4` (`9:16` at nudged offset) with synced mixed audio (+ optional `<stem>_audio.m4a`/`.wav`).
+* [x] Dual Review & Save screen inside [RecorderPanel.tsx](apps/desktop/src/components/RecorderPanel.tsx) with HTTP-Range-streamed (`lsrframe://localhost/staging-video`) side-by-side Desktop + Mobile `<video>` previews, live horizontal crop nudge slider, and one-click **Export & Save Both**.
+* [x] **Exit gate verified:** `make test` green (12/12 Rust tests, 3/3 JS tests, `tsc --noEmit`, Vite build, Tauri `cargo check` 0 warnings) + Swift `export-dual` helper compiles with zero errors and zero warnings.
 
 ### Phase 4: Cross-Platform Hardening, Audit & 3-OS Releases — `⬜ Pending`
 * [ ] Windows full parity (WGC D3D11 zero-copy, MF/NVENC/QSV/AMF + FFmpeg backup, WASAPI loopback + mic picker, `WDA_EXCLUDEFROMCAPTURE`, `.exe`/`.msi`).

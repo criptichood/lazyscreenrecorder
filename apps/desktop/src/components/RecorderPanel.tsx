@@ -3,7 +3,9 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import {
   AlertTriangle,
+  Columns2,
   Cpu,
+  Eye,
   FileAudio,
   Mic,
   Monitor,
@@ -23,6 +25,7 @@ import type {
   AudioInputDevice,
   CompletedRecording,
   DisplayInfo,
+  DualExportResult,
   EncoderCapability,
   FramingMode,
   OrphanedRecording,
@@ -78,6 +81,10 @@ export function RecorderPanel({
   const [completed, setCompleted] = useState<CompletedRecording | null>(null);
   const [orphans, setOrphans] = useState<OrphanedRecording[]>([]);
   const [busy, setBusy] = useState(false);
+  const [exportingDual, setExportingDual] = useState(false);
+  const [showGuide, setShowGuide] = useState(false);
+  const [mobileOffsetRatio, setMobileOffsetRatio] = useState<number>(0);
+  const [previewNonce, setPreviewNonce] = useState<number>(0);
 
   const refreshMics = useCallback(async () => {
     try {
@@ -144,7 +151,13 @@ export function RecorderPanel({
     listen<CompletedRecording>("recording-completed", (e) => {
       setTelemetry(null);
       setCompleted(e.payload);
-      onToast("Recording ready to save");
+      setShowGuide(false);
+      setPreviewNonce(Date.now());
+      onToast(
+        e.payload.is_dual_mode
+          ? "Dual Mode master ready — review & export Desktop + Mobile"
+          : "Recording ready to save",
+      );
     }).then((fn) => {
       unDone = fn;
     });
@@ -154,6 +167,24 @@ export function RecorderPanel({
       if (unDone) unDone();
     };
   }, [onToast]);
+
+  // Sync click-through 9:16 Safe-Zone Guide overlay when Dual Mode guide is toggled or nudged
+  useEffect(() => {
+    if (framingMode === "dual_mode" && showGuide && selectedDisplayId) {
+      void invoke("show_portrait_guide", {
+        displayId: selectedDisplayId,
+        offsetRatio: mobileOffsetRatio,
+      });
+    } else {
+      void invoke("hide_portrait_guide");
+    }
+  }, [framingMode, showGuide, selectedDisplayId, mobileOffsetRatio]);
+
+  useEffect(() => {
+    return () => {
+      void invoke("hide_portrait_guide");
+    };
+  }, []);
 
   const activePreset = presets.find((p) => p.id === selectedPresetId) ?? presets[0];
   const activeDisplay = displays.find((d) => d.id === selectedDisplayId) ?? displays[0];
@@ -166,11 +197,21 @@ export function RecorderPanel({
       return;
     }
 
-    // Compute logical crop rect for Portrait 9:16 or 16:9 on 16:10 display
+    // Compute logical crop rect & output dimensions
     let cropRect = null;
+    let outW = activePreset.width;
+    let outH = activePreset.height;
+    let bitrateMbps =
+      fps >= 60 ? activePreset.bitrate_60fps_mbps : activePreset.bitrate_30fps_mbps;
+
     const lw = activeDisplay.logical_bounds.width;
     const lh = activeDisplay.logical_bounds.height;
-    if (framingMode === "portrait9x16") {
+    if (framingMode === "dual_mode") {
+      // Single Hi-Res Master capture (native physical display pixels, capped cleanly at 3840x2160)
+      outW = Math.min(3840, activeDisplay.physical_width) & ~1;
+      outH = Math.min(2160, activeDisplay.physical_height) & ~1;
+      bitrateMbps = Math.max(20, bitrateMbps);
+    } else if (framingMode === "portrait9x16") {
       const cropW = Math.min(lw, Math.round((lh * 9) / 16)) & ~1;
       const cropX = Math.floor((lw - cropW) / 2);
       cropRect = { x: cropX, y: 0, width: cropW, height: lh & ~1 };
@@ -185,10 +226,10 @@ export function RecorderPanel({
       framing_mode: framingMode,
       crop_rect: cropRect,
       preset_id: activePreset.id,
-      output_width: activePreset.width,
-      output_height: activePreset.height,
+      output_width: outW,
+      output_height: outH,
       fps,
-      bitrate_mbps: fps >= 60 ? activePreset.bitrate_60fps_mbps : activePreset.bitrate_30fps_mbps,
+      bitrate_mbps: bitrateMbps,
       capture_mic: captureMic,
       mic_device_id: captureMic && selectedMicId ? selectedMicId : null,
       capture_system_audio: captureSystemAudio,
@@ -256,9 +297,49 @@ export function RecorderPanel({
     }
   };
 
+  const handleExportDual = async () => {
+    if (!completed) return;
+    setExportingDual(true);
+    try {
+      const mobileSharp = completed.height >= 1920;
+      const mobileW = mobileSharp ? 1080 : 720;
+      const mobileH = mobileSharp ? 1920 : 1280;
+      const res = await invoke<DualExportResult | null>("export_dual_dialog", {
+        masterPath: completed.video_path,
+        separateAudioPath: completed.separate_audio_path,
+        masterWidth: completed.width,
+        masterHeight: completed.height,
+        fps: completed.fps,
+        desktopWidth: activePreset?.width ?? 1920,
+        desktopHeight: activePreset?.height ?? 1080,
+        mobileWidth: mobileW,
+        mobileHeight: mobileH,
+        mobileOffsetRatio,
+      });
+      if (res) {
+        const secs = (res.elapsed_ms / 1000).toFixed(1);
+        const extra = res.audio_path ? " + audio" : "";
+        onToast(`Exported Desktop + Mobile${extra} in ${secs}s`);
+        setCompleted(null);
+        void refreshOrphans();
+      }
+    } catch (err) {
+      onToast(typeof err === "string" ? err : "Dual export failed");
+    } finally {
+      setExportingDual(false);
+    }
+  };
+
+  const previewUrl =
+    navigator.userAgent.includes("Windows")
+      ? `http://lsrframe.localhost/staging-video?t=${previewNonce}`
+      : `lsrframe://localhost/staging-video?t=${previewNonce}`;
+
   const visiblePresets = presets.filter((p) =>
     framingMode === "portrait9x16" ? p.is_portrait : !p.is_portrait,
   );
+  const dualPortraitCropH = activeDisplay?.physical_height ?? 1080;
+  const dualWillUpscaleMobile = dualPortraitCropH < 1920;
 
   return (
     <div className="flex min-h-0 flex-1 overflow-auto bg-[var(--surface-bg)] p-6">
@@ -292,8 +373,98 @@ export function RecorderPanel({
           </div>
         )}
 
-        {/* Completed Recording Save Card */}
-        {completed && (
+        {/* Completed Recording Save Card (Dual Mode Review & Save vs Single Save) */}
+        {completed && completed.is_dual_mode && (
+          <div className="flex flex-col gap-4 rounded-2xl border border-emerald-500/35 bg-[var(--surface-panel)] p-5 shadow-lg">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <div className="flex items-center gap-2 text-sm font-semibold text-emerald-500">
+                  <Columns2 className="h-4 w-4" />
+                  Dual Mode Review & Save (Desktop 16:9 + Mobile 9:16)
+                </div>
+                <div className="font-mono text-xs text-[var(--text-muted)]">
+                  Master {completed.width}×{completed.height} @ {completed.fps}fps ·{" "}
+                  {formatDuration(completed.duration_ms)} · {formatBytes(completed.size_bytes)}
+                </div>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  disabled={exportingDual}
+                  onClick={() => void handleExportDual()}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-4 py-2 text-xs font-medium text-white hover:bg-emerald-500 disabled:opacity-50"
+                >
+                  <Save className="h-3.5 w-3.5" />
+                  {exportingDual
+                    ? "Exporting on GPU…"
+                    : `Export & Save Both${completed.separate_audio_path ? " + Audio" : ""}`}
+                </button>
+                <button
+                  type="button"
+                  disabled={exportingDual}
+                  onClick={() => void handleDiscard(completed.video_path)}
+                  className="inline-flex items-center gap-1 rounded-lg border border-[var(--border-subtle)] px-3 py-2 text-xs hover:bg-black/5 dark:hover:bg-white/5"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                  Discard
+                </button>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+              <div className="flex flex-col gap-1.5 md:col-span-2">
+                <span className="text-[11px] font-medium text-[var(--text-muted)]">
+                  Desktop Output (16:9 — {activePreset?.width ?? 1920}×{activePreset?.height ?? 1080})
+                </span>
+                <video
+                  src={previewUrl}
+                  controls
+                  muted
+                  className="aspect-video w-full rounded-xl bg-black object-cover ring-1 ring-white/10"
+                />
+              </div>
+
+              <div className="flex flex-col gap-1.5">
+                <span className="text-[11px] font-medium text-[var(--text-muted)]">
+                  Mobile Output (9:16 — {completed.height >= 1920 ? "1080×1920 Sharp" : "720×1280"})
+                </span>
+                <div className="mx-auto aspect-[9/16] h-56 overflow-hidden rounded-xl bg-black ring-2 ring-rose-500/70">
+                  <video
+                    src={previewUrl}
+                    controls
+                    muted
+                    style={{
+                      objectPosition: `${Math.round(((mobileOffsetRatio + 1) / 2) * 100)}% 50%`,
+                    }}
+                    className="h-full w-full object-cover"
+                  />
+                </div>
+              </div>
+            </div>
+
+            <div className="flex flex-col gap-1.5 rounded-xl border border-[var(--border-subtle)] p-3 text-xs">
+              <div className="flex items-center justify-between">
+                <span className="font-medium">Reframe Mobile 9:16 Horizontal Crop Before Export</span>
+                <span className="font-mono text-[11px] text-[var(--text-muted)]">
+                  {mobileOffsetRatio === 0
+                    ? "Center (0%)"
+                    : `${mobileOffsetRatio > 0 ? "+" : ""}${Math.round(mobileOffsetRatio * 100)}%`}
+                </span>
+              </div>
+              <input
+                type="range"
+                min={-1}
+                max={1}
+                step={0.02}
+                value={mobileOffsetRatio}
+                onChange={(e) => setMobileOffsetRatio(Number(e.target.value))}
+                className="w-full"
+              />
+            </div>
+          </div>
+        )}
+
+        {completed && !completed.is_dual_mode && (
           <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-emerald-500/35 bg-emerald-500/10 p-5">
             <div className="space-y-1">
               <div className="flex items-center gap-2 text-sm font-semibold text-emerald-500">
@@ -412,41 +583,97 @@ export function RecorderPanel({
 
             <div className="space-y-1.5">
               <div className="text-xs font-medium text-[var(--text-muted)]">Framing Mode</div>
-              <div className="grid grid-cols-2 gap-2">
+              <div className="grid grid-cols-3 gap-2">
                 <button
                   type="button"
                   disabled={isRecording}
                   onClick={() => setFramingMode("desktop16x9")}
-                  className={`flex items-center gap-2 rounded-xl border px-3 py-2.5 text-left text-xs font-medium transition ${
+                  className={`flex flex-col gap-1 rounded-xl border px-3 py-2.5 text-left text-xs font-medium transition ${
                     framingMode === "desktop16x9"
                       ? "border-rose-500 bg-rose-500/10 text-rose-500"
                       : "border-[var(--border-subtle)] hover:bg-black/5 dark:hover:bg-white/5"
                   }`}
                 >
                   <Monitor className="h-4 w-4 shrink-0" />
-                  <div>
-                    <div>Desktop (16:9)</div>
-                    <div className="text-[10px] opacity-70">YouTube / Widescreen</div>
-                  </div>
+                  <div>Desktop 16:9</div>
+                  <div className="text-[10px] opacity-70">YouTube</div>
                 </button>
                 <button
                   type="button"
                   disabled={isRecording}
                   onClick={() => setFramingMode("portrait9x16")}
-                  className={`flex items-center gap-2 rounded-xl border px-3 py-2.5 text-left text-xs font-medium transition ${
+                  className={`flex flex-col gap-1 rounded-xl border px-3 py-2.5 text-left text-xs font-medium transition ${
                     framingMode === "portrait9x16"
                       ? "border-rose-500 bg-rose-500/10 text-rose-500"
                       : "border-[var(--border-subtle)] hover:bg-black/5 dark:hover:bg-white/5"
                   }`}
                 >
                   <Smartphone className="h-4 w-4 shrink-0" />
-                  <div>
-                    <div>Portrait (9:16)</div>
-                    <div className="text-[10px] opacity-70">Reels / Shorts / TikTok</div>
-                  </div>
+                  <div>Portrait 9:16</div>
+                  <div className="text-[10px] opacity-70">Shorts / Reels</div>
+                </button>
+                <button
+                  type="button"
+                  disabled={isRecording}
+                  onClick={() => setFramingMode("dual_mode")}
+                  className={`flex flex-col gap-1 rounded-xl border px-3 py-2.5 text-left text-xs font-medium transition ${
+                    framingMode === "dual_mode"
+                      ? "border-rose-500 bg-rose-500/10 text-rose-500"
+                      : "border-[var(--border-subtle)] hover:bg-black/5 dark:hover:bg-white/5"
+                  }`}
+                >
+                  <Columns2 className="h-4 w-4 shrink-0" />
+                  <div>Dual Mode</div>
+                  <div className="text-[10px] opacity-70">16:9 + 9:16</div>
                 </button>
               </div>
             </div>
+
+            {/* Dual Mode Guide Controls & Upscale Warning */}
+            {framingMode === "dual_mode" && (
+              <div className="space-y-2.5 rounded-xl border border-rose-500/30 bg-rose-500/5 p-3 text-xs">
+                <div className="flex items-center justify-between">
+                  <span className="inline-flex items-center gap-1.5 font-medium">
+                    <Eye className="h-3.5 w-3.5 text-rose-500" />
+                    Show Click-Through 9:16 Safe-Zone Guide
+                  </span>
+                  <input
+                    type="checkbox"
+                    checked={showGuide}
+                    onChange={(e) => setShowGuide(e.target.checked)}
+                    className="h-4 w-4"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <div className="flex justify-between text-[11px] text-[var(--text-muted)]">
+                    <span>Guide Horizontal Position</span>
+                    <span className="font-mono">
+                      {mobileOffsetRatio === 0
+                        ? "Center"
+                        : `${mobileOffsetRatio > 0 ? "+" : ""}${Math.round(mobileOffsetRatio * 100)}%`}
+                    </span>
+                  </div>
+                  <input
+                    type="range"
+                    min={-1}
+                    max={1}
+                    step={0.02}
+                    value={mobileOffsetRatio}
+                    onChange={(e) => setMobileOffsetRatio(Number(e.target.value))}
+                    className="w-full"
+                  />
+                </div>
+                {dualWillUpscaleMobile ? (
+                  <div className="text-[11px] text-amber-500">
+                    Note: Selected display height ({dualPortraitCropH}px) is under 1920px — Dual Export will target sharp 720×1280 mobile to avoid blurry upscaling.
+                  </div>
+                ) : (
+                  <div className="text-[11px] text-emerald-500">
+                    Hi-res Retina master ({activeDisplay?.physical_width}×{activeDisplay?.physical_height}) → crisp 1080×1920 mobile crop with zero upscaling!
+                  </div>
+                )}
+              </div>
+            )}
 
             <div className="space-y-2">
               <div className="flex items-center justify-between">

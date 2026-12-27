@@ -8,14 +8,18 @@ use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::{Arc, Mutex};
 
 #[cfg(target_os = "macos")]
+use lsr_core::geometry::{centered_16x9_crop, dual_mode_portrait_crop, Rect};
+#[cfg(target_os = "macos")]
+use lsr_core::presets::FramingMode;
+#[cfg(target_os = "macos")]
 use lsr_core::settings::SeparateAudioFormat;
 #[cfg(target_os = "macos")]
 use serde::Serialize;
 
 #[cfg(target_os = "macos")]
 use crate::{
-    AudioInputDevice, CompletedRecording, EncoderCapability, MediaError, RecordingConfig,
-    RecordingPhase, RecordingTelemetry, StagingManager,
+    AudioInputDevice, CompletedRecording, DualExportRequest, DualExportResult, EncoderCapability,
+    MediaError, RecordingConfig, RecordingPhase, RecordingTelemetry, StagingManager,
 };
 
 #[cfg(target_os = "macos")]
@@ -216,6 +220,7 @@ impl ActiveMacOsRecording {
         let telemetry_bg = Arc::clone(&telemetry);
         let completed_bg = Arc::clone(&completed);
         let staging_vid_str = video_path.display().to_string();
+        let is_dual_mode = matches!(config.framing_mode, FramingMode::DualMode);
 
         std::thread::spawn(move || {
             let reader = BufReader::new(stdout);
@@ -283,6 +288,7 @@ impl ActiveMacOsRecording {
                                 .and_then(|v| v.as_str())
                                 .unwrap_or("VideoToolbox H.264 (Hardware)")
                                 .to_string(),
+                            is_dual_mode,
                         };
                         if let Ok(mut guard) = completed_bg.lock() {
                             *guard = Some(Ok(rec));
@@ -359,4 +365,80 @@ impl ActiveMacOsRecording {
             "Recorder exited without returning completion metadata".into(),
         ))
     }
+}
+
+#[cfg(target_os = "macos")]
+#[derive(Serialize)]
+struct HelperDualExportConfig {
+    master_path: String,
+    desktop_output_path: String,
+    mobile_output_path: String,
+    desktop_crop: Rect,
+    desktop_width: u32,
+    desktop_height: u32,
+    mobile_crop: Rect,
+    mobile_width: u32,
+    mobile_height: u32,
+    fps: u32,
+}
+
+#[cfg(target_os = "macos")]
+pub fn export_dual_outputs(req: &DualExportRequest) -> Result<DualExportResult, MediaError> {
+    let bin = ensure_helper_binary()?;
+    let staging = StagingManager::default_dir()?;
+    let desktop_crop = centered_16x9_crop(req.master_width, req.master_height);
+    let mobile_crop =
+        dual_mode_portrait_crop(req.master_width, req.master_height, req.mobile_offset_ratio);
+
+    let helper_cfg = HelperDualExportConfig {
+        master_path: req.master_path.clone(),
+        desktop_output_path: req.desktop_output_path.clone(),
+        mobile_output_path: req.mobile_output_path.clone(),
+        desktop_crop,
+        desktop_width: req.desktop_width,
+        desktop_height: req.desktop_height,
+        mobile_crop,
+        mobile_width: req.mobile_width,
+        mobile_height: req.mobile_height,
+        fps: req.fps,
+    };
+
+    let cfg_path = staging.dir().join(format!(
+        "dual_export_{}.json",
+        chrono::Local::now().format("%Y%m%d_%H%M%S")
+    ));
+    std::fs::write(&cfg_path, serde_json::to_string_pretty(&helper_cfg)?)?;
+
+    let out = Command::new(bin)
+        .args([
+            "export-dual",
+            "--config",
+            cfg_path.to_str().unwrap_or("dual_export.json"),
+        ])
+        .output()?;
+    let _ = std::fs::remove_file(&cfg_path);
+
+    if !out.status.success() {
+        return Err(MediaError::Encoder(
+            String::from_utf8_lossy(&out.stderr).to_string(),
+        ));
+    }
+
+    let val: serde_json::Value = serde_json::from_slice(&out.stdout)?;
+    Ok(DualExportResult {
+        desktop_path: val
+            .get("desktop_path")
+            .and_then(|v| v.as_str())
+            .unwrap_or(&req.desktop_output_path)
+            .to_string(),
+        mobile_path: val
+            .get("mobile_path")
+            .and_then(|v| v.as_str())
+            .unwrap_or(&req.mobile_output_path)
+            .to_string(),
+        audio_path: None,
+        desktop_bytes: val.get("desktop_bytes").and_then(|v| v.as_u64()).unwrap_or(0),
+        mobile_bytes: val.get("mobile_bytes").and_then(|v| v.as_u64()).unwrap_or(0),
+        elapsed_ms: val.get("elapsed_ms").and_then(|v| v.as_u64()).unwrap_or(0),
+    })
 }

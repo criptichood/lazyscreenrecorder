@@ -1,5 +1,6 @@
 import { AnnotationStudio } from "./components/AnnotationStudio";
 import { OverlayView } from "./components/OverlayView";
+import { PortraitGuideView } from "./components/PortraitGuideView";
 import { RecordingPillView } from "./components/RecordingPillView";
 
 export function App() {
@@ -14,6 +15,10 @@ export function App() {
 
   if (mode === "pill") {
     return <RecordingPillView />;
+  }
+
+  if (mode === "guide") {
+    return <PortraitGuideView />;
   }
 
   return <AnnotationStudio />;

@@ -195,6 +195,16 @@ export interface CompletedRecording {
   fps: number;
   size_bytes: number;
   active_encoder: string;
+  is_dual_mode: boolean;
+}
+
+export interface DualExportResult {
+  desktop_path: string;
+  mobile_path: string;
+  audio_path: string | null;
+  desktop_bytes: number;
+  mobile_bytes: number;
+  elapsed_ms: number;
 }
 
 export interface OrphanedRecording {

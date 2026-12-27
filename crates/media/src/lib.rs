@@ -106,6 +106,34 @@ pub struct CompletedRecording {
     pub fps: u32,
     pub size_bytes: u64,
     pub active_encoder: String,
+    pub is_dual_mode: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct DualExportRequest {
+    pub master_path: String,
+    pub separate_audio_path: Option<String>,
+    pub master_width: u32,
+    pub master_height: u32,
+    pub fps: u32,
+    pub desktop_width: u32,
+    pub desktop_height: u32,
+    pub mobile_width: u32,
+    pub mobile_height: u32,
+    /// Horizontal offset in `[-1.0, 1.0]` (`0.0` = center).
+    pub mobile_offset_ratio: f64,
+    pub desktop_output_path: String,
+    pub mobile_output_path: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct DualExportResult {
+    pub desktop_path: String,
+    pub mobile_path: String,
+    pub audio_path: Option<String>,
+    pub desktop_bytes: u64,
+    pub mobile_bytes: u64,
+    pub elapsed_ms: u64,
 }
 
 /// Choose the best encoder from probed capabilities given the user's preference.
@@ -205,6 +233,21 @@ pub fn list_audio_inputs() -> Result<Vec<AudioInputDevice>, MediaError> {
     #[cfg(not(target_os = "macos"))]
     {
         Ok(Vec::new())
+    }
+}
+
+/// Export both 16:9 desktop and 9:16 mobile outputs from a hi-res Dual Mode master recording.
+pub fn export_dual_outputs(req: &DualExportRequest) -> Result<DualExportResult, MediaError> {
+    #[cfg(target_os = "macos")]
+    {
+        macos_helper::export_dual_outputs(req)
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = req;
+        Err(MediaError::Encoder(
+            "Dual export for this OS arrives in Phase 4".into(),
+        ))
     }
 }
 
