@@ -1,0 +1,422 @@
+# LazyScreenRecorder MCP Plan
+
+Status: **Planned, not implemented.** LazyScreenRecorder currently has no MCP server, MCP client integration, or agent control endpoint. The README statements that no MCP functionality is implemented remain accurate until Phase 1 ships.
+
+This document is the implementation and security contract for adding **opt-in local MCP control** to LazyScreenRecorder, plus the boundary for later MCP-related features.
+
+---
+
+## 1. Purpose
+
+Add a local-only Model Context Protocol (MCP) interface that lets a user explicitly authorize an AI agent to:
+
+- inspect LazyScreenRecorder status and available capture targets;
+- take screenshots of displays, windows, or regions;
+- start, stop, and inspect screen recordings made through LazyScreenRecorder's native macOS capture/export pipeline;
+- retrieve staged captures/recordings created by the agent.
+
+The MCP layer is an **optional control surface over the running app**, not a remote API, not a browser automation tool, and not a second capture stack.
+
+### Goals
+
+- Make LazyScreenRecorder useful inside agent workflows (coding agents, QA, demos, documentation, tutorial recording).
+- Reuse the app's existing Tauri/Rust/Swift capture path so capture permissions (TCC), video encoding, dual-mode export, staging, and diagnostics stay in one place.
+- Make MCP access impossible by default, explicitly granted, locally isolated, visible to the user, and immediately revocable.
+- Keep the attack surface small enough to audit independently from the UI.
+
+### Non-goals for Phase 1
+
+- No internet, LAN, TCP, HTTP, WebSocket, or remote MCP access.
+- No browser tab discovery, tab switching, or DOM-level screenshot automation.
+- No arbitrary filesystem reads/writes, arbitrary shell execution, or arbitrary process launching.
+- No AI transcription, OCR, editing, or annotation generation inside MCP tools.
+- No background/unattended access after LazyScreenRecorder quits or MCP is disabled.
+
+---
+
+## 2. Use Cases and Boundaries
+
+### Valid use cases
+
+- A coding agent takes a screenshot of the current window after finishing a UI change.
+- An agent lists displays/windows, selects a target by window ID/title, and takes a screenshot for a bug report.
+- An agent starts a 16:9 + 9:16 Dual-Mode recording of a target window/region, stops it, and returns the staged recording path.
+- A user configures a local workflow where an agent captures an after-task demo without manual clicking.
+- A user wants an agent to inspect recording state before starting another capture.
+
+### Browser tabs and multiple tabs
+
+LazyScreenRecorder captures the **operating system**, not browser internals.
+
+- Multiple **windows** can be listed and targeted individually once real window capture is implemented with ScreenCaptureKit (`SCContentFilter(desktopIndependentWindow:)`).
+- Multiple **tabs in one browser window** are not separate OS windows. LSR can only capture the currently rendered tab/window surface unless a browser automation tool changes the active tab first.
+- Correct division of responsibility:
+  - Browser automation (Playwright, Chrome DevTools MCP, browser extension/agent tooling) opens or selects the desired tab.
+  - LazyScreenRecorder captures the resulting window, display, or region, or records video.
+- LSR must reject or ignore any MCP request asking it to "select tab N". Phase 1 does not add browser automation.
+
+### Explicit non-goals
+
+- Capturing a hidden/background tab inside a single browser window.
+- Secretly recording a user without a visible indicator.
+- Exposing LSR controls to websites loaded in the Tauri WebView.
+- Acting as a general RPA/UI automation framework.
+
+---
+
+## 3. Threat Model
+
+### Assets to protect
+
+- Screen contents, microphone audio, system audio, and recorded files.
+- Staged captures/recordings and user-approved export locations.
+- Access tokens, socket credentials, and connection metadata.
+- Application integrity, running process memory, capture helper, and TCC permissions.
+- User's UI state and foreground windows (prevent unwanted focus stealing or disruption).
+
+### Adversaries and threats
+
+| Threat | Examples | Required mitigation |
+| --- | --- | --- |
+| Unauthorized local process | Another app or script connects to the local control socket | No network listener; Unix domain socket with `0700` directory/`0600` socket; peer UID + code signature verification; token required; first-use client approval |
+| Token theft/leak | Same-user process reads config/env/logs; token appears in shell history or process list | Store only hash at rest; never pass token in argv; redact logs; short session lifetime; revoke/rotate; peer signature binding makes token alone insufficient |
+| Network attacker / remote control | Someone on localhost/LAN/internet tries to drive the recorder | No TCP/UDP/HTTP/WebSocket listener at all; bridge over stdio plus Unix socket/named pipe only; no remote bind option |
+| Prompt-injected/malicious MCP client | Agent attempts silent audio recording, arbitrary writes, huge payloads, or escape via crafted args | Per-token tool scopes; audio/sensitive tools off by default; schema validation and bounds; staging-only file policy; rate limits; visible indicator; kill switch |
+| Local process tampering with app | Debugger/injection/unsigned library loading into app or helper | Hardened runtime, valid signatures, `get-task-allow` false in release, no `disable-library-validation`, no dyld env injection, verify helper/bridge signatures; keep `unsafe` minimal and validated |
+| Malicious/buggy MCP bridge | Forged client process, proxy, or modified bridge binary | Verify bridge code signature/designated requirement; only accept bundled signed bridge; peer credentials; first-use approval and token binding |
+| Resource exhaustion / DoS | Giant JSON messages, rapid requests, long recordings, many concurrent sessions | Request size cap, timeouts, rate limits, concurrency limits, max recording duration/size, single active recording, fail-closed handling |
+| File path attacks | Path traversal, symlink swap, overwriting arbitrary files | Canonicalize and restrict to staging; `O_NOFOLLOW`/symlink checks; controlled export only to user-approved folders; never accept arbitrary absolute paths |
+| Background capture after revocation | Agent keeps recording/connection after user disables MCP or revokes token | Immediate connection close; cancel/stop agent-initiated capture/recording; remove socket; disabled state rejects all commands; restart resets off |
+| App crash/leftover state | Stale socket file or token state after crash | Runtime directory cleanup on startup; strict unlink/recreate; no credentials persisted by default; fail closed if setup is ambiguous |
+
+---
+
+## 4. Security Requirements
+
+These requirements are mandatory for Phase 1, not optional follow-ups.
+
+### 4.1 Default-off and kill switch
+
+- `mcp_enabled` defaults to `false` and is **not persisted as enabled across launches** in Phase 1: every app launch starts with MCP off.
+- When MCP is off:
+  - no socket/listener is created or bound;
+  - no token is accepted;
+  - the MCP bridge exits with a clear "MCP is disabled in LazyScreenRecorder" error instead of retrying forever.
+- Settings → MCP exposes:
+  - master **Enable local MCP** switch (off by default);
+  - **Disable MCP / Stop all agent sessions** emergency control;
+  - token list with **Revoke** / **Revoke all**;
+  - current connection status and recent agent activity.
+- Turning the master switch off immediately:
+  1. closes all active MCP connections;
+  2. removes/unlinks the local socket;
+  3. stops/cancels any screenshot/recording operation initiated by an agent session;
+  4. rejects new requests.
+- Tray menu also shows an agent-active indicator while a session is connected, with a quick "Disable MCP" action.
+- If token revocation happens during a recording, the recording is stopped/cancelled safely and staged files are left in a recoverable state or cleaned per existing staging rules.
+
+### 4.2 Token creation, lifecycle, and access control
+
+MCP is never enabled by a single magic switch. The user explicitly enables the feature and explicitly creates a token.
+
+Token workflow:
+
+1. User opens **Settings → MCP**.
+2. Master switch is off; user toggles **Enable local MCP**.
+3. User clicks **Create token**, choosing:
+   - token label/name (e.g., "OpenCode on this Mac");
+   - allowed scopes/tools (metadata, screenshots, screen recording, audio recording, recording management);
+   - optional expiry (default: expires when app quits/disabled; optional short TTL e.g. 1h/8h/24h);
+   - optional expected client app/program (selected or approved on first connection).
+4. App generates a cryptographically random token using OS CSPRNG (at least 256 bits), displays it **once** with a copy button and a ready-to-paste MCP client config snippet.
+5. Token is stored only as a salted/hashed verifier (or in OS Keychain/credential store where available); cleartext is never written to logs, settings JSON, diagnostics, crash reports, or analytics. Token buffers are zeroized after use.
+6. Token verification uses constant-time comparison.
+7. User can:
+   - view token label, scopes, creation time, last used time, expiry;
+   - rotate/regenerate (invalidates old token immediately);
+   - revoke/delete one token or all tokens (closes matching connections immediately);
+   - disable MCP entirely.
+8. Default token lifetime is session-scoped and invalidated on app quit or MCP disable. Longer-lived tokens require explicit opt-in and are still hashed/revocable.
+
+**Token is not the only factor.** The local server must also verify the connecting program.
+
+### 4.3 Expected-program binding / peer verification
+
+The user must be able to end an agent's access, and only the expected local bridge program should be able to use its token.
+
+Phase 1 design:
+
+- The token is bound to the official signed `lsr-mcp` bridge binary (same code-signing identity/designated requirement as LazyScreenRecorder's release/local signing setup).
+- On connection over the local Unix domain socket (macOS/Linux) or restricted named pipe (Windows):
+  1. Verify peer UID matches the current user (and on Windows, current user SID/ACL).
+  2. Retrieve peer process audit token (`LOCAL_PEERCRED` / `SecCodeCopyGuestWithAttributes` or equivalent native API).
+  3. Verify peer code signature/designated requirement matches the expected `lsr-mcp` bridge identifier and signing requirement. Reject unsigned, modified, or unrecognized binaries.
+  4. Verify token hash + requested scopes.
+  5. On a token's first successful connection, show an in-app approval prompt with the connecting bridge path, signature identity, and (where available) parent MCP client process identity/name. Store an explicit user-approved client binding for that token. Future connections must match that binding; if the client/bridge changes, require re-approval.
+- The MCP client config may hold the token (as with any MCP client), so protect it with `0600` permissions where the client allows it. The bridge must not put the token in argv, shell commands, or logs.
+- The app must never accept a caller-supplied executable path, helper path, script, or URL. The bridge is shipped inside the signed app bundle (or alongside the app) and verified before use.
+- Document that the token is local-only and should not be committed to git or pasted into untrusted chats.
+
+### 4.4 Network isolation
+
+LazyScreenRecorder does not need internet access and the MCP path must remain offline-first.
+
+- **No TCP, UDP, HTTP, HTTPS, WebSocket, or localhost port binding for MCP.**
+- App ↔ bridge communication uses:
+  - macOS/Linux: Unix domain socket at a user-only runtime path (for example `~/Library/Application Support/LazyScreenRecorder/mcp.sock` on macOS, mode `0600`, parent dir `0700`, cleaned on startup/disable/exit);
+  - Windows: named pipe with current-user-only DACL.
+- MCP client ↔ bridge communication uses standard MCP stdio (stdin/stdout), launched by the MCP client; the bridge is a minimal signed relay with no network listener.
+- The control socket is never exposed to the Tauri WebView/JS context or any `http://`/`https://` endpoint.
+- Do not add background network telemetry, update checks, or remote logging to the MCP path. Existing CSP and asset protocols remain unchanged.
+- If remote/cloud MCP is ever requested, it must be a separate explicitly approved feature (see Future Phases) with pairing, TLS, authentication, audit, and a separate threat review.
+
+### 4.5 Code, process, and memory hardening
+
+To reduce the chance another process can interfere with, observe, or alter LazyScreenRecorder's behavior in memory or in transit:
+
+- Keep the native control/capture boundary in Rust; minimize `unsafe` and validate all FFI pointer/length/string data. New MCP parsing code must be safe Rust with strict typed schemas.
+- Release builds use hardened runtime settings:
+  - no `get-task-allow` entitlement;
+  - no `com.apple.security.cs.disable-library-validation`;
+  - no `com.apple.security.cs.allow-dyld-environment-variables`;
+  - no debugger attach allowance in release;
+  - stable code signature and, for distribution, notarization.
+- Ship and execute only the signed bundled `lsr-macos-recorder` helper. Release builds must not compile or execute helper code from a user-writable cache directory; the existing dev-only cache fallback remains dev-only and is disabled/verified in packaged builds.
+- Validate integrity/designated requirement of the helper and `lsr-mcp` bridge before execution/acceptance.
+- Use sanitized child-process environments; never forward arbitrary environment variables from MCP requests. Do not use shell interpolation: all process spawning uses argument arrays, and MCP JSON is passed via stdin/IPC, never spliced into command strings.
+- Avoid secrets in memory dumps/logs: zeroize token buffers, redact logs (`Authorization`, token fields, socket paths if needed), disable core dumps or avoid retaining credentials in crash-handling paths, and never log full request payloads by default.
+- Protect local runtime paths: create app support dir with `0700`, verify no symlink attacks on socket/token files (`O_NOFOLLOW`, owner checks), use atomic writes for config, and remove stale sockets before bind.
+- Serialize access to shared app state with Rust locks/channels; reject or queue concurrent tool requests safely; never unlock unvalidated data into raw FFI/Swift calls.
+- Dependency discipline: `cargo audit` in CI, no new network-capable crates in the app/MCP runtime, pinned/minimal dependencies, review MCP bridge dependencies separately, and no `eval`/dynamic code loading from agent input.
+- Keep existing path guard: media/save/export commands accept only files canonicalized inside LazyScreenRecorder's staging directory. Extend this rule to every MCP tool that takes a path.
+
+### 4.6 Input validation, limits, and resource controls
+
+- Every MCP request is parsed as size-limited JSON-RPC (hard message size cap, e.g. 256 KiB; reject oversized bodies).
+- Tool schemas use strict validation (`deny_unknown_fields`/equivalent), enums, integer ranges, and geometry clamps:
+  - display/window IDs must exist in current `list_displays`/`list_windows`;
+  - region rect must be within target bounds, positive size, capped dimensions;
+  - fps/bitrate/quality bounded to app-supported ranges;
+  - filenames/stems sanitized with existing filename sanitization; no path separators, no `..`.
+- Tool calls have timeouts; operations that can block (recording stop/finalize/export) run off the UI thread and return structured status.
+- Rate limits and concurrency limits:
+  - one active recording at a time (existing app invariant);
+  - one capture operation at a time per target/session;
+  - per-token request rate limit and max queued requests;
+  - max agent-initiated recording duration (default capped, configurable) and max file size guard;
+  - reject new recording requests while the user is already recording/editing/picking a region unless explicitly safe.
+- Token scopes are enforced server-side per tool, not just hidden in the MCP tool list:
+  - `metadata` (status/displays/windows/audio devices);
+  - `screenshot`;
+  - `record_screen`;
+  - `record_audio` (microphone/system audio — off by default);
+  - `manage_recordings` (list staged recordings, stop/cancel; export policies separate).
+- Audio capture via MCP requires both the `record_audio` scope and existing macOS Microphone TCC permission; system audio requires explicit setting; default is audio off for agent-started recordings.
+
+### 4.7 Visible consent and audit
+
+- While an MCP session is connected: tray/menu bar indicator + status in Settings.
+- While an agent capture/recording is active: visible on-screen indicator (recording pill labeled as agent-controlled or a non-capture-excluded indicator/toast), not silently hidden. User can stop it from existing tray/pill controls.
+- Audit log (local, bounded ring buffer) records: timestamp, token label, action, target summary, result/error summary. No screen pixels, audio, or token values. Viewable/clearable in Settings → MCP; included in diagnostics only in redacted form.
+- If a tool fails due to permission or conflict, return a clean user-facing error; detailed diagnostics stay in `recorder_last.log` with secrets redacted.
+
+---
+
+## 5. Architecture
+
+### 5.1 Components
+
+1. **App control module** (Rust, in `apps/desktop/src-tauri` or extracted Rust crate):
+   - owns local IPC listener (only when MCP enabled);
+   - authenticates socket peer + token + scopes;
+   - maps validated requests to existing capture/recording services;
+   - runs capture/recording on existing backend/helper;
+   - enforces single-recording and staging rules;
+   - exposes status/events to frontend for indicators/audit.
+2. **MCP bridge** (`crates/mcp`, binary `lsr-mcp`):
+   - launched by an MCP client as a stdio server;
+   - speaks MCP JSON-RPC on stdin/stdout;
+   - connects to the running app's local socket using the token from environment/config file;
+   - performs no capture itself and has no network listener;
+   - refuses to operate when MCP disabled/app not running;
+   - minimal dependencies, signed/verified as the expected peer program.
+3. **Shared Rust services**:
+   - move/reuse bootstrap/status/target/capture/recording logic currently in `lib.rs` commands into reusable functions/services callable by both Tauri commands and MCP control;
+   - add real ScreenCaptureKit window capture for a `window_id` (current macOS snip path shells out to `/usr/sbin/screencapture` for displays/regions; window list uses `CGWindowList` bounds only);
+   - keep Swift helper's recording/export path as-is, with validated config serialization.
+4. **Frontend Settings → MCP UI**:
+   - enable/disable, token create/revoke/rotate, scopes, client approval dialog, connection/audit display;
+   - never receives raw token after initial display except user-initiated copy; no token stored in WebView localStorage.
+5. **Tray/menu integration**:
+   - agent-active indicator, disable MCP quick action, stop agent capture.
+
+### 5.2 Request flow
+
+1. MCP client starts `lsr-mcp` over stdio with user config containing token (private env/file).
+2. `lsr-mcp` validates app is reachable over local socket; sends `hello` with protocol version, token, client metadata.
+3. App verifies peer UID, peer code signature/designated requirement, token hash, token scopes, first-use client approval binding.
+4. App returns session handle/capabilities restricted by token.
+5. Client calls tools; app validates schema/scopes/limits and dispatches to existing capture/recording services.
+6. Results return over socket to bridge → MCP response. Screenshot returns MCP image content plus staged file metadata/path; recordings return staged path/telemetry.
+7. On revoke/disable/quit: app closes sockets, cancels agent-initiated operations, cleans runtime socket, and clears in-memory session state.
+
+### 5.3 Why a stdio bridge instead of an HTTP MCP server
+
+- Standard MCP clients expect a stdio server command they can spawn.
+- Avoids opening any TCP port at all.
+- Keeps token/connection lifecycle local and observable.
+- The running signed app remains the only capture authority, preserving TCC and app state.
+- A future optional stdio-only integration can still work with MCP clients that support local commands.
+
+---
+
+## 6. Phase 1 MCP Tools
+
+All tools are disabled unless MCP is enabled, the token is valid, and its scopes allow the tool.
+
+| Tool | Scope | Purpose |
+| --- | --- | --- |
+| `get_status` | metadata | App version, permissions summary, MCP session state, active recording state |
+| `list_displays` | metadata | Displays with IDs, logical bounds, physical resolution, scale |
+| `list_windows` | metadata | On-screen windows with ID, title, owner, bounds, display ID |
+| `list_audio_inputs` | metadata | Microphones/devices for recording setup |
+| `take_screenshot` | screenshot | Capture display, window, or region; returns MCP image content + staged metadata/path |
+| `start_recording` | record_screen (+ record_audio) | Start recording with target, framing mode, cursor/countdown options, bounded audio flags |
+| `get_recording_state` | metadata / manage_recordings | Phase, pinned telemetry summary, whether agent or user initiated |
+| `stop_recording` | manage_recordings | Finalize and return staged recording metadata/path(s) |
+| `cancel_recording` | manage_recordings | Cancel and clean up agent-initiated recording per staging rules |
+| `list_staged_recordings` | manage_recordings | List recoverable/staged recordings |
+
+Phase 1 excludes direct save/export/file operations. The user saves via the app UI; future controlled export is a separate phase.
+
+### Screenshot target design
+
+- `display`: existing display capture via native backend.
+- `region`: display ID + logical rect clamped to that display; convert consistently to physical pixels/Retina scale.
+- `window`: real ScreenCaptureKit window capture using window ID from `list_windows`, not merely cropping the visible display rectangle. Test occlusion/offscreen/Retina behavior; fail clearly when macOS denies protected content.
+- Optional `hide_self` if deterministic capture of the app under test is needed; default respects existing behavior and never silently hides unrelated apps.
+
+### Recording target design
+
+- Reuse existing `RecordingConfig` and Swift helper; validate target and framing options.
+- Display/window/region + framing (`desktop16x9`, `portrait9x16`, `custom_region`, `dual_mode`).
+- Explicit flags for microphone/system audio/cursor; defaults safe (no audio unless permitted).
+- Recording initiated by MCP is marked as agent-controlled for indicator/audit and stops on revoke/disable.
+- If a user-initiated recording is active, MCP returns a conflict error; never hijack user recording.
+
+---
+
+## 7. Settings / UX Details
+
+**Settings → MCP** (new tab separate from General/Shortcuts):
+
+- Master switch: `Enable local MCP` — off by default, resets off on app launch in Phase 1.
+- Status row: `Disabled` / `Enabled — waiting for client` / `Connected (token label)` / `Agent recording active`.
+- **Create token** button opens modal:
+  - label;
+  - scope checkboxes (metadata/screenshot/record screen/record audio/manage recordings), with record audio off by default;
+  - expiry option (session default; optional 1h/8h/24h);
+  - generate → show token once + copy button + copyable MCP config snippet (client command `lsr-mcp` / path to bridge; token via env var or private config file; never stored in repo/README);
+  - warning: treat token like a password; only the signed local bridge can use it.
+- Token list: label, scopes, created, last used, expiry, revoke/rotate buttons; no plaintext tokens shown after creation.
+- Connection approval dialog: on first use of a token, shows bridge path/signature and parent client identity; user approves binding or denies.
+- **Disable MCP / Stop all agent sessions** button; tray indicator + quick disable/stop.
+- Audit log viewer (bounded): timestamp, token label, tool, target, outcome; clear button.
+- Help text: "MCP is local-only; no network port is opened. LazyScreenRecorder cannot select browser tabs; use browser automation to select a tab, then capture the window/display/region."
+
+---
+
+## 8. Implementation Work Breakdown
+
+### Phase 1A — Design/contract lock
+
+- Finalize this plan and token/scope names.
+- Add settings schema fields (all default-safe, backward-compatible `#[serde(default)]`):
+  - `mcp_enabled: false` runtime state (not persisted enabled across launches);
+  - MCP token metadata storage separate from general settings (hashed verifier + labels/scopes/expiry/approval binding) with secure storage/permissions.
+- Define IPC framing/schema version and MCP tool JSON schemas.
+- Document bridge/client installation and threat boundaries.
+
+### Phase 1B — Capture target capability
+
+- Add native ScreenCaptureKit single-window capture to `crates/capture` (macOS) with tests/geometry; keep synthetic backend for CI.
+- Expose reusable service functions for status/displays/windows/capture/recording outside Tauri command closures.
+- Ensure all file-taking paths use existing `verify_staged_file`-style canonicalization.
+
+### Phase 1C — Local control server + security core
+
+- Implement local socket listener (no network sockets) only when enabled; permissions `0700`/`0600`; stale socket cleanup.
+- Implement framed size-limited JSON-RPC, strict validation, timeouts, rate limits, per-token scope enforcement, audit ring buffer.
+- Implement peer credential + code-signature verification and token generation/hash/zeroize/constant-time compare.
+- Implement first-use client approval binding and token revoke/kill-switch behavior.
+- Ensure disable/revoke/quit cancels active agent capture/recording and closes connections.
+
+### Phase 1D — MCP bridge crate
+
+- Add `crates/mcp` (`lsr-mcp` binary) using minimal MCP stdio implementation/approved MCP Rust SDK; no network clients/servers.
+- Implement `initialize`, tool list, tool call forwarding, errors for disabled/app-not-running/bad token/denied scopes.
+- Ensure bridge identity/signature is verifiable by app; sign bridge in packaging scripts; bundle/install in app resources or documented path.
+- Ensure no token in argv/logs; sanitized environment; size limits on stdout/stdin.
+
+### Phase 1E — UI and tray
+
+- Add Settings → MCP tab with all controls above.
+- Add connection approval modal, agent-active tray/status indicator, agent-controlled recording label, quick disable/stop.
+- Ensure default off, resets off on launch, no token persisted cleartext, redacted diagnostics.
+
+### Phase 1F — Packaging, tests, docs
+
+- Update packaging scripts (`scripts/sign-macos-app.sh`/`package-macos.sh`) to sign `lsr-mcp` and verify signatures/designated requirements.
+- Update README and docs with MCP setup, security boundaries, browser-tab limitation, revocation/kill switch.
+- Keep `make test` green; add tests described below.
+
+---
+
+## 9. Test Plan
+
+### Automated (CI, permission-free)
+
+- Token generation entropy/length, hash-at-rest, constant-time compare behavior, zeroization not logged.
+- Reject wrong/missing/expired/revoked token; reject scope escalation; reject unknown fields/oversized JSON; reject rate-limit overflow.
+- Reject non-matching peer identity/signature (mock/peer test where platform permits); verify socket/dir permissions.
+- Path guard tests: traversal, symlinks, non-staged paths rejected; filename sanitization.
+- Synthetic backend integration: bridge ↔ mock/local server ↔ synthetic capture `take_screenshot`/status/recording flow.
+- Kill switch tests: disable/revoke closes session and cancels agent recording; restart defaults off.
+- Geometry/clamping tests for display/region/window targets.
+- `cargo test --workspace`, frontend typecheck/node tests/build, Tauri `cargo check`.
+
+### Manual macOS verification
+
+- Enable MCP off→on, create/delete/rotate token, first-use approval prompt shows real client identity.
+- Verify no TCP/UDP port is opened (`lsof -i` check during enabled/idle/connected states).
+- Socket permissions and stale cleanup after crash/quit.
+- Screenshot display/window/region with multiple displays and Retina scale; verify occluded window behavior.
+- Start/stop/cancel recording (including Dual Mode), audio scope off/on, conflict with user recording.
+- Disable MCP while agent recording → stops, indicator disappears, tunnel closed.
+- Confirm logs/audit contain no token or raw screen data.
+
+---
+
+## 10. Explicitly Out of Scope for Phase 1 (Recorded on Idea Board)
+
+These are intentionally deferred and should not be lost; they will be tracked as separate Idea Board pins under LazyScreenRecorder:
+
+- **Browser tab/window focus integration** — optional focus/raise-window helper and pairing guidance for Playwright/Chrome DevTools MCP; still cannot capture background tabs directly.
+- **Capture understanding and AI** — OCR, auto-annotation/redaction, AI editing, transcription/captions over MCP (separate permissions, cost, and data-handling plan).
+- **Local UI automation** — focus/click/type via Accessibility APIs; high-risk, requires explicit per-session approval and separate design.
+- **Controlled export/save and project operations** — agent-triggered save/export only to user-approved folders, GIF/WebP, editable project files; never arbitrary filesystem access.
+- **Remote/cloud MCP access** — explicitly excluded due to network attack surface; if ever pursued, separate design with TLS, device pairing, authentication, audit, and default off.
+
+---
+
+## 11. Open Decisions / Defaults Chosen
+
+Unless the user overrides before implementation:
+
+- Master switch + tokens reset/off on every app launch in Phase 1 (maximum safety; no credential persistence across restarts).
+- Unix domain socket + stdio bridge only; no localhost HTTP.
+- Token displayed once, stored hashed; session-scoped by default; optional short TTL.
+- Official signed `lsr-mcp` bridge required; first-use user approval binds token to bridge/client identity.
+- Audio capture off by default for agent-started recordings; requires explicit scope + TCC.
+- Screenshots/recordings return staged paths under LazyScreenRecorder staging only; saving/export remains user-driven in Phase 1.
+- MCP implementation starts only after this plan is accepted; Windows/Linux capture remains stub-only consistent with platform support.
