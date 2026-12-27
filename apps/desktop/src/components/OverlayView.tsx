@@ -55,14 +55,18 @@ export function OverlayView({ displayId, scaleFactor }: OverlayViewProps) {
 
   const commitCapture = async (rect: Rect, label: string | null) => {
     if (rect.width < 4 || rect.height < 4) return;
-    await invoke("commit_region_snip", {
-      displayId,
-      x: rect.x,
-      y: rect.y,
-      width: rect.width,
-      height: rect.height,
-      label,
-    });
+    try {
+      await invoke("commit_region_snip", {
+        displayId,
+        x: rect.x,
+        y: rect.y,
+        width: rect.width,
+        height: rect.height,
+        label,
+      });
+    } catch {
+      await invoke("cancel_snip").catch(() => {});
+    }
   };
 
   useEffect(() => {
@@ -75,7 +79,7 @@ export function OverlayView({ displayId, scaleFactor }: OverlayViewProps) {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         e.preventDefault();
-        void invoke("cancel_snip");
+        void invoke("cancel_snip").catch(() => {});
       } else if (e.key === "Enter" && selection) {
         e.preventDefault();
         void commitCapture(selection, selectionLabel);
@@ -83,7 +87,7 @@ export function OverlayView({ displayId, scaleFactor }: OverlayViewProps) {
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  });
+  }, [displayId, selection, selectionLabel]);
 
   // Draw zoomed 6x Pixel Loupe around cursor
   useEffect(() => {

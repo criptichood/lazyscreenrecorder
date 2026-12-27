@@ -66,10 +66,10 @@ export function VideoPlayer({
   const isPortrait = crop === "portrait";
   const isFillMode = expanded || fill;
 
-  // Keep the 9:16 crop transform in sync with playback/scrubbing at display refresh rate.
+  // Keep the 9:16 crop transform in sync with playback/scrubbing without burning 60fps CPU when paused.
   useEffect(() => {
+    const video = videoRef.current;
     if (!isPortrait) {
-      const video = videoRef.current;
       if (video) {
         video.style.width = "";
         video.style.height = "";
@@ -78,26 +78,74 @@ export function VideoPlayer({
       }
       return;
     }
+
+    const hasMotion = Boolean(motion && motion.keyframes && motion.keyframes.length > 0);
     let raf = 0;
-    const apply = () => {
-      const video = videoRef.current;
-      if (video) {
-        const nativeW = video.videoWidth || motion?.master_width || 1920;
-        const nativeH = video.videoHeight || motion?.master_height || 1080;
-        const hasMotion = Boolean(motion && motion.keyframes && motion.keyframes.length > 0);
-        const pos = hasMotion
-          ? motionPosAt(motion, video.currentTime)
-          : Math.min(1, Math.max(0, staticCropPos));
-        const style = portraitVideoStyle(nativeW, nativeH, pos);
-        video.style.width = style.width;
-        video.style.height = style.height;
-        video.style.left = style.left;
-        video.style.top = style.top;
-      }
-      raf = requestAnimationFrame(apply);
+
+    const applyOnce = () => {
+      const el = videoRef.current;
+      if (!el) return;
+      const nativeW = el.videoWidth || motion?.master_width || 1920;
+      const nativeH = el.videoHeight || motion?.master_height || 1080;
+      const pos = hasMotion
+        ? motionPosAt(motion, el.currentTime)
+        : Math.min(1, Math.max(0, staticCropPos));
+      const style = portraitVideoStyle(nativeW, nativeH, pos);
+      el.style.width = style.width;
+      el.style.height = style.height;
+      el.style.left = style.left;
+      el.style.top = style.top;
     };
-    raf = requestAnimationFrame(apply);
-    return () => cancelAnimationFrame(raf);
+
+    const stopLoop = () => {
+      if (raf) {
+        cancelAnimationFrame(raf);
+        raf = 0;
+      }
+    };
+
+    const tick = () => {
+      applyOnce();
+      const el = videoRef.current;
+      if (hasMotion && el && !el.paused && !el.ended) {
+        raf = requestAnimationFrame(tick);
+      } else {
+        raf = 0;
+      }
+    };
+
+    const onPlay = () => {
+      if (hasMotion && !raf) {
+        raf = requestAnimationFrame(tick);
+      } else {
+        applyOnce();
+      }
+    };
+
+    applyOnce();
+    if (video) {
+      video.addEventListener("loadedmetadata", applyOnce);
+      video.addEventListener("seeked", applyOnce);
+      video.addEventListener("timeupdate", applyOnce);
+      video.addEventListener("play", onPlay);
+      video.addEventListener("pause", stopLoop);
+      video.addEventListener("ended", stopLoop);
+      if (hasMotion && !video.paused && !video.ended) {
+        raf = requestAnimationFrame(tick);
+      }
+    }
+
+    return () => {
+      stopLoop();
+      if (video) {
+        video.removeEventListener("loadedmetadata", applyOnce);
+        video.removeEventListener("seeked", applyOnce);
+        video.removeEventListener("timeupdate", applyOnce);
+        video.removeEventListener("play", onPlay);
+        video.removeEventListener("pause", stopLoop);
+        video.removeEventListener("ended", stopLoop);
+      }
+    };
   }, [isPortrait, motion, staticCropPos, src]);
 
   const setWindowFullscreen = useCallback(async (next: boolean) => {

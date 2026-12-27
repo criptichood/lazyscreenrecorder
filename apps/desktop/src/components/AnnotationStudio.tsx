@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
+import { lsrframeUrl, modShortcutLabel, subscribeTauriEvent } from "../platform";
 import {
   AlertTriangle,
   ArrowUpRight,
@@ -149,10 +149,7 @@ function handleCursor(handle: ResizeHandleId): string {
 }
 
 function captureUrlForId(id: string): string {
-  const isWindows = navigator.userAgent.includes("Windows");
-  return isWindows
-    ? `http://lsrframe.localhost/capture/${id}`
-    : `lsrframe://localhost/capture/${id}`;
+  return lsrframeUrl(`/capture/${id}`);
 }
 
 function exportFormatFromPath(path: string): ImageExportFormat {
@@ -235,6 +232,12 @@ export function AnnotationStudio() {
     toastTimerRef.current = window.setTimeout(() => setToast(null), 3000);
   }, []);
 
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
+    };
+  }, []);
+
   const fitToStage = useCallback((imgW: number, imgH: number) => {
     const stage = stageRef.current;
     if (!stage || imgW <= 0 || imgH <= 0) return;
@@ -286,11 +289,16 @@ export function AnnotationStudio() {
       setRecentCaptures((prev) => {
         const exists = prev.some((c) => c.id === meta.id);
         const next = exists ? prev : [meta, ...prev].slice(0, 5);
-        // Evict annotation histories for captures that aged out of the 5-item ring buffer
+        // Evict annotation histories and source paths for captures that aged out of the 5-item ring buffer
         const keepIds = new Set(next.map((c) => c.id));
         for (const cachedId of historiesByIdRef.current.keys()) {
           if (!keepIds.has(cachedId)) {
             historiesByIdRef.current.delete(cachedId);
+          }
+        }
+        for (const cachedId of sourcePathsByIdRef.current.keys()) {
+          if (!keepIds.has(cachedId)) {
+            sourcePathsByIdRef.current.delete(cachedId);
           }
         }
         return next;
@@ -321,44 +329,31 @@ export function AnnotationStudio() {
   }, [refreshBootstrap]);
 
   useEffect(() => {
-    let unlistenSnip: (() => void) | null = null;
-    let unlistenToast: (() => void) | null = null;
-    let unlistenQuickRecord: (() => void) | null = null;
-    let unlistenOpenSettings: (() => void) | null = null;
-
-    listen<CaptureMeta>("snip-ready", (event) => {
+    const unlistenSnip = subscribeTauriEvent<CaptureMeta>("snip-ready", (event) => {
       setWorkspaceMode("studio");
       selectCapture(event.payload);
       showToast(`Captured: ${event.payload.label}`);
-    }).then((fn) => {
-      unlistenSnip = fn;
     });
 
-    listen<string>("app-toast", (event) => {
+    const unlistenToast = subscribeTauriEvent<string>("app-toast", (event) => {
       if (event.payload) showToast(event.payload);
-    }).then((fn) => {
-      unlistenToast = fn;
     });
 
-    listen("quick-record-request", () => {
+    const unlistenQuickRecord = subscribeTauriEvent("quick-record-request", () => {
       setWorkspaceMode("recorder");
       setQuickRecordRequest((n) => n + 1);
-    }).then((fn) => {
-      unlistenQuickRecord = fn;
     });
 
-    listen("open-settings-request", () => {
+    const unlistenOpenSettings = subscribeTauriEvent("open-settings-request", () => {
       setSettingsTab("general");
       setSettingsOpen(true);
-    }).then((fn) => {
-      unlistenOpenSettings = fn;
     });
 
     return () => {
-      if (unlistenSnip) unlistenSnip();
-      if (unlistenToast) unlistenToast();
-      if (unlistenQuickRecord) unlistenQuickRecord();
-      if (unlistenOpenSettings) unlistenOpenSettings();
+      unlistenSnip();
+      unlistenToast();
+      unlistenQuickRecord();
+      unlistenOpenSettings();
     };
   }, [selectCapture, showToast]);
 
@@ -732,11 +727,17 @@ export function AnnotationStudio() {
       }
     };
 
+    const onBlur = () => {
+      setSpacePressed(false);
+    };
+
     window.addEventListener("keydown", onKeyDown);
     window.addEventListener("keyup", onKeyUp);
+    window.addEventListener("blur", onBlur);
     return () => {
       window.removeEventListener("keydown", onKeyDown);
       window.removeEventListener("keyup", onKeyUp);
+      window.removeEventListener("blur", onBlur);
     };
   }, [activeTool, cancelCrop, commitCrop, draftCrop, fitToStage, handleCopyToClipboard, handleSave, handleSaveAs, savePrompt, settingsOpen, sourceImage]);
 
@@ -1380,20 +1381,24 @@ export function AnnotationStudio() {
         </div>
       )}
 
-      {/* Main Workspace Body: Screen Recorder (fault-isolated) vs Annotation Studio */}
-      {workspaceMode === "recorder" && bootstrap ? (
-        <ErrorBoundary>
-          <RecorderPanel
-            displays={bootstrap.displays}
-            encoders={bootstrap.encoders}
-            settings={bootstrap.settings}
-            onUpdateSettings={handleSaveSettings}
-            onToast={showToast}
-            quickRecordRequest={quickRecordRequest}
-            onQuickRecordConsumed={() => setQuickRecordRequest(0)}
-          />
-        </ErrorBoundary>
-      ) : (
+      {/* Main Workspace Body: Keep RecorderPanel mounted so active recording/review state survives tab switches */}
+      {bootstrap && (
+        <div className={workspaceMode === "recorder" ? "flex min-h-0 flex-1" : "hidden"}>
+          <ErrorBoundary>
+            <RecorderPanel
+              visible={workspaceMode === "recorder"}
+              displays={bootstrap.displays}
+              encoders={bootstrap.encoders}
+              settings={bootstrap.settings}
+              onUpdateSettings={handleSaveSettings}
+              onToast={showToast}
+              quickRecordRequest={quickRecordRequest}
+              onQuickRecordConsumed={() => setQuickRecordRequest(0)}
+            />
+          </ErrorBoundary>
+        </div>
+      )}
+      {workspaceMode === "studio" && (
       <div className="flex min-h-0 flex-1">
         {/* Left Annotation Tool Rail */}
         <aside className="flex w-14 flex-col items-center gap-1 border-r border-[var(--border-subtle)] bg-[var(--surface-panel)] py-3">
@@ -1422,7 +1427,7 @@ export function AnnotationStudio() {
 
           <button
             type="button"
-            title="Undo (Cmd+Z)"
+            title={`Undo (${modShortcutLabel("Z")})`}
             aria-label="Undo"
             disabled={history.past.length === 0}
             onClick={() => setHistory((h) => undoHistory(h))}
@@ -1432,7 +1437,7 @@ export function AnnotationStudio() {
           </button>
           <button
             type="button"
-            title="Redo (Cmd+Shift+Z)"
+            title={`Redo (${modShortcutLabel("Shift+Z")})`}
             aria-label="Redo"
             disabled={history.future.length === 0}
             onClick={() => setHistory((h) => redoHistory(h))}

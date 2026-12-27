@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { listen } from "@tauri-apps/api/event";
+import { defaultEncoderDisplayName, subscribeTauriEvent } from "../platform";
 import { AppWindow, Lock, Mic, MicOff, MousePointer2, Pause, Play, Square } from "lucide-react";
 import type { RecordingTelemetry } from "../types";
 
@@ -21,7 +21,7 @@ export function RecordingPillView() {
     mouse_follow: false,
     mouse_follow_paused: false,
     dropped_frames: 0,
-    active_encoder: "VideoToolbox H.264 (Hardware)",
+    active_encoder: defaultEncoderDisplayName(),
     staging_video_path: null,
   });
   const [stopping, setStopping] = useState(false);
@@ -34,15 +34,9 @@ export function RecordingPillView() {
   }, []);
 
   useEffect(() => {
-    let unlisten: (() => void) | null = null;
-    listen<RecordingTelemetry>("recording-telemetry", (event) => {
+    return subscribeTauriEvent<RecordingTelemetry>("recording-telemetry", (event) => {
       setTelemetry(event.payload);
-    }).then((fn) => {
-      unlisten = fn;
     });
-    return () => {
-      if (unlisten) unlisten();
-    };
   }, []);
 
   const isPaused = telemetry.phase === "paused";
@@ -82,6 +76,8 @@ export function RecordingPillView() {
     setStopping(true);
     try {
       await invoke("stop_recording");
+    } catch {
+      // ignore if already stopped
     } finally {
       setStopping(false);
     }

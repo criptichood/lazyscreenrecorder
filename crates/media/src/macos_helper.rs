@@ -48,28 +48,35 @@ pub fn ensure_helper_binary() -> Result<PathBuf, MediaError> {
         }
     }
 
-    // 2. Compile & cache in ~/Library/Caches/LazyScreenRecorder/bin/ (content-hashed by source length + version)
+    // 2. Compile & cache in ~/Library/Caches/LazyScreenRecorder/bin/ (FNV-1a content hash + atomic rename)
     let cache_base = dirs::cache_dir()
         .unwrap_or_else(std::env::temp_dir)
         .join("LazyScreenRecorder")
         .join("bin");
     std::fs::create_dir_all(&cache_base)?;
 
-    let hash_tag = format!("v{}_{}", lsr_core::APP_VERSION, SWIFT_SOURCE.len());
+    let mut hash: u64 = 0xcbf29ce484222325;
+    for &b in SWIFT_SOURCE.as_bytes() {
+        hash ^= b as u64;
+        hash = hash.wrapping_mul(0x100000001b3);
+    }
+    let hash_tag = format!("v{}_{:016x}", lsr_core::APP_VERSION, hash);
     let bin_path = cache_base.join(format!("lsr-macos-recorder-{hash_tag}"));
     if bin_path.is_file() {
         return Ok(bin_path);
     }
 
-    let src_path = cache_base.join("macos_recorder.swift");
+    let pid = std::process::id();
+    let src_path = cache_base.join(format!("macos_recorder_{pid}.swift"));
+    let tmp_bin_path = cache_base.join(format!("lsr-macos-recorder-{hash_tag}.{pid}.tmp"));
     std::fs::write(&src_path, SWIFT_SOURCE)?;
 
     let output = Command::new("swiftc")
+        .arg("-O")
+        .arg(&src_path)
+        .arg("-o")
+        .arg(&tmp_bin_path)
         .args([
-            "-O",
-            src_path.to_str().unwrap_or("macos_recorder.swift"),
-            "-o",
-            bin_path.to_str().unwrap_or("lsr-macos-recorder"),
             "-framework",
             "AVFoundation",
             "-framework",
@@ -85,11 +92,24 @@ pub fn ensure_helper_binary() -> Result<PathBuf, MediaError> {
         ])
         .output()?;
 
+    let _ = std::fs::remove_file(&src_path);
+
     if !output.status.success() {
+        let _ = std::fs::remove_file(&tmp_bin_path);
         let stderr = String::from_utf8_lossy(&output.stderr);
         return Err(MediaError::Encoder(format!(
             "Failed to compile macOS recorder helper: {stderr}"
         )));
+    }
+
+    // Atomic publish into cache (if another thread won the race, discard our temp binary)
+    if let Err(_) = std::fs::rename(&tmp_bin_path, &bin_path) {
+        let _ = std::fs::remove_file(&tmp_bin_path);
+        if !bin_path.is_file() {
+            return Err(MediaError::Encoder(
+                "Failed to publish compiled macOS recorder helper".into(),
+            ));
+        }
     }
 
     Ok(bin_path)
@@ -148,8 +168,22 @@ pub struct ActiveMacOsRecording {
     child: Child,
     stdin: ChildStdin,
     config_path: PathBuf,
+    output_width: u32,
+    output_height: u32,
+    fps: u32,
     completed: Arc<Mutex<Option<Result<CompletedRecording, String>>>>,
     telemetry: Arc<Mutex<RecordingTelemetry>>,
+}
+
+#[cfg(target_os = "macos")]
+impl Drop for ActiveMacOsRecording {
+    fn drop(&mut self) {
+        if let Ok(None) = self.child.try_wait() {
+            let _ = self.child.kill();
+            let _ = self.child.wait();
+        }
+        let _ = std::fs::remove_file(&self.config_path);
+    }
 }
 
 #[cfg(target_os = "macos")]
@@ -394,6 +428,9 @@ impl ActiveMacOsRecording {
             child,
             stdin,
             config_path,
+            output_width: config.output_width,
+            output_height: config.output_height,
+            fps: config.fps,
             completed,
             telemetry,
         })
@@ -486,9 +523,9 @@ impl ActiveMacOsRecording {
                         video_path: path_str,
                         separate_audio_path: None,
                         duration_ms: tel.elapsed_ms,
-                        width: 1920,
-                        height: 1080,
-                        fps: 60,
+                        width: self.output_width & !1,
+                        height: self.output_height & !1,
+                        fps: self.fps,
                         size_bytes: meta.len(),
                         active_encoder: tel.active_encoder,
                         is_dual_mode,
@@ -508,6 +545,16 @@ impl ActiveMacOsRecording {
 pub struct ActiveMicMonitor {
     child: Child,
     stdin: ChildStdin,
+}
+
+#[cfg(target_os = "macos")]
+impl Drop for ActiveMicMonitor {
+    fn drop(&mut self) {
+        if let Ok(None) = self.child.try_wait() {
+            let _ = self.child.kill();
+            let _ = self.child.wait();
+        }
+    }
 }
 
 #[cfg(target_os = "macos")]

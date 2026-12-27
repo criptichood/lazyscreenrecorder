@@ -1,19 +1,13 @@
 import { useEffect, useState } from "react";
-import { listen } from "@tauri-apps/api/event";
+import { subscribeTauriEvent } from "../platform";
 
 export function CountdownView({ initialValue }: { initialValue: number }) {
   const [count, setCount] = useState(initialValue);
 
   useEffect(() => {
-    let unlisten: (() => void) | null = null;
-    listen<number>("countdown-tick", (e) => {
+    return subscribeTauriEvent<number>("countdown-tick", (e) => {
       setCount(e.payload);
-    }).then((fn) => {
-      unlisten = fn;
     });
-    return () => {
-      if (unlisten) unlisten();
-    };
   }, []);
 
   return (

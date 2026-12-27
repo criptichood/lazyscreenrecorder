@@ -388,6 +388,11 @@ export function drawStageViewport(
   // Draw the base screenshot with zoom-appropriate filtering
   const effectivePixelScale = zoom * dpr;
   if (zoom <= 1.001) {
+    // Release any large upscaling scratch canvas when back at or below 100% zoom
+    if (sharpScratchCanvas && (sharpScratchCanvas.width > 0 || sharpScratchCanvas.height > 0)) {
+      sharpScratchCanvas.width = 0;
+      sharpScratchCanvas.height = 0;
+    }
     ctx.save();
     ctx.imageSmoothingEnabled = Math.abs(effectivePixelScale - 1) > 0.001;
     ctx.imageSmoothingQuality = "high";

@@ -100,18 +100,22 @@ export function RegionPickerView({
       width: Math.max(64, rect.width & ~1),
       height: Math.max(64, rect.height & ~1),
     };
-    await invoke("commit_recording_region", {
-      rect: evenRect,
-      autoStart,
-      offsetRatio,
-    });
+    try {
+      await invoke("commit_recording_region", {
+        rect: evenRect,
+        autoStart,
+        offsetRatio,
+      });
+    } catch {
+      await invoke("cancel_region_picker").catch(() => {});
+    }
   };
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         e.preventDefault();
-        void invoke("cancel_region_picker");
+        void invoke("cancel_region_picker").catch(() => {});
       } else if (e.key === "Enter" && rect) {
         e.preventDefault();
         void confirm();
@@ -119,7 +123,7 @@ export function RegionPickerView({
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  });
+  }, [rect, autoStart, offsetRatio]);
 
   const startInteraction = (mode: DragMode, e: React.PointerEvent) => {
     e.stopPropagation();

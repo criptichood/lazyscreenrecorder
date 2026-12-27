@@ -20,6 +20,7 @@ import type {
 } from "../types";
 import { CustomSelect } from "./CustomSelect";
 import { ToggleSwitch } from "./ToggleSwitch";
+import { systemAudioDescription } from "../platform";
 
 const FRAMING_OPTIONS: Array<{
   id: FramingMode;
@@ -302,7 +303,7 @@ export function RecordOptionsModal({
                 <div>
                   <div className="font-medium">System Audio</div>
                   <div className="text-[11px] text-[var(--text-muted)]">
-                    Captures app/browser audio via ScreenCaptureKit
+                    {systemAudioDescription()}
                   </div>
                 </div>
               </div>

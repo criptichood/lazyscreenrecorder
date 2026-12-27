@@ -801,7 +801,14 @@ async fn pick_image_file(window: tauri::Window) -> Result<Option<String>, String
 }
 
 #[tauri::command]
-fn overwrite_image_file(path: String, bytes: Vec<u8>) -> Result<String, String> {
+fn overwrite_image_file(
+    state: State<'_, AppState>,
+    path: String,
+    bytes: Vec<u8>,
+) -> Result<String, String> {
+    if bytes.len() as u64 > MAX_DROPPED_IMAGE_BYTES {
+        return Err("Image payload exceeds 50 MB limit".into());
+    }
     let target = PathBuf::from(&path);
     let ext = target
         .extension()
@@ -814,8 +821,22 @@ fn overwrite_image_file(path: String, bytes: Vec<u8>) -> Result<String, String> 
     if !target.is_file() {
         return Err("Original image file no longer exists on disk".into());
     }
-    std::fs::write(&target, &bytes).map_err(|e| format!("Failed to update original image: {e}"))?;
-    Ok(target.display().to_string())
+    let canon_target =
+        std::fs::canonicalize(&target).map_err(|e| format!("Invalid image path: {e}"))?;
+    let allowed = state
+        .capture_metas
+        .lock()
+        .map_err(|e| e.to_string())?
+        .iter()
+        .filter_map(|m| m.source_path.as_deref())
+        .filter_map(|p| std::fs::canonicalize(p).ok())
+        .any(|p| p == canon_target);
+    if !allowed {
+        return Err("Refusing to overwrite an image that was not opened in this session".into());
+    }
+    std::fs::write(&canon_target, &bytes)
+        .map_err(|e| format!("Failed to update original image: {e}"))?;
+    Ok(canon_target.display().to_string())
 }
 
 #[tauri::command]
@@ -959,27 +980,39 @@ async fn pick_save_directory(
 
 #[tauri::command]
 fn open_external_url(url: String) -> Result<(), String> {
-    if !url.starts_with("https://") {
-        return Err("Only https:// links are allowed".into());
+    let trimmed = url.trim();
+    if !trimmed.starts_with("https://") || trimmed.len() <= "https://".len() || trimmed.len() > 2048 {
+        return Err("Only valid https:// links are allowed".into());
+    }
+    if trimmed.chars().any(|c| {
+        c.is_control()
+            || c.is_whitespace()
+            || matches!(
+                c,
+                '"' | '\'' | '`' | '&' | '|' | ';' | '$' | '^' | '%' | '<' | '>' | '\\' | '(' | ')'
+            )
+    }) {
+        return Err("URL contains disallowed characters".into());
     }
     #[cfg(target_os = "macos")]
     {
         std::process::Command::new("open")
-            .arg(&url)
+            .arg(trimmed)
             .status()
             .map_err(|e| format!("Failed to open URL: {e}"))?;
     }
     #[cfg(target_os = "windows")]
     {
-        std::process::Command::new("cmd")
-            .args(["/C", "start", "", &url])
+        // Invoke Shell FileProtocolHandler directly without cmd.exe shell parsing
+        std::process::Command::new("rundll32")
+            .args(["url.dll,FileProtocolHandler", trimmed])
             .status()
             .map_err(|e| format!("Failed to open URL: {e}"))?;
     }
     #[cfg(target_os = "linux")]
     {
         std::process::Command::new("xdg-open")
-            .arg(&url)
+            .arg(trimmed)
             .status()
             .map_err(|e| format!("Failed to open URL: {e}"))?;
     }
@@ -1023,6 +1056,17 @@ fn ensure_safe_extension(path: &Path) -> Result<(), String> {
     if path.file_name().is_none() {
         return Err("Invalid output file path".into());
     }
+    let ext = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(|s| s.to_ascii_lowercase())
+        .unwrap_or_default();
+    if !matches!(
+        ext.as_str(),
+        "png" | "jpg" | "jpeg" | "webp" | "mp4" | "m4a" | "wav"
+    ) {
+        return Err(format!("Unsupported output file extension '.{ext}'"));
+    }
     Ok(())
 }
 
@@ -1032,6 +1076,15 @@ async fn save_settings(
     state: State<'_, AppState>,
     settings: AppSettings,
 ) -> Result<AppSettings, String> {
+    if let Some(ref dir_str) = settings.default_save_dir {
+        let trimmed = dir_str.trim();
+        if !trimmed.is_empty() {
+            let p = PathBuf::from(trimmed);
+            if p.parent().is_none() {
+                return Err("Default save folder cannot be a filesystem root".into());
+            }
+        }
+    }
     let path = default_settings_path().map_err(|e| e.to_string())?;
     save_settings_to(&path, &settings).map_err(|e| e.to_string())?;
     {
@@ -1589,6 +1642,14 @@ fn verify_preview_path(state: &AppState, path: &str) -> Result<PathBuf, String> 
     if !target.is_file() {
         return Err("Video file no longer exists on disk".into());
     }
+    let ext = target
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(|s| s.to_ascii_lowercase())
+        .unwrap_or_default();
+    if ext != "mp4" {
+        return Err("Only .mp4 video files can be previewed".into());
+    }
     let canon = std::fs::canonicalize(&target).map_err(|e| format!("Invalid video path: {e}"))?;
 
     // Allow previewing files strictly inside staging OR the user's save directory / Desktop
@@ -1748,28 +1809,61 @@ fn list_saved_recordings(state: State<'_, AppState>) -> Result<Vec<OrphanedRecor
 }
 
 #[tauri::command]
-fn reveal_in_finder(path: String) -> Result<(), String> {
+fn reveal_in_finder(state: State<'_, AppState>, path: String) -> Result<(), String> {
     let target = PathBuf::from(&path);
     if !target.exists() {
         return Err("File not found on disk".into());
     }
+    let canon = std::fs::canonicalize(&target).map_err(|e| format!("Invalid file path: {e}"))?;
+
+    let in_staging = StagingManager::default_dir()
+        .ok()
+        .and_then(|m| std::fs::canonicalize(m.dir()).ok())
+        .map(|d| canon.starts_with(&d))
+        .unwrap_or(false);
+    let in_save_dir = {
+        let settings = state.settings.lock().map_err(|e| e.to_string())?;
+        let dir = resolve_existing_dir(settings.default_save_dir.as_deref());
+        std::fs::canonicalize(dir)
+            .map(|d| canon.starts_with(&d))
+            .unwrap_or(false)
+    };
+    let in_known_capture = state
+        .capture_metas
+        .lock()
+        .ok()
+        .map(|metas| {
+            metas
+                .iter()
+                .filter_map(|m| m.source_path.as_deref())
+                .filter_map(|p| std::fs::canonicalize(p).ok())
+                .any(|p| p == canon)
+        })
+        .unwrap_or(false);
+
+    if !in_staging && !in_save_dir && !in_known_capture {
+        return Err("Refusing to reveal path outside staging or configured save folder".into());
+    }
+
     #[cfg(target_os = "macos")]
     {
         std::process::Command::new("open")
-            .args(["-R", &path])
+            .arg("-R")
+            .arg(&canon)
             .status()
             .map_err(|e| format!("Failed to reveal in Finder: {e}"))?;
     }
     #[cfg(target_os = "windows")]
     {
         std::process::Command::new("explorer")
-            .arg(format!("/select,{path}"))
+            .arg("/select,")
+            .arg(&canon)
             .status()
             .map_err(|e| format!("Failed to reveal in Explorer: {e}"))?;
     }
     #[cfg(target_os = "linux")]
     {
-        let dir = target.parent().unwrap_or(Path::new("."));
+        let dir = canon.parent().unwrap_or(Path::new("."));
         std::process::Command::new("xdg-open")
             .arg(dir)
             .status()
@@ -1887,7 +1981,7 @@ fn show_recording_frame(
         return Ok(());
     }
 
-    let encoded_label = label.replace(' ', "%20");
+    let encoded_label = encode_query_value(&label);
     let url = WebviewUrl::App(PathBuf::from(format!(
         "index.html?mode=guide&label={encoded_label}"
     )));
@@ -1998,7 +2092,7 @@ fn open_region_picker(
     }
 
     close_region_picker_window(&app);
-    let fm = framing_mode.unwrap_or_else(|| "custom_region".to_string());
+    let fm = encode_query_value(&framing_mode.unwrap_or_else(|| "custom_region".to_string()));
     let auto_flag = if auto_start.unwrap_or(false) { 1 } else { 0 };
     let off = offset_ratio.unwrap_or(0.0);
     let url = WebviewUrl::App(PathBuf::from(format!(
@@ -2273,26 +2367,40 @@ pub fn run() {
                                     .and_then(|v| v.to_str().ok())
                                     .and_then(|s| s.strip_prefix("bytes="))
                                 {
-                                    let parts: Vec<&str> = range_hdr.split('-').collect();
-                                    let s = parts
-                                        .first()
-                                        .and_then(|v| v.parse::<u64>().ok())
-                                        .unwrap_or(0)
-                                        .min(total - 1);
-                                    let requested_end = parts
-                                        .get(1)
-                                        .and_then(|v| v.parse::<u64>().ok())
-                                        .unwrap_or(total - 1)
-                                        .min(total - 1);
-                                    let capped_end =
-                                        requested_end.min(s.saturating_add(MAX_RANGE_CHUNK - 1));
-                                    (s, capped_end.max(s), true)
+                                    let first_range = range_hdr.split(',').next().unwrap_or("");
+                                    let parts: Vec<&str> = first_range.split('-').collect();
+                                    if parts.first().map(|s| s.is_empty()).unwrap_or(true) {
+                                        // Suffix range: bytes=-N
+                                        let suffix = parts
+                                            .get(1)
+                                            .and_then(|v| v.parse::<u64>().ok())
+                                            .unwrap_or(MAX_RANGE_CHUNK)
+                                            .min(total)
+                                            .min(MAX_RANGE_CHUNK);
+                                        let s = total.saturating_sub(suffix);
+                                        (s, total - 1, true)
+                                    } else {
+                                        let s = parts
+                                            .first()
+                                            .and_then(|v| v.parse::<u64>().ok())
+                                            .unwrap_or(0)
+                                            .min(total - 1);
+                                        let requested_end = parts
+                                            .get(1)
+                                            .and_then(|v| v.parse::<u64>().ok())
+                                            .unwrap_or(total - 1)
+                                            .min(total - 1);
+                                        let capped_end = requested_end
+                                            .min(s.saturating_add(MAX_RANGE_CHUNK - 1));
+                                        (s, capped_end.max(s), true)
+                                    }
                                 } else {
-                                    (0, (total - 1).min(MAX_RANGE_CHUNK - 1), total > MAX_RANGE_CHUNK)
+                                    // Non-Range GET must return 200 OK (RFC 9110) for WebView2/WebKitGTK compatibility
+                                    (0, total - 1, false)
                                 };
 
                                 let len = (end - start + 1) as usize;
-                                let mut buf = Vec::with_capacity(len);
+                                let mut buf = Vec::with_capacity(len.min(MAX_RANGE_CHUNK as usize));
                                 if file.seek(SeekFrom::Start(start)).is_ok()
                                     && file.take(len as u64).read_to_end(&mut buf).is_ok()
                                 {
@@ -2300,6 +2408,7 @@ pub fn run() {
                                         .status(if is_partial { 206 } else { 200 })
                                         .header("Content-Type", "video/mp4")
                                         .header("Accept-Ranges", "bytes")
+                                        .header("Content-Length", buf.len().to_string())
                                         .header("Access-Control-Allow-Origin", "*");
                                     if is_partial {
                                         builder = builder.header(
@@ -2307,7 +2416,9 @@ pub fn run() {
                                             format!("bytes {start}-{end}/{total}"),
                                         );
                                     }
-                                    return builder.body(buf).unwrap();
+                                    return builder
+                                        .body(buf)
+                                        .unwrap_or_else(|_| tauri::http::Response::new(Vec::new()));
                                 }
                             }
                         }
@@ -2318,7 +2429,7 @@ pub fn run() {
                     .header("Content-Type", "text/plain")
                     .header("Access-Control-Allow-Origin", "*")
                     .body(b"preview video not found".to_vec())
-                    .unwrap();
+                    .unwrap_or_else(|_| tauri::http::Response::new(Vec::new()));
             }
 
             let png_bytes: Option<Vec<u8>> = if path == "/active" {
@@ -2352,13 +2463,13 @@ pub fn run() {
                     .header("Cache-Control", "no-store")
                     .header("Access-Control-Allow-Origin", "*")
                     .body(bytes)
-                    .unwrap(),
+                    .unwrap_or_else(|_| tauri::http::Response::new(Vec::new())),
                 None => tauri::http::Response::builder()
                     .status(404)
                     .header("Content-Type", "text/plain")
                     .header("Access-Control-Allow-Origin", "*")
                     .body(b"frame not found".to_vec())
-                    .unwrap(),
+                    .unwrap_or_else(|_| tauri::http::Response::new(Vec::new())),
             }
         })
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())

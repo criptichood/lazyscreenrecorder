@@ -278,10 +278,10 @@ func computeNormalizedAudioLevel(from sampleBuffer: CMSampleBuffer, gain: Float 
         return (0, -60)
     }
     let asbd = asbdPtr.pointee
-    var length = 0
+    var contiguousLength = 0
     var dataPtr: UnsafeMutablePointer<Int8>?
-    guard CMBlockBufferGetDataPointer(blockBuf, atOffset: 0, lengthAtOffsetOut: nil, totalLengthOut: &length, dataPointerOut: &dataPtr) == kCMBlockBufferNoErr,
-          let ptr = dataPtr, length >= 4 else {
+    guard CMBlockBufferGetDataPointer(blockBuf, atOffset: 0, lengthAtOffsetOut: &contiguousLength, totalLengthOut: nil, dataPointerOut: &dataPtr) == kCMBlockBufferNoErr,
+          let ptr = dataPtr, contiguousLength >= 4 else {
         return (0, -60)
     }
 
@@ -291,7 +291,7 @@ func computeNormalizedAudioLevel(from sampleBuffer: CMSampleBuffer, gain: Float 
     var count = 0
 
     if isFloat && bits == 32 {
-        let total = min(length / 4, 2048)
+        let total = min(contiguousLength / 4, 2048)
         let fptr = UnsafeRawPointer(ptr).assumingMemoryBound(to: Float.self)
         for i in 0..<total {
             let s = Double(fptr[i]) * Double(gain)
@@ -301,7 +301,7 @@ func computeNormalizedAudioLevel(from sampleBuffer: CMSampleBuffer, gain: Float 
             }
         }
     } else if !isFloat && bits == 16 {
-        let total = min(length / 2, 2048)
+        let total = min(contiguousLength / 2, 2048)
         let iptr = UnsafeRawPointer(ptr).assumingMemoryBound(to: Int16.self)
         for i in 0..<total {
             let s = (Double(iptr[i]) / 32768.0) * Double(gain)
@@ -309,7 +309,7 @@ func computeNormalizedAudioLevel(from sampleBuffer: CMSampleBuffer, gain: Float 
             count += 1
         }
     } else if !isFloat && bits == 32 {
-        let total = min(length / 4, 2048)
+        let total = min(contiguousLength / 4, 2048)
         let iptr = UnsafeRawPointer(ptr).assumingMemoryBound(to: Int32.self)
         for i in 0..<total {
             let s = (Double(iptr[i]) / 2147483648.0) * Double(gain)
@@ -739,7 +739,7 @@ final class ScreenRecorderEngine: NSObject, SCStreamOutput, SCStreamDelegate, AV
         writerQueue.async { [weak self] in
             guard let self = self, !self.isPaused else { return }
             self.isPaused = true
-            self.pauseStartedAt = self.lastVideoPTS
+            self.pauseStartedAt = CMClockGetTime(CMClockGetHostTimeClock())
             self.pauseWallClock = Date()
             self.emitTelemetryNow()
         }
@@ -748,6 +748,14 @@ final class ScreenRecorderEngine: NSObject, SCStreamOutput, SCStreamDelegate, AV
     func resume() {
         writerQueue.async { [weak self] in
             guard let self = self, self.isPaused else { return }
+            if self.pauseStartedAt.isValid {
+                let nowHost = CMClockGetTime(CMClockGetHostTimeClock())
+                let delta = CMTimeSubtract(nowHost, self.pauseStartedAt)
+                if CMTimeGetSeconds(delta) > 0 {
+                    self.totalPausedOffset = CMTimeAdd(self.totalPausedOffset, delta)
+                }
+                self.pauseStartedAt = .invalid
+            }
             if let pStart = self.pauseWallClock {
                 self.totalPausedWallSecs += max(0, Date().timeIntervalSince(pStart))
                 self.pauseWallClock = nil
@@ -1031,6 +1039,31 @@ final class ScreenRecorderEngine: NSObject, SCStreamOutput, SCStreamDelegate, AV
         }
     }
 
+    // Handle OS-initiated stream termination (display disconnect, sleep, revoked permission)
+    func stream(_ stream: SCStream, didStopWithError error: any Error) {
+        writerQueue.async { [weak self] in
+            guard let self = self, !self.isStopping, !self.reportedFatalError else { return }
+            self.reportedFatalError = true
+            self.isStopping = true
+            self.telemetryTimer?.cancel()
+            self.telemetryTimer = nil
+            let errMsg = "Screen capture stopped by macOS: \(error.localizedDescription)"
+            self.writerFailureReason = errMsg
+            logDiagnostic(errMsg)
+            emitEvent([
+                "type": "error",
+                "message": errMsg,
+            ])
+            let mic = self.micSession
+            self.micSession = nil
+            self.stream = nil
+            DispatchQueue.global(qos: .utility).async {
+                mic?.stopRunning()
+                exit(2)
+            }
+        }
+    }
+
     // ScreenCaptureKit video & system audio callback
     func stream(_ stream: SCStream, didOutputSampleBuffer sampleBuffer: CMSampleBuffer, of type: SCStreamOutputType) {
         if isStopping || reportedFatalError { return }
@@ -1116,9 +1149,9 @@ final class ScreenRecorderEngine: NSObject, SCStreamOutput, SCStreamDelegate, AV
             guard w.status == .writing else { return }
             if let rebased = rebaseSampleBuffer(sampleBuffer, offset: totalPausedOffset) {
                 let bPts = CMSampleBufferGetPresentationTimeStamp(rebased)
-                // Ensure audio PTS is never older than firstPTS or >0.5s behind current video PTS
+                // Ensure audio PTS is never older than firstPTS or >0.5s behind current rebased video PTS
                 guard bPts.isValid, CMTimeCompare(bPts, firstPTS) >= 0 else { return }
-                if lastVideoPTS.isValid && (CMTimeGetSeconds(lastVideoPTS) - CMTimeGetSeconds(bPts)) > 0.5 {
+                if lastAppendedVideoPTS.isValid && (CMTimeGetSeconds(lastAppendedVideoPTS) - CMTimeGetSeconds(bPts)) > 0.5 {
                     droppedSysAudioBuffers += 1
                     return
                 }
@@ -1165,9 +1198,9 @@ final class ScreenRecorderEngine: NSObject, SCStreamOutput, SCStreamDelegate, AV
         guard w.status == .writing else { return }
         if let rebased = rebaseSampleBuffer(sampleBuffer, offset: totalPausedOffset) {
             let bPts = CMSampleBufferGetPresentationTimeStamp(rebased)
-            // Guard against USB mic clock drift or buffers behind current fragment/video clock
+            // Guard against USB mic clock drift or buffers behind current rebased video clock
             guard bPts.isValid, CMTimeCompare(bPts, firstPTS) >= 0 else { return }
-            if lastVideoPTS.isValid && (CMTimeGetSeconds(lastVideoPTS) - CMTimeGetSeconds(bPts)) > 0.5 {
+            if lastAppendedVideoPTS.isValid && (CMTimeGetSeconds(lastAppendedVideoPTS) - CMTimeGetSeconds(bPts)) > 0.5 {
                 droppedMicAudioBuffers += 1
                 return
             }
@@ -1306,12 +1339,10 @@ func exportCroppedVariant(
             for i in 0..<(simplified.count - 1) {
                 let a = simplified[i]
                 let b = simplified[i + 1]
-                let segLen = b.t - a.t
-                guard segLen > 0.0005 else { continue }
-                let segRange = CMTimeRange(
-                    start: CMTime(seconds: a.t, preferredTimescale: 600),
-                    duration: CMTime(seconds: segLen, preferredTimescale: 600)
-                )
+                let startT = CMTime(seconds: a.t, preferredTimescale: 600)
+                let endT = CMTime(seconds: b.t, preferredTimescale: 600)
+                guard CMTimeCompare(endT, startT) > 0 else { continue }
+                let segRange = CMTimeRangeFromTimeToTime(start: startT, end: endT)
                 layerInst.setTransformRamp(
                     fromStart: transformAt(a.pos),
                     toEnd: transformAt(b.pos),
@@ -1423,6 +1454,7 @@ case "record":
         sem.wait()
 
         // Read newline-delimited JSON commands from stdin
+        var stoppedCleanly = false
         while let line = readLine() {
             guard let d = line.data(using: .utf8),
                   let obj = try? JSONSerialization.jsonObject(with: d) as? [String: Any],
@@ -1442,6 +1474,7 @@ case "record":
             } else if cmd == "resume_follow" {
                 engine.setMouseFollowPaused(false)
             } else if cmd == "stop" {
+                stoppedCleanly = true
                 let stopSem = DispatchSemaphore(value: 0)
                 Task {
                     await engine.stop()
@@ -1450,6 +1483,15 @@ case "record":
                 stopSem.wait()
                 break
             }
+        }
+        // If parent closed stdin unexpectedly (EOF), still finalize the MP4 & motion sidecar cleanly
+        if !stoppedCleanly {
+            let stopSem = DispatchSemaphore(value: 0)
+            Task {
+                await engine.stop()
+                stopSem.signal()
+            }
+            stopSem.wait()
         }
     } else {
         emitEvent(["type": "error", "message": "macOS 13.0 or newer is required for screen recording"])

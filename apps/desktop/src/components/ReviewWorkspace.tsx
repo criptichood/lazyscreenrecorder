@@ -23,6 +23,7 @@ import {
 } from "lucide-react";
 
 import type { AppSettings, CompletedRecording, QualityPreset } from "../types";
+import { revealInFileManagerLabel } from "../platform";
 import { formatPlaybackTime, type VideoMotion } from "../videoMotion";
 import { VideoPlayer } from "./VideoPlayer";
 
@@ -431,7 +432,7 @@ export function ReviewWorkspace({
               className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] px-3 py-1.5 text-[11px] font-medium hover:bg-black/5 dark:hover:bg-white/5"
             >
               <FolderOpen className="h-3.5 w-3.5" />
-              Show in Finder
+              {revealInFileManagerLabel()}
             </button>
           )}
           <button

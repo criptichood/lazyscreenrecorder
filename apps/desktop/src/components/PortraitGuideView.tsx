@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { listen } from "@tauri-apps/api/event";
+import { subscribeTauriEvent } from "../platform";
 
 interface BoxRect {
   x: number;
@@ -55,21 +55,14 @@ export function PortraitGuideView({ initialLabel }: { initialLabel?: string }) {
   }, []);
 
   useEffect(() => {
-    let unLabel: (() => void) | null = null;
-    let unDual: (() => void) | null = null;
-    let unFollow: (() => void) | null = null;
-    listen<string>("guide-label", (e) => {
+    const unLabel = subscribeTauriEvent<string>("guide-label", (e) => {
       if (e.payload) setLabel(e.payload);
-    }).then((fn) => {
-      unLabel = fn;
     });
-    listen<DualGuideBounds>("guide-dual-bounds", (e) => {
+    const unDual = subscribeTauriEvent<DualGuideBounds>("guide-dual-bounds", (e) => {
       if (e.payload) setDualState(e.payload);
-    }).then((fn) => {
-      unDual = fn;
     });
     // Live cursor-follow offset from the native recorder helper ([-1, 1]).
-    listen<number>("guide-follow-offset", (e) => {
+    const unFollow = subscribeTauriEvent<number>("guide-follow-offset", (e) => {
       const ratio = e.payload;
       if (typeof ratio !== "number" || !Number.isFinite(ratio)) return;
       setDualState((prev) => {
@@ -81,13 +74,11 @@ export function PortraitGuideView({ initialLabel }: { initialLabel?: string }) {
         if (nextX === prev.mobile.x) return prev;
         return { ...prev, mobile: { ...prev.mobile, x: nextX } };
       });
-    }).then((fn) => {
-      unFollow = fn;
     });
     return () => {
-      if (unLabel) unLabel();
-      if (unDual) unDual();
-      if (unFollow) unFollow();
+      unLabel();
+      unDual();
+      unFollow();
     };
   }, []);
 

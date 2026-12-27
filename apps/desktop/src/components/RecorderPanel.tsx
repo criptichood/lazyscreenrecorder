@@ -1,6 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { listen } from "@tauri-apps/api/event";
+import {
+  defaultEncoderDisplayName,
+  lsrframeUrl,
+  revealInFileManagerLabel,
+  subscribeTauriEvent,
+  systemAudioDescription,
+} from "../platform";
 import {
   Columns2,
   Cpu,
@@ -39,6 +45,7 @@ import type {
 } from "../types";
 import type { VideoMotion } from "../videoMotion";
 import { CustomSelect } from "./CustomSelect";
+import { ErrorBoundary } from "./ErrorBoundary";
 import { RecordOptionsModal } from "./RecordOptionsModal";
 import { ReviewWorkspace, type LibraryPreviewItem } from "./ReviewWorkspace";
 import { ToggleSwitch } from "./ToggleSwitch";
@@ -76,6 +83,7 @@ const FRAMING_LABELS: Record<FramingMode, string> = {
 };
 
 interface RecorderPanelProps {
+  visible?: boolean;
   displays: DisplayInfo[];
   encoders: EncoderCapability[];
   settings: AppSettings;
@@ -98,6 +106,7 @@ function formatBytes(bytes: number): string {
 }
 
 export function RecorderPanel({
+  visible = true,
   displays,
   encoders,
   settings,
@@ -214,61 +223,45 @@ export function RecorderPanel({
   }, [selectedDisplayId, framingMode, selectedPresetId]);
 
   useEffect(() => {
-    let unTel: (() => void) | null = null;
-    let unDone: (() => void) | null = null;
-    let unFin: (() => void) | null = null;
-    let unFail: (() => void) | null = null;
-    let unMic: (() => void) | null = null;
-    let unRegion: (() => void) | null = null;
-
-    listen<RecordingTelemetry>("recording-telemetry", (e) => {
+    const unTel = subscribeTauriEvent<RecordingTelemetry>("recording-telemetry", (e) => {
       setTelemetry(e.payload);
-    }).then((fn) => {
-      unTel = fn;
     });
 
-    listen<MicMonitorSample>("mic-monitor-level", (e) => {
+    const unMic = subscribeTauriEvent<MicMonitorSample>("mic-monitor-level", (e) => {
       setMicMonitorSample(e.payload);
-    }).then((fn) => {
-      unMic = fn;
     });
 
-    listen<{ rect: Rect; auto_start?: boolean; offset_ratio?: number }>(
-      "recording-region-selected",
-      (e) => {
-        const { rect, auto_start, offset_ratio } = e.payload;
-        if (typeof offset_ratio === "number") {
-          setMobileOffsetRatio(offset_ratio);
-        }
-        setCustomRegion(rect);
-        if (auto_start) {
-          pendingAutoStartRef.current = { rect, offsetRatio: offset_ratio };
-          setAutoStartTrigger((n) => n + 1);
-        } else {
-          onToast(`Region ready: ${rect.width}×${rect.height}`);
-        }
-      },
-    ).then((fn) => {
-      unRegion = fn;
+    const unRegion = subscribeTauriEvent<{
+      rect: Rect;
+      auto_start?: boolean;
+      offset_ratio?: number;
+    }>("recording-region-selected", (e) => {
+      const { rect, auto_start, offset_ratio } = e.payload;
+      if (typeof offset_ratio === "number") {
+        setMobileOffsetRatio(offset_ratio);
+      }
+      setCustomRegion(rect);
+      if (auto_start) {
+        pendingAutoStartRef.current = { rect, offsetRatio: offset_ratio };
+        setAutoStartTrigger((n) => n + 1);
+      } else {
+        onToast(`Region ready: ${rect.width}×${rect.height}`);
+      }
     });
 
-    listen("recording-finalizing", () => {
+    const unFin = subscribeTauriEvent("recording-finalizing", () => {
       setFinalizing(true);
-    }).then((fn) => {
-      unFin = fn;
     });
 
-    listen<string>("recording-failed", (e) => {
+    const unFail = subscribeTauriEvent<string>("recording-failed", (e) => {
       setFinalizing(false);
       setTelemetry(null);
       setShowGuide(false);
       void refreshOrphans();
       onToast(e.payload || "Recording stopped with an error");
-    }).then((fn) => {
-      unFail = fn;
     });
 
-    listen<CompletedRecording>("recording-completed", (e) => {
+    const unDone = subscribeTauriEvent<CompletedRecording>("recording-completed", (e) => {
       setFinalizing(false);
       setTelemetry(null);
       setCompleted(e.payload);
@@ -280,23 +273,21 @@ export function RecorderPanel({
           ? "Dual Mode master ready — review & export Desktop + Mobile"
           : "Recording ready to save",
       );
-    }).then((fn) => {
-      unDone = fn;
     });
 
     return () => {
-      if (unTel) unTel();
-      if (unFin) unFin();
-      if (unFail) unFail();
-      if (unMic) unMic();
-      if (unRegion) unRegion();
-      if (unDone) unDone();
+      unTel();
+      unFin();
+      unFail();
+      unMic();
+      unRegion();
+      unDone();
     };
   }, [onToast, refreshOrphans]);
 
   // Pre-record live microphone tester: automatically monitors the selected mic BEFORE recording starts
   useEffect(() => {
-    if (captureMic && telemetry === null) {
+    if (visible && captureMic && telemetry === null) {
       void invoke("start_mic_monitor", {
         deviceId: selectedMicId || null,
         gain: micGain,
@@ -308,13 +299,13 @@ export function RecorderPanel({
       void invoke("stop_mic_monitor").catch(() => {});
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [captureMic, selectedMicId, telemetry === null]);
+  }, [visible, captureMic, selectedMicId, telemetry === null]);
 
   useEffect(() => {
-    if (captureMic && telemetry === null) {
+    if (visible && captureMic && telemetry === null) {
       void invoke("update_mic_monitor_gain", { gain: micGain }).catch(() => {});
     }
-  }, [micGain, captureMic, telemetry]);
+  }, [visible, micGain, captureMic, telemetry]);
 
   // Only show the passive click-through live guide while configuring if the user explicitly
   // toggles "Show Live Guides" ON. (When clicking Resize Frame or Start Recording, the
@@ -322,8 +313,8 @@ export function RecorderPanel({
   useEffect(() => {
     if (telemetry !== null) return; // Recording-in-progress owns the live guide
     const disp = displays.find((d) => d.id === selectedDisplayId) ?? displays[0];
-    if (!disp || !showGuide) {
-      void invoke("hide_portrait_guide");
+    if (!visible || !disp || !showGuide) {
+      void invoke("hide_portrait_guide").catch(() => {});
       return;
     }
 
@@ -332,7 +323,7 @@ export function RecorderPanel({
         displayId: disp.id,
         offsetRatio: mobileOffsetRatio,
         outerRect: customRegion,
-      });
+      }).catch(() => {});
     } else if (framingMode === "portrait9x16") {
       const lw = disp.logical_bounds.width;
       const lh = disp.logical_bounds.height;
@@ -346,21 +337,26 @@ export function RecorderPanel({
         displayId: disp.id,
         rect,
         label: "Portrait 9:16 Recording Area",
-      });
+      }).catch(() => {});
     } else if (framingMode === "custom_region" && customRegion) {
       void invoke("show_recording_frame", {
         displayId: disp.id,
         rect: customRegion,
         label: `Custom Region (${customRegion.width}×${customRegion.height})`,
-      });
+      }).catch(() => {});
     } else {
-      void invoke("hide_portrait_guide");
+      void invoke("hide_portrait_guide").catch(() => {});
     }
-  }, [framingMode, showGuide, selectedDisplayId, mobileOffsetRatio, customRegion, displays, telemetry]);
+  }, [visible, framingMode, showGuide, selectedDisplayId, mobileOffsetRatio, customRegion, displays, telemetry]);
 
+  const countdownTimerRef = useRef<number | null>(null);
   useEffect(() => {
     return () => {
-      void invoke("hide_portrait_guide");
+      if (countdownTimerRef.current) {
+        window.clearInterval(countdownTimerRef.current);
+        countdownTimerRef.current = null;
+      }
+      void invoke("hide_portrait_guide").catch(() => {});
     };
   }, []);
 
@@ -535,20 +531,26 @@ export function RecorderPanel({
       void beginCaptureNow(overrideRect, overrideOffset);
       return;
     }
+    if (countdownTimerRef.current) {
+      window.clearInterval(countdownTimerRef.current);
+    }
     let count = 3;
     setCountdownLeft(count);
-    void invoke("show_countdown_overlay", { displayId: activeDisplay.id, value: count });
-    const timer = window.setInterval(() => {
+    void invoke("show_countdown_overlay", { displayId: activeDisplay.id, value: count }).catch(() => {});
+    countdownTimerRef.current = window.setInterval(() => {
       count -= 1;
       if (count <= 0) {
-        window.clearInterval(timer);
+        if (countdownTimerRef.current) {
+          window.clearInterval(countdownTimerRef.current);
+          countdownTimerRef.current = null;
+        }
         setCountdownLeft(null);
-        void invoke("hide_countdown_overlay").then(() =>
-          beginCaptureNow(overrideRect, overrideOffset),
-        );
+        void invoke("hide_countdown_overlay")
+          .catch(() => {})
+          .then(() => beginCaptureNow(overrideRect, overrideOffset));
       } else {
         setCountdownLeft(count);
-        void invoke("show_countdown_overlay", { displayId: activeDisplay.id, value: count });
+        void invoke("show_countdown_overlay", { displayId: activeDisplay.id, value: count }).catch(() => {});
       }
     }, 1000);
   };
@@ -601,7 +603,7 @@ export function RecorderPanel({
           height: activeDisplay?.physical_height ?? 1080,
           fps,
           size_bytes: item.size_bytes,
-          active_encoder: encoders[0]?.display_name ?? "VideoToolbox H.264 (Hardware)",
+          active_encoder: encoders[0]?.display_name ?? defaultEncoderDisplayName(),
           is_dual_mode: true,
           follow_mouse: item.has_motion ?? false,
         });
@@ -731,10 +733,7 @@ export function RecorderPanel({
     }
   };
 
-  const previewUrl =
-    navigator.userAgent.includes("Windows")
-      ? `http://lsrframe.localhost/staging-video?t=${previewNonce}`
-      : `lsrframe://localhost/staging-video?t=${previewNonce}`;
+  const previewUrl = lsrframeUrl("/staging-video", previewNonce);
 
   // Load the mouse-follow motion timeline for the staged preview so the 9:16 player
   // animates the crop exactly like the GPU export will.
@@ -787,28 +786,30 @@ export function RecorderPanel({
           }`}
         >
           {showReview ? (
-            <ReviewWorkspace
-              completed={completed}
-              previewingItem={previewingItem}
-              previewUrl={previewUrl}
-              previewMotion={previewMotion}
-              mobileOffsetRatio={mobileOffsetRatio}
-              onMobileOffsetRatioChange={setMobileOffsetRatio}
-              settings={settings}
-              activePreset={activePreset}
-              exportingDual={exportingDual}
-              onExportVariant={(variant) => void handleExportSingleVariant(variant)}
-              onExportDual={() => void handleExportDual()}
-              onSaveRecording={(videoPath, audioPath, forceDialog) =>
-                void handleSaveRecording(videoPath, audioPath, forceDialog)
-              }
-              onDiscard={(path) => void handleDiscard(path)}
-              onRevealInFinder={handleRevealInFinder}
-              onOpenDetached={(crop, title, path) => void openDetachedPlayer(crop, title, path)}
-              onClosePreview={() => setPreviewingItem(null)}
-              onNewRecording={() => setRecordOptionsOpen(true)}
-              onToast={onToast}
-            />
+            <ErrorBoundary>
+              <ReviewWorkspace
+                completed={completed}
+                previewingItem={previewingItem}
+                previewUrl={previewUrl}
+                previewMotion={previewMotion}
+                mobileOffsetRatio={mobileOffsetRatio}
+                onMobileOffsetRatioChange={setMobileOffsetRatio}
+                settings={settings}
+                activePreset={activePreset}
+                exportingDual={exportingDual}
+                onExportVariant={(variant) => void handleExportSingleVariant(variant)}
+                onExportDual={() => void handleExportDual()}
+                onSaveRecording={(videoPath, audioPath, forceDialog) =>
+                  void handleSaveRecording(videoPath, audioPath, forceDialog)
+                }
+                onDiscard={(path) => void handleDiscard(path)}
+                onRevealInFinder={handleRevealInFinder}
+                onOpenDetached={(crop, title, path) => void openDetachedPlayer(crop, title, path)}
+                onClosePreview={() => setPreviewingItem(null)}
+                onNewRecording={() => setRecordOptionsOpen(true)}
+                onToast={onToast}
+              />
+            </ErrorBoundary>
           ) : (
             <>
         <div className="flex flex-wrap items-end justify-between gap-4">
@@ -1238,9 +1239,9 @@ export function RecorderPanel({
               <div className="flex items-center gap-2.5">
                 <Volume2 className="h-4 w-4 text-sky-500" />
                 <div>
-                  <div className="font-medium">System Audio (macOS 13+)</div>
+                  <div className="font-medium">System Audio</div>
                   <div className="text-[11px] text-[var(--text-muted)]">
-                    Captures app/browser audio via ScreenCaptureKit
+                    {systemAudioDescription()}
                   </div>
                 </div>
               </div>
@@ -1617,7 +1618,7 @@ export function RecorderPanel({
                           )
                         }
                         className="inline-flex items-center justify-center gap-1 rounded-lg border border-[var(--border-subtle)] px-2.5 py-1.5 text-[11px] font-medium hover:bg-black/5 dark:hover:bg-white/5"
-                        title="Show in Finder"
+                        title={revealInFileManagerLabel()}
                       >
                         <FolderOpen className="h-3.5 w-3.5" />
                       </button>

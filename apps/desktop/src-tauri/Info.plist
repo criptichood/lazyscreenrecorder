@@ -2,8 +2,12 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+  <key>LSMinimumSystemVersion</key>
+  <string>13.0</string>
   <key>NSMicrophoneUsageDescription</key>
   <string>LazyScreenRecorder uses your selected microphone to record voiceover audio alongside screen recordings.</string>
+  <key>NSScreenCaptureUsageDescription</key>
+  <string>LazyScreenRecorder captures your screen for screenshots, annotation, and video recording.</string>
   <key>NSSupportsAutomaticGraphicsSwitching</key>
   <true/>
 </dict>
