@@ -1,6 +1,16 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { Clock, Film, FolderOpen, Play, Plus, RefreshCw } from "lucide-react";
+import {
+  Clock,
+  FolderOpen,
+  PanelLeftClose,
+  PanelLeftOpen,
+  Play,
+  Plus,
+  RefreshCw,
+  Search,
+  X,
+} from "lucide-react";
 
 import { lsrframeUrl } from "../platform";
 import type {
@@ -13,6 +23,7 @@ import type {
   QualityPreset,
 } from "../types";
 import type { VideoMotion } from "../videoMotion";
+import { FakeAppArt } from "./PreviewArt";
 import { ReviewWorkspace, type LibraryPreviewItem } from "./ReviewWorkspace";
 
 export interface LibraryTarget {
@@ -31,21 +42,28 @@ interface LibraryWorkspaceProps {
   onNewRecording: () => void;
 }
 
-function modeBadgeForFilename(name: string): { label: string; cls: string } {
+function modeBadgeForFilename(name: string): { label: string; kind: string } {
   const lower = name.toLowerCase();
   if (lower.includes("portrait") || lower.includes("mobile")) {
-    return { label: "Portrait", cls: "bg-rose-500/15 text-rose-500 dark:text-rose-300" };
+    return { label: "Portrait", kind: "portrait" };
   }
   if (lower.includes("region")) {
-    return { label: "Region", cls: "bg-sky-500/15 text-sky-400" };
+    return { label: "Region", kind: "region" };
   }
   if (lower.includes("landscape") || lower.includes("desktop")) {
-    return { label: "Landscape", cls: "bg-slate-500/15 text-[var(--text-muted)]" };
+    return { label: "Landscape", kind: "landscape" };
   }
   if (lower.includes("dual")) {
-    return { label: "Dual", cls: "bg-violet-500/15 text-violet-400" };
+    return { label: "Dual", kind: "dual" };
   }
-  return { label: "Video", cls: "bg-slate-500/15 text-[var(--text-muted)]" };
+  return { label: "Video", kind: "video" };
+}
+
+function thumbVariantForKind(kind: string, index: number): string {
+  if (kind === "dual") return index % 2 === 0 ? "library" : "violet";
+  if (kind === "region") return "blue";
+  if (kind === "portrait") return "rose";
+  return index % 2 === 0 ? "violet" : "rose";
 }
 
 function formatBytes(bytes: number): string {
@@ -97,6 +115,8 @@ export function LibraryWorkspace({
   const [mobileOffsetRatio, setMobileOffsetRatio] = useState(0);
   const [applyingTarget, setApplyingTarget] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
+  const [drawerCollapsed, setDrawerCollapsed] = useState(false);
+  const [search, setSearch] = useState("");
   const handledTargetNonceRef = useRef(0);
 
   const refreshLibrary = useCallback(async () => {
@@ -370,55 +390,82 @@ export function LibraryWorkspace({
   const activeDisplay = displays.find((d) => d.is_primary) ?? displays[0];
   const activePreset = defaultPresetForDisplay(activeDisplay);
   const currentList = tab === "staged" ? staged : saved;
+  const filteredList = currentList.filter((item) => {
+    const query = search.trim().toLowerCase();
+    if (!query) return true;
+    return `${item.filename} ${modeBadgeForFilename(item.filename).label}`
+      .toLowerCase()
+      .includes(query);
+  });
 
   return (
-    <div className="flex min-h-0 flex-1 overflow-hidden">
-      <aside className="flex w-64 shrink-0 flex-col border-r border-[var(--border-subtle)] bg-[var(--surface-panel)] xl:w-72">
-        <div className="flex items-center justify-between gap-2 border-b border-[var(--border-subtle)] px-3 py-2.5">
-          <div className="inline-flex rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-bg)] p-0.5 text-[11px]">
+    <div className="lsr-library-root">
+      <div className={`library-layout ${drawerCollapsed ? "is-drawer-collapsed" : ""}`}>
+        <aside className="clip-drawer glass-panel" aria-label="Clip browser">
+          <div className="drawer-header">
+            <div className="segmented segmented-tabs" role="tablist" aria-label="Library source">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={tab === "staged"}
+                className={tab === "staged" ? "is-active" : ""}
+                onClick={() => switchTab("staged")}
+              >
+                Staged <span>{staged.length}</span>
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={tab === "saved"}
+                className={tab === "saved" ? "is-active" : ""}
+                onClick={() => switchTab("saved")}
+              >
+                Saved <span>{saved.length}</span>
+              </button>
+            </div>
             <button
               type="button"
-              onClick={() => switchTab("staged")}
-              className={`rounded-md px-2.5 py-1 font-medium transition ${
-                tab === "staged"
-                  ? "bg-[var(--surface-panel)] text-[var(--text-primary)] shadow-xs"
-                  : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
-              }`}
+              className="icon-button"
+              title="Collapse clip browser"
+              aria-label="Collapse clip browser"
+              onClick={() => setDrawerCollapsed(true)}
             >
-              Staged ({staged.length})
-            </button>
-            <button
-              type="button"
-              onClick={() => switchTab("saved")}
-              className={`rounded-md px-2.5 py-1 font-medium transition ${
-                tab === "saved"
-                  ? "bg-[var(--surface-panel)] text-[var(--text-primary)] shadow-xs"
-                  : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
-              }`}
-            >
-              Saved ({saved.length})
+              <PanelLeftClose className="h-3.5 w-3.5" />
             </button>
           </div>
-          <button
-            type="button"
-            onClick={() => void refreshLibrary()}
-            title="Refresh library"
-            className="rounded-lg p-1.5 text-[var(--text-muted)] hover:bg-black/5 dark:hover:bg-white/10"
-          >
-            <RefreshCw className={`h-3.5 w-3.5 ${refreshing ? "animate-spin" : ""}`} />
-          </button>
-        </div>
 
-        <div className="min-h-0 flex-1 overflow-y-auto p-2.5">
-          {currentList.length === 0 ? (
-            <div className="px-3 py-10 text-center text-[11px] leading-relaxed text-[var(--text-muted)]">
-              {tab === "staged"
-                ? "No recordings waiting for review."
-                : "No saved recordings in your save folder yet."}
-            </div>
-          ) : (
-            <div className="flex flex-col gap-1.5">
-              {currentList.map((item) => {
+          <label className="search-field">
+            <Search className="h-3.5 w-3.5" />
+            <input
+              type="search"
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
+              placeholder="Search clips"
+              autoComplete="off"
+            />
+            {search && (
+              <button
+                type="button"
+                className="lsr-drawer-search-clear"
+                aria-label="Clear search"
+                onClick={() => setSearch("")}
+              >
+                <X className="h-3 w-3" />
+              </button>
+            )}
+          </label>
+
+          <div className="clip-list">
+            {filteredList.length === 0 ? (
+              <div className="clip-empty">
+                {search.trim()
+                  ? "No clips match this search. Try another name or switch tabs."
+                  : tab === "staged"
+                    ? "No recordings waiting for review. Stop a recording to see it here."
+                    : "No saved recordings in your save folder yet."}
+              </div>
+            ) : (
+              filteredList.map((item, index) => {
                 const badge = modeBadgeForFilename(item.filename);
                 const selected = selectedPath === item.path;
                 return (
@@ -426,48 +473,68 @@ export function LibraryWorkspace({
                     key={item.path}
                     type="button"
                     onClick={() => void selectItem(item, tab === "staged")}
-                    className={`flex w-full flex-col gap-1.5 rounded-lg border px-2.5 py-2 text-left transition ${
-                      selected
-                        ? "border-rose-500 bg-rose-500/10"
-                        : "border-transparent bg-[var(--surface-bg)] hover:border-[var(--border-subtle)]"
-                    }`}
+                    className={`clip-card ${selected ? "is-selected" : ""}`}
                   >
-                    <div className="flex items-center justify-between gap-2">
-                      <span className={`rounded px-1.5 py-0.5 text-[9px] font-semibold ${badge.cls}`}>
-                        {badge.label}
+                    <span className="clip-thumb">
+                      <FakeAppArt variant={thumbVariantForKind(badge.kind, index)} />
+                    </span>
+                    <span className="clip-copy">
+                      <span className="clip-title-row">
+                        <span className={`clip-kind kind-${badge.kind}`}>{badge.label}</span>
+                        <span className="clip-size">{formatBytes(item.size_bytes)}</span>
                       </span>
-                      <span className="font-mono text-[10px] text-[var(--text-muted)]">
-                        {formatBytes(item.size_bytes)}
+                      <span className="clip-name" title={item.filename}>
+                        {item.filename}
                       </span>
-                    </div>
-                    <div className="truncate font-mono text-[11px]" title={item.filename}>
-                      {item.filename}
-                    </div>
-                    <div className="flex items-center gap-1 text-[10px] text-[var(--text-muted)]">
-                      <Clock className="h-2.5 w-2.5" />
-                      {formatDate(item.modified_epoch_secs)}
-                    </div>
+                      <span className="clip-sub">
+                        <Clock className="h-2.5 w-2.5" />
+                        <span>
+                          {formatDate(item.modified_epoch_secs)} ·{" "}
+                          {tab === "staged" ? "Waiting for review" : "Saved"}
+                        </span>
+                      </span>
+                    </span>
                   </button>
                 );
-              })}
-            </div>
-          )}
-        </div>
+              })
+            )}
+          </div>
 
-        <div className="border-t border-[var(--border-subtle)] p-3">
+          <div className="drawer-footer">
+            <div className="lsr-drawer-footer-row">
+              <button
+                type="button"
+                className="icon-button"
+                title="Refresh library"
+                aria-label="Refresh library"
+                onClick={() => void refreshLibrary()}
+              >
+                <RefreshCw className={`h-3.5 w-3.5 ${refreshing ? "animate-spin" : ""}`} />
+              </button>
+              <button
+                type="button"
+                className="button button-primary button-full"
+                onClick={onNewRecording}
+              >
+                <Plus className="h-3.5 w-3.5" />
+                New recording
+              </button>
+            </div>
+          </div>
+        </aside>
+
+        <div className="library-main">
           <button
             type="button"
-            onClick={onNewRecording}
-            className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg bg-rose-600 px-3 py-2 text-xs font-semibold text-white hover:bg-rose-500"
+            className="drawer-reopen glass-float"
+            aria-label="Show clip browser"
+            title="Show clips"
+            onClick={() => setDrawerCollapsed(false)}
           >
-            <Plus className="h-3.5 w-3.5" />
-            New Recording
+            <PanelLeftOpen className="h-3.5 w-3.5" />
+            <span>Clips</span>
           </button>
-        </div>
-      </aside>
 
-      <div className="min-h-0 flex-1 overflow-y-auto px-5 py-5">
-        <div className="mx-auto w-full max-w-[1280px]">
           {completed || previewingItem ? (
             <ReviewWorkspace
               completed={completed}
@@ -490,24 +557,33 @@ export function LibraryWorkspace({
               onNewRecording={onNewRecording}
             />
           ) : (
-            <div className="flex min-h-[420px] flex-col items-center justify-center gap-4 rounded-xl border border-dashed border-[var(--border-subtle)] bg-[var(--surface-panel)] p-10 text-center">
-              <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-rose-600/15 text-rose-500">
-                <Film className="h-6 w-6" />
-              </div>
-              <div className="space-y-1">
-                <div className="text-sm font-semibold">Your recordings appear here</div>
-                <p className="max-w-sm text-xs leading-relaxed text-[var(--text-muted)]">
-                  Stop a recording to review it, or choose a staged or saved clip from the list.
+            <section className="preview-shell glass-panel lsr-preview-empty">
+              <span className="lsr-preview-empty-icon">
+                <Play className="h-5 w-5" />
+              </span>
+              <div>
+                <h2>Your recordings appear here</h2>
+                <p className="mt-1">
+                  Stop a recording to review and export it, or choose a staged or saved clip from
+                  the list.
                 </p>
               </div>
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center justify-center gap-2">
                 <button
                   type="button"
                   onClick={onNewRecording}
-                  className="inline-flex items-center gap-1.5 rounded-lg bg-rose-600 px-4 py-2 text-xs font-semibold text-white hover:bg-rose-500"
+                  className="button button-primary button-small"
                 >
-                  <Play className="h-3.5 w-3.5" />
-                  Start Recording
+                  <Plus className="h-3.5 w-3.5" />
+                  New recording
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setDrawerCollapsed(false)}
+                  className="button button-glass button-small"
+                >
+                  <PanelLeftOpen className="h-3.5 w-3.5" />
+                  Browse clips
                 </button>
                 <button
                   type="button"
@@ -516,13 +592,13 @@ export function LibraryWorkspace({
                       path: settings.default_save_dir ?? "",
                     }).catch(() => onToast("Choose a save folder in Settings first"))
                   }
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] px-3 py-2 text-xs font-medium hover:bg-black/5 dark:hover:bg-white/5"
+                  className="button button-glass button-small"
                 >
                   <FolderOpen className="h-3.5 w-3.5" />
-                  Open Save Folder
+                  Open save folder
                 </button>
               </div>
-            </div>
+            </section>
           )}
         </div>
       </div>

@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
+import { formatHotkeyLabel } from "../hotkey";
 import { lsrframeUrl, modShortcutLabel, subscribeTauriEvent } from "../platform";
 import {
   AlertTriangle,
@@ -16,7 +17,10 @@ import {
   Highlighter,
   Hash,
   Home,
+  Image as ImageIcon,
   Library,
+  Lock,
+  Maximize2,
   Monitor,
   MousePointer2,
   Pencil,
@@ -26,6 +30,7 @@ import {
   Scissors,
   Settings,
   ShieldAlert,
+  ShieldCheck,
   Square,
   Trash2,
   Type,
@@ -75,8 +80,12 @@ import type {
   CaptureMeta,
   CompletedRecording,
   ImageExportFormat,
+  McpPendingApproval,
+  McpServerStatus,
+  McpStateSnapshot,
   Point,
   Rect,
+  ServiceStatus,
   ToolId,
 } from "../types";
 import { ErrorBoundary } from "./ErrorBoundary";
@@ -88,12 +97,30 @@ import { SettingsDialog, type SettingsTab } from "./SettingsDialog";
 
 type WorkspaceView = "home" | "snip" | "record" | "library";
 
-const VIEW_META: Record<WorkspaceView, { label: string; subtitle: string }> = {
-  home: { label: "Home", subtitle: "Overview and quick actions" },
-  snip: { label: "Snip", subtitle: "Capture, annotate, and save an image" },
-  record: { label: "Record", subtitle: "Screen, framing, and audio setup" },
-  library: { label: "Library", subtitle: "Review, save, and export recordings" },
+const VIEW_META: Record<WorkspaceView, { kicker: string; label: string; subtitle: string }> = {
+  home: {
+    kicker: "STUDIO OVERVIEW",
+    label: "Home",
+    subtitle: "Everything local, ready to capture",
+  },
+  snip: {
+    kicker: "ANNOTATION STUDIO",
+    label: "Snip",
+    subtitle: "Capture, mark up, and export with precision",
+  },
+  record: {
+    kicker: "RECORDING CONSOLE",
+    label: "Record",
+    subtitle: "Frame the screen and monitor every detail",
+  },
+  library: {
+    kicker: "CLIP LIBRARY",
+    label: "Library",
+    subtitle: "Review, save, and export recordings",
+  },
 };
+
+const IS_MAC = navigator.userAgent.includes("Mac");
 
 const NAV_ITEMS: Array<{
   id: WorkspaceView;
@@ -224,6 +251,11 @@ export function AnnotationStudio() {
     y: number;
     target: CaptureMeta;
   } | null>(null);
+  const [mcpRail, setMcpRail] = useState({
+    enabled: false,
+    pending: false,
+    live: false,
+  });
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const stageRef = useRef<HTMLDivElement | null>(null);
@@ -289,9 +321,8 @@ export function AnnotationStudio() {
   const fitToStage = useCallback((imgW: number, imgH: number) => {
     const stage = stageRef.current;
     if (!stage || imgW <= 0 || imgH <= 0) return;
-    const pad = 64;
-    const availW = Math.max(200, stage.clientWidth - pad);
-    const availH = Math.max(200, stage.clientHeight - pad);
+    const availW = Math.max(200, stage.clientWidth - 128);
+    const availH = Math.max(200, stage.clientHeight - 176);
     const ratio = Math.min(1, availW / imgW, availH / imgH);
     setZoom(Math.max(0.15, Math.round(ratio * 100) / 100));
     setPan({ x: 0, y: 0 });
@@ -360,6 +391,43 @@ export function AnnotationStudio() {
     },
     [loadImageFromUrl],
   );
+
+  const refreshMcpRail = useCallback(async () => {
+    const [state, server, pending, service] = await Promise.all([
+      invoke<McpStateSnapshot>("get_mcp_state").catch(() => null),
+      invoke<McpServerStatus>("get_mcp_server_status").catch(() => null),
+      invoke<McpPendingApproval[]>("get_mcp_pending_approvals").catch(() => []),
+      invoke<ServiceStatus>("get_service_status").catch(() => null),
+    ]);
+    const enabled = state?.enabled ?? false;
+    const agentRecording = Boolean(
+      service?.recording_active && service.recording_origin?.kind === "agent",
+    );
+    const pendingApprovals =
+      (pending?.length ?? 0) > 0 || (server?.pending_approvals ?? 0) > 0;
+    const connected = (server?.connected_labels?.length ?? 0) > 0;
+    setMcpRail({
+      enabled,
+      pending: enabled && pendingApprovals,
+      live: agentRecording || (enabled && connected),
+    });
+  }, []);
+
+  useEffect(() => {
+    void refreshMcpRail();
+    const interval = window.setInterval(() => void refreshMcpRail(), 3500);
+    const unMcp = subscribeTauriEvent("mcp-state-changed", () => void refreshMcpRail());
+    const unStarted = subscribeTauriEvent("recording-started", () => void refreshMcpRail());
+    const unCompleted = subscribeTauriEvent("recording-completed", () => void refreshMcpRail());
+    const unFailed = subscribeTauriEvent("recording-failed", () => void refreshMcpRail());
+    return () => {
+      window.clearInterval(interval);
+      unMcp();
+      unStarted();
+      unCompleted();
+      unFailed();
+    };
+  }, [refreshMcpRail]);
 
   const refreshBootstrap = useCallback(async () => {
     try {
@@ -1275,689 +1343,766 @@ export function AnnotationStudio() {
   const activeToolLabel = TOOLS.find((t) => t.id === targetToolKind)?.label.split(" (")[0] ?? "Tool";
 
   return (
-    <div className="flex h-screen w-screen overflow-hidden bg-[var(--surface-bg)]">
-      <aside className="flex w-16 shrink-0 flex-col border-r border-[var(--border-subtle)] bg-[var(--surface-panel)] md:w-52">
-        <div className="flex h-14 items-center gap-2.5 px-3">
-          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-slate-900 text-rose-500">
-            <span className="h-2.5 w-2.5 rounded-full bg-rose-500" />
-          </div>
-          <span className="hidden truncate text-sm font-semibold tracking-tight md:block">
-            LazyScreenRecorder
-          </span>
-        </div>
+    <div className="lsr-studio">
+      <div className="ambient" aria-hidden="true">
+        <span className="orb orb-rose" />
+        <span className="orb orb-violet" />
+        <span className="orb orb-blue" />
+        <span className="ambient-grain" />
+      </div>
 
-        <nav className="flex flex-1 flex-col gap-1 p-2">
-          {NAV_ITEMS.map(({ id, label, icon: Icon }) => {
-            const active = activeView === id;
-            return (
-              <button
-                key={id}
-                type="button"
-                title={label}
-                aria-label={label}
-                aria-current={active ? "page" : undefined}
-                onClick={() => setActiveView(id)}
-                className={`flex items-center justify-center gap-2.5 rounded-lg px-2.5 py-2 text-left transition md:justify-start ${
-                  active
-                    ? "bg-rose-600/10 font-semibold text-rose-500"
-                    : "text-[var(--text-muted)] hover:bg-black/5 hover:text-[var(--text-primary)] dark:hover:bg-white/5"
-                }`}
-              >
-                <Icon className="h-4 w-4 shrink-0" />
-                <span className="hidden text-xs md:inline">{label}</span>
-              </button>
-            );
-          })}
-        </nav>
-      </aside>
-
-      <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-        <header className="flex h-12 shrink-0 items-center justify-between gap-3 border-b border-[var(--border-subtle)] bg-[var(--surface-panel)] px-4">
-          <div className="min-w-0">
-            <div className="truncate text-sm font-semibold tracking-tight">
-              {VIEW_META[activeView].label}
-            </div>
-            <div className="hidden truncate text-[10px] text-[var(--text-muted)] sm:block">
-              {VIEW_META[activeView].subtitle}
-            </div>
-          </div>
+      <div className="app-shell">
+        <aside className="nav-rail glass-panel" aria-label="Primary navigation">
           <button
+            className="brand-mark"
             type="button"
-            onClick={() => {
-              setSettingsTab("general");
-              setSettingsOpen(true);
-            }}
-            aria-label="Open Settings"
-            className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] px-2.5 py-1.5 text-xs font-medium hover:bg-black/5 dark:hover:bg-white/5"
+            onClick={() => setActiveView("home")}
+            aria-label="LazyScreenRecorder home"
           >
-            <Settings className="h-3.5 w-3.5" />
-            <span className="hidden sm:inline">Settings</span>
+            <span className="brand-lens" />
           </button>
-        </header>
 
-        {needsScreenPermission && (
-          <div className="flex items-center justify-between gap-3 border-b border-amber-500/30 bg-amber-500/10 px-4 py-2 text-xs">
-            <div className="flex items-center gap-2">
-              <AlertTriangle className="h-4 w-4 shrink-0 text-amber-500" />
-              <span>
-                <strong>Screen Recording permission required:</strong> {bootstrap.permissions.note}
-              </span>
-            </div>
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={() => void invoke("open_permission_settings", { kind: "screen" })}
-                className="rounded-md bg-amber-600 px-2.5 py-1 font-medium text-white hover:bg-amber-500"
-              >
-                Open System Settings
-              </button>
-              <button
-                type="button"
-                onClick={() => void refreshBootstrap()}
-                className="inline-flex items-center gap-1 rounded-md border border-amber-500/40 px-2 py-1 font-medium hover:bg-amber-500/15"
-              >
-                <RefreshCw className="h-3 w-3" />
-                Re-check
-              </button>
-            </div>
-          </div>
-        )}
+          <nav className="nav-items">
+            {NAV_ITEMS.map(({ id, label, icon: Icon }) => {
+              const active = activeView === id;
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  className={`nav-item ${active ? "is-active" : ""}`}
+                  aria-current={active ? "page" : undefined}
+                  onClick={() => setActiveView(id)}
+                >
+                  <Icon className="nav-icon h-4 w-4" />
+                  <span>{label}</span>
+                </button>
+              );
+            })}
+          </nav>
 
-        {bootstrap?.hotkey_warning && (
-          <div className="flex items-center justify-between border-b border-rose-500/30 bg-rose-500/10 px-4 py-1.5 text-xs text-rose-600 dark:text-rose-300">
-            <span>{bootstrap.hotkey_warning}</span>
+          <div className="rail-footer">
             <button
+              className={`rail-chip lsr-rail-mcp ${
+                mcpRail.live ? "is-live" : mcpRail.pending ? "is-pending" : ""
+              }`}
               type="button"
               onClick={() => {
-                setSettingsTab("shortcuts");
-                setSettingsOpen(true);
-              }}
-              className="underline hover:opacity-80"
-            >
-              Remap in Settings
-            </button>
-          </div>
-        )}
-
-        {bootstrap && (
-          <div className={activeView === "home" ? "flex min-h-0 flex-1" : "hidden"}>
-            <HomeWorkspace
-              active={activeView === "home"}
-              bootstrap={bootstrap}
-              recentCaptures={recentCaptures}
-              onNewSnip={() => void handleStartRegionSnip()}
-              onFullscreenSnip={() => void handleFullscreenSnip()}
-              onOpenImage={() => void handleOpenImage()}
-              onOpenCapture={(meta) => {
-                setActiveView("snip");
-                selectCapture(meta);
-              }}
-              onOpenLibraryItem={openLibraryItem}
-              onNewRecording={() => setActiveView("record")}
-              onOpenMcpSettings={() => {
                 setSettingsTab("mcp");
                 setSettingsOpen(true);
               }}
-              onOpenGeneralSettings={() => {
+              title={
+                mcpRail.live
+                  ? "Local MCP active"
+                  : mcpRail.pending
+                    ? "Local MCP approval pending"
+                    : mcpRail.enabled
+                      ? "Local MCP enabled"
+                      : "Local MCP off"
+              }
+            >
+              <span className="rail-chip-dot" />
+              <ShieldCheck className="h-3.5 w-3.5" />
+              <span>MCP</span>
+            </button>
+            <button
+              className="rail-button"
+              type="button"
+              onClick={() => {
                 setSettingsTab("general");
                 setSettingsOpen(true);
               }}
-            />
-          </div>
-        )}
-
-        {bootstrap && (
-          <div className={activeView === "library" ? "flex min-h-0 flex-1" : "hidden"}>
-            <LibraryWorkspace
-              active={activeView === "library"}
-              settings={bootstrap.settings}
-              displays={bootstrap.displays}
-              encoders={bootstrap.encoders}
-              target={libraryTarget}
-              onToast={showToast}
-              onNewRecording={openNewRecording}
-            />
-          </div>
-        )}
-
-        {bootstrap && (
-          <div className={activeView === "record" ? "flex min-h-0 flex-1" : "hidden"}>
-            <ErrorBoundary>
-              <RecorderPanel
-                visible={activeView === "record"}
-                displays={bootstrap.displays}
-                encoders={bootstrap.encoders}
-                settings={bootstrap.settings}
-                onUpdateSettings={handleSaveSettings}
-                onToast={showToast}
-                quickRecordRequest={quickRecordRequest}
-                onQuickRecordConsumed={() => setQuickRecordRequest(0)}
-                openOptionsRequest={recordOptionsRequest}
-                onRecordingCompleted={handleRecordingCompleted}
-              />
-            </ErrorBoundary>
-          </div>
-        )}
-
-        {activeView === "home" && !bootstrap && (
-          <div className="flex min-h-0 flex-1 items-center justify-center text-xs text-[var(--text-muted)]">
-            Loading workspace...
-          </div>
-        )}
-
-        {activeView === "snip" && (
-      <>
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] bg-[var(--surface-bg)] px-4 py-2">
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={() => void handleStartRegionSnip()}
-            title="Select a region of the screen to capture"
-            className="inline-flex items-center gap-1.5 rounded-lg bg-rose-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-rose-500"
-          >
-            <Scissors className="h-3.5 w-3.5" />
-            New Snip
-          </button>
-          <button
-            type="button"
-            onClick={() => void handleFullscreenSnip()}
-            title="Immediately capture the entire primary display"
-            className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-panel)] px-2.5 py-1.5 text-xs font-medium hover:bg-black/5 dark:hover:bg-white/5"
-          >
-            <Monitor className="h-3.5 w-3.5" />
-            Capture Full Screen
-          </button>
-          <button
-            type="button"
-            onClick={() => void handleOpenImage()}
-            title="Open an image file from disk"
-            className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-panel)] px-2.5 py-1.5 text-xs font-medium hover:bg-black/5 dark:hover:bg-white/5"
-          >
-            <FolderOpen className="h-3.5 w-3.5" />
-            Open Image
-          </button>
-        </div>
-        {sourceImage && (
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={() => void handleCopyToClipboard()}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-panel)] px-2.5 py-1.5 text-xs font-medium hover:bg-black/5 dark:hover:bg-white/5"
+              aria-label="Open Settings"
+              title="Settings"
             >
-              <Copy className="h-3.5 w-3.5" />
-              Copy
-            </button>
-            <button
-              type="button"
-              disabled={savingImage}
-              onClick={handleSave}
-              title={
-                (captureMeta?.source_path ||
-                (captureMeta && sourcePathsByIdRef.current.get(captureMeta.id)))
-                  ? "Save changes back to the original file"
-                  : "Save this image to disk"
-              }
-              className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--text-primary)] px-2.5 py-1.5 text-xs font-medium text-[var(--surface-panel)] hover:opacity-90 disabled:opacity-50"
-            >
-              <Save className="h-3.5 w-3.5" />
-              Save
-            </button>
-            <button
-              type="button"
-              onClick={handleSaveAs}
-              title="Save as a new image file"
-              className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-panel)] px-2.5 py-1.5 text-xs font-medium hover:bg-black/5 dark:hover:bg-white/5"
-            >
-              <Download className="h-3.5 w-3.5" />
-              Save As
-            </button>
-            <button
-              type="button"
-              onClick={() => void handleDeleteCapture()}
-              title="Delete this image"
-              className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-panel)] px-2.5 py-1.5 text-xs font-medium text-rose-500 hover:bg-rose-500/10"
-            >
-              <Trash2 className="h-3.5 w-3.5" />
-              Delete
+              <Settings className="h-4 w-4" />
             </button>
           </div>
-        )}
-      </div>
-      <div className="flex min-h-0 flex-1">
-
-        {/* Left Annotation Tool Rail */}
-        <aside className="flex w-14 flex-col items-center gap-1 border-r border-[var(--border-subtle)] bg-[var(--surface-panel)] py-3">
-          {TOOLS.map(({ id, label, icon: Icon }) => {
-            const active = activeTool === id;
-            return (
-              <button
-                key={id}
-                type="button"
-                title={label}
-                aria-label={label}
-                aria-pressed={active}
-                onClick={() => handleToolSelect(id)}
-                className={`flex h-9 w-9 items-center justify-center rounded-lg transition ${
-                  active
-                    ? "bg-rose-600 text-white shadow-sm"
-                    : "text-[var(--text-muted)] hover:bg-black/5 hover:text-[var(--text-primary)] dark:hover:bg-white/10"
-                }`}
-              >
-                <Icon className="h-4 w-4" />
-              </button>
-            );
-          })}
-
-          <div className="my-2 h-px w-7 bg-[var(--border-subtle)]" />
-
-          <button
-            type="button"
-            title={`Undo (${modShortcutLabel("Z")})`}
-            aria-label="Undo"
-            disabled={history.past.length === 0}
-            onClick={() => setHistory((h) => undoHistory(h))}
-            className="flex h-9 w-9 items-center justify-center rounded-lg text-[var(--text-muted)] hover:bg-black/5 disabled:opacity-30 dark:hover:bg-white/10"
-          >
-            <Undo2 className="h-4 w-4" />
-          </button>
-          <button
-            type="button"
-            title={`Redo (${modShortcutLabel("Shift+Z")})`}
-            aria-label="Redo"
-            disabled={history.future.length === 0}
-            onClick={() => setHistory((h) => redoHistory(h))}
-            className="flex h-9 w-9 items-center justify-center rounded-lg text-[var(--text-muted)] hover:bg-black/5 disabled:opacity-30 dark:hover:bg-white/10"
-          >
-            <Redo2 className="h-4 w-4" />
-          </button>
-          <button
-            type="button"
-            title="Clear Annotations"
-            aria-label="Clear Annotations"
-            disabled={history.present.annotations.length === 0 && !history.present.cropRect}
-            onClick={() => setHistory((h) => clearAllAnnotations(h))}
-            className="flex h-9 w-9 items-center justify-center rounded-lg text-[var(--text-muted)] hover:bg-black/5 disabled:opacity-30 dark:hover:bg-white/10"
-          >
-            <Trash2 className="h-4 w-4" />
-          </button>
         </aside>
 
-        {/* Center Workspace Column: Contextual Tool Strip + Full-Width HiDPI Stage */}
-        <div className="flex min-w-0 flex-1 flex-col">
-          {showContextualBar && (
-            <div className="flex h-10 shrink-0 items-center gap-4 border-b border-[var(--border-subtle)] bg-[var(--surface-panel)] px-4 text-xs">
-              <span
-                className={`inline-flex items-center rounded-md px-2 py-0.5 text-[11px] font-medium ${
-                  editingSelected
-                    ? "bg-sky-500/15 text-sky-400"
-                    : "bg-black/5 text-[var(--text-muted)] dark:bg-white/10"
-                }`}
-              >
-                {editingSelected ? `Editing ${activeToolLabel}` : activeToolLabel}
+        <div className="workspace">
+          <header className="topbar">
+            <div className="topbar-copy">
+              <span className="topbar-kicker">{VIEW_META[activeView].kicker}</span>
+              <div className="topbar-title-line">
+                <h1>{VIEW_META[activeView].label}</h1>
+                <span className="topbar-subtitle">{VIEW_META[activeView].subtitle}</span>
+              </div>
+            </div>
+            <div className="topbar-tools">
+              <span className="trust-pill">
+                <Lock className="h-3 w-3" />
+                Local only
               </span>
+              {bootstrap && <span className="version-pill">v{bootstrap.app_version}</span>}
+            </div>
+          </header>
 
-              {showColorPicker && (
-                <div className="flex items-center gap-1.5">
-                  {COLOR_SWATCHES.map((hex) => (
-                    <button
-                      key={hex}
-                      type="button"
-                      aria-label={`Color ${hex}`}
-                      onClick={() => handleColorPick(hex)}
-                      style={{ backgroundColor: hex }}
-                      className={`h-5 w-5 rounded-full border border-black/25 transition ${
-                        displayedColor === hex
-                          ? "scale-110 ring-2 ring-rose-500 ring-offset-2 ring-offset-[var(--surface-panel)]"
-                          : "hover:scale-105"
-                      }`}
-                    />
-                  ))}
-                </div>
-              )}
-
-              {showStrokePicker && (
-                <div className="flex items-center gap-2 border-l border-[var(--border-subtle)] pl-4">
-                  <span className="text-[11px] text-[var(--text-muted)]">Size</span>
-                  <input
-                    type="range"
-                    min={2}
-                    max={14}
-                    value={displayedStroke}
-                    onChange={(e) => handleStrokeChange(Number(e.target.value))}
-                    className="w-24"
-                  />
-                  <span className="w-7 font-mono text-[11px] text-[var(--text-muted)]">
-                    {displayedStroke}px
-                  </span>
-                </div>
-              )}
-
-              {editingSelected && (
-                <button
-                  type="button"
-                  onClick={() => setHistory((h) => deleteSelectedAnnotation(h))}
-                  className="ml-auto inline-flex items-center gap-1 rounded-md border border-[var(--border-subtle)] px-2 py-1 text-[11px] text-rose-400 hover:bg-rose-500/10"
-                >
-                  <Trash2 className="h-3 w-3" />
-                  Delete
-                </button>
-              )}
-
-              {activeTool === "crop" && !cropEditable && (
-                <span className="text-[11px] text-[var(--text-muted)]">
-                  Drag on the image to select the area to keep
+          {needsScreenPermission && bootstrap && (
+            <div className="lsr-banner">
+              <div className="lsr-banner-copy">
+                <AlertTriangle className="h-4 w-4 shrink-0" />
+                <span>
+                  <strong>Screen Recording permission required:</strong> {bootstrap.permissions.note}
                 </span>
-              )}
-
-              {activeTool === "crop" && cropEditable && (
-                <div className="ml-auto flex items-center gap-2 text-[11px]">
-                  <span className="font-mono text-[var(--text-muted)]">
-                    {cropEditable.width}×{cropEditable.height}
-                  </span>
-                  <span className="hidden text-[var(--text-muted)] lg:inline">
-                    Drag corners to resize · drag inside to move
-                  </span>
-                  <button
-                    type="button"
-                    onClick={cancelCrop}
-                    className="rounded-md border border-[var(--border-subtle)] px-2 py-1 font-medium hover:bg-black/5 dark:hover:bg-white/5"
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    type="button"
-                    disabled={cropEditable.width < 10 || cropEditable.height < 10}
-                    onClick={commitCrop}
-                    className="inline-flex items-center gap-1 rounded-md bg-rose-600 px-2.5 py-1 font-medium text-white hover:bg-rose-500 disabled:opacity-40"
-                  >
-                    <Check className="h-3 w-3" />
-                    Apply Crop
-                  </button>
-                </div>
-              )}
-
-              {history.present.cropRect && activeTool !== "crop" && (
-                <div
-                  className={`flex items-center gap-2 text-[11px] text-[var(--text-muted)] ${
-                    editingSelected ? "border-l border-[var(--border-subtle)] pl-3" : "ml-auto"
-                  }`}
-                >
-                  <span className="font-mono">
-                    Crop {history.present.cropRect.width}×{history.present.cropRect.height}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => setHistory((h) => applyCropRect(h, null))}
-                    className="font-medium text-rose-500 hover:underline"
-                  >
-                    Reset
-                  </button>
-                </div>
-              )}
-            </div>
-          )}
-
-        {/* Center Spacious Canvas Stage (HiDPI Sharp-Bilinear Viewport + Smooth Pan) */}
-        <main
-          ref={stageRef}
-          onPointerDown={handleStagePointerDown}
-          onPointerMove={handleStagePointerMove}
-          onPointerUp={handleStagePointerUp}
-          onContextMenu={(e) => {
-            if (!sourceImage || !captureMeta) return;
-            e.preventDefault();
-            setContextMenu({ x: e.clientX, y: e.clientY, target: captureMeta });
-          }}
-          style={{ cursor: sourceImage ? (isPanning ? "grabbing" : spacePressed || activeTool === "select" ? "grab" : "default") : "default" }}
-          className="relative flex min-w-0 flex-1 select-none items-center justify-center overflow-hidden bg-[var(--surface-stage)]"
-        >
-          {sourceImage ? (
-            <>
-              <canvas
-                ref={canvasRef}
-                onPointerDown={handleCanvasPointerDown}
-                onPointerMove={handleCanvasPointerMove}
-                onPointerUp={handleCanvasPointerUp}
-                style={{ cursor: effectiveCursor }}
-                className="absolute inset-0 h-full w-full"
-              />
-
-              {textInput && (() => {
-                const layout = computeStageLayout(
-                  stageSize.width,
-                  stageSize.height,
-                  sourceImage.naturalWidth,
-                  sourceImage.naturalHeight,
-                  zoom,
-                  pan,
-                  window.devicePixelRatio || 1,
-                );
-                return (
-                  <input
-                    ref={textInputRef}
-                    type="text"
-                    autoFocus
-                    placeholder="Type callout, Enter to place…"
-                    value={textInput.value}
-                    onChange={(e) => setTextInput({ ...textInput, value: e.target.value })}
-                    onPointerDown={(e) => e.stopPropagation()}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter") {
-                        e.preventDefault();
-                        e.currentTarget.blur();
-                      }
-                      if (e.key === "Escape") setTextInput(null);
-                    }}
-                    onBlur={commitTextInput}
-                    style={{
-                      left: layout.originX + textInput.at.x * zoom,
-                      top: layout.originY + textInput.at.y * zoom,
-                    }}
-                    className="absolute z-10 min-w-44 rounded-md border border-rose-500 bg-slate-950/95 px-2.5 py-1 text-sm text-white shadow-lg"
-                  />
-                );
-              })()}
-
-              {activeTool === "crop" && (
-                <div className="absolute left-1/2 top-4 z-20 flex -translate-x-1/2 items-center gap-2 rounded-xl bg-slate-950/92 px-3 py-1.5 text-xs text-slate-100 shadow-xl ring-1 ring-white/15">
-                  <Crop className="h-3.5 w-3.5 shrink-0 text-rose-400" />
-                  {cropEditable ? (
-                    <>
-                      <span className="font-mono text-[11px]">
-                        {cropEditable.width} × {cropEditable.height}
-                      </span>
-                      <span className="hidden text-[11px] text-slate-400 sm:inline">
-                        Drag corners to resize, drag inside to move
-                      </span>
-                      <button
-                        type="button"
-                        onClick={cancelCrop}
-                        className="rounded-md border border-white/15 px-2 py-1 text-[11px] font-medium hover:bg-white/10"
-                      >
-                        Cancel
-                      </button>
-                      <button
-                        type="button"
-                        disabled={cropEditable.width < 10 || cropEditable.height < 10}
-                        onClick={commitCrop}
-                        className="inline-flex items-center gap-1 rounded-md bg-rose-600 px-2.5 py-1 text-[11px] font-medium text-white hover:bg-rose-500 disabled:opacity-40"
-                      >
-                        <Check className="h-3 w-3" />
-                        Apply Crop
-                      </button>
-                    </>
-                  ) : (
-                    <span className="text-[11px]">
-                      Drag on the image to select a crop area · press Enter to apply
-                    </span>
-                  )}
-                </div>
-              )}
-            </>
-          ) : (
-            <div className="flex max-w-md flex-col items-center gap-4 rounded-2xl border border-dashed border-[var(--border-subtle)] bg-[var(--surface-panel)] p-10 text-center shadow-sm">
-              <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-rose-600/15 text-rose-500">
-                <Scissors className="h-6 w-6" />
               </div>
-              <div className="space-y-1">
-                <h2 className="text-base font-semibold">Ready for your next snip</h2>
-                <p className="text-xs leading-relaxed text-[var(--text-muted)]">
-                  Press{" "}
-                  <kbd className="rounded border border-[var(--border-subtle)] px-1.5 py-0.5 font-mono text-[11px]">
-                    {bootstrap?.settings.snip_hotkey ?? "Cmd+Option+S"}
-                  </kbd>{" "}
-                  anywhere, click <strong>New Snip</strong>, or open an existing image to start annotating.
-                </p>
-              </div>
-              <div className="flex items-center gap-2 pt-1">
+              <div className="lsr-banner-actions">
                 <button
                   type="button"
-                  onClick={handleStartRegionSnip}
-                  className="rounded-lg bg-rose-600 px-4 py-2 text-xs font-medium text-white hover:bg-rose-500"
+                  onClick={() => void invoke("open_permission_settings", { kind: "screen" })}
+                  className="lsr-banner-btn"
                 >
-                  Snip Region
+                  Open System Settings
                 </button>
                 <button
                   type="button"
-                  onClick={() => void handleOpenImage()}
-                  className="rounded-lg border border-[var(--border-subtle)] px-4 py-2 text-xs font-medium hover:bg-black/5 dark:hover:bg-white/5"
+                  onClick={() => void refreshBootstrap()}
+                  className="lsr-banner-btn"
                 >
-                  Open Image
+                  <RefreshCw className="h-3 w-3" />
+                  Re-check
                 </button>
               </div>
             </div>
           )}
 
-          {/* Bottom-left Compact Capture Info Pill */}
-          {sourceImage && (
-            <div className="pointer-events-none absolute bottom-4 left-4 flex items-center gap-2 rounded-lg bg-slate-950/85 px-2.5 py-1 font-mono text-[11px] text-slate-300 shadow-lg ring-1 ring-white/10">
-              <span>
-                {sourceImage.naturalWidth} × {sourceImage.naturalHeight} px
-              </span>
-              <span className="text-slate-500">·</span>
-              <span>{captureMeta?.scale_factor ?? 1}×</span>
-              <span className="text-slate-500">·</span>
-              <span className="uppercase">{bootstrap?.settings.export_format ?? "png"}</span>
+          {bootstrap?.hotkey_warning && (
+            <div className="lsr-banner is-rose">
+              <div className="lsr-banner-copy">
+                <AlertTriangle className="h-4 w-4 shrink-0" />
+                <span>{bootstrap.hotkey_warning}</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setSettingsTab("shortcuts");
+                  setSettingsOpen(true);
+                }}
+                className="lsr-banner-link"
+              >
+                Remap in Settings
+              </button>
             </div>
           )}
 
-          {/* Bottom-right Zoom & Pan Pill */}
-          {sourceImage && (
-            <div className="absolute bottom-4 right-4 flex items-center gap-1 rounded-lg bg-slate-950/90 px-2 py-1 text-xs text-slate-200 shadow-lg ring-1 ring-white/15">
-              <button
-                type="button"
-                aria-label="Zoom out"
-                onClick={() => {
-                  const steps = [0.25, 0.5, 0.75, 1, 1.5, 2, 3, 4, 6];
-                  const prev = [...steps].reverse().find((s) => s < zoom - 0.01) ?? 0.15;
-                  setZoom(prev);
-                }}
-                className="rounded p-1 hover:bg-white/10"
-              >
-                <ZoomOut className="h-3.5 w-3.5" />
-              </button>
-              <span className="w-11 text-center font-mono text-[11px]">{Math.round(zoom * 100)}%</span>
-              <button
-                type="button"
-                aria-label="Zoom in"
-                onClick={() => {
-                  const steps = [0.25, 0.5, 0.75, 1, 1.5, 2, 3, 4, 6];
-                  const next = steps.find((s) => s > zoom + 0.01) ?? 6;
-                  setZoom(next);
-                }}
-                className="rounded p-1 hover:bg-white/10"
-              >
-                <ZoomIn className="h-3.5 w-3.5" />
-              </button>
-              <button
-                type="button"
-                onClick={() => fitToStage(sourceImage.naturalWidth, sourceImage.naturalHeight)}
-                className="ml-1 rounded px-1.5 py-0.5 text-[11px] hover:bg-white/10"
-              >
-                Fit
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setZoom(1);
-                  setPan({ x: 0, y: 0 });
-                }}
-                className="rounded px-1.5 py-0.5 text-[11px] hover:bg-white/10"
-              >
-                100%
-              </button>
-            </div>
-          )}
-        </main>
-        </div>
-      </div>
-      </>
-      )}
-
-      {/* Recent Captures Strip (Non-Destructive Multi-Snip) */}
-      {activeView === "snip" && recentCaptures.length > 0 && (
-        <footer className="flex items-center gap-2 overflow-x-auto border-t border-[var(--border-subtle)] bg-[var(--surface-panel)] px-4 py-2">
-          <span className="shrink-0 text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
-            Recent ({recentCaptures.length})
-          </span>
-          <div className="flex items-center gap-2">
-            {recentCaptures.map((item) => {
-              const active = captureMeta?.id === item.id;
-              return (
-                <div
-                  key={item.id}
-                  className="group relative shrink-0"
-                  onContextMenu={(e) => {
-                    e.preventDefault();
-                    setContextMenu({ x: e.clientX, y: e.clientY, target: item });
+          <main className="views">
+            <section className={`view home-view ${activeView === "home" ? "is-active" : ""}`}>
+              {bootstrap ? (
+                <HomeWorkspace
+                  active={activeView === "home"}
+                  bootstrap={bootstrap}
+                  recentCaptures={recentCaptures}
+                  onNewSnip={() => void handleStartRegionSnip()}
+                  onFullscreenSnip={() => void handleFullscreenSnip()}
+                  onOpenImage={() => void handleOpenImage()}
+                  onOpenCapture={(meta) => {
+                    setActiveView("snip");
+                    selectCapture(meta);
                   }}
-                >
-                  <button
-                    type="button"
-                    onClick={() => selectCapture(item)}
-                    className={`flex items-center gap-2 rounded-lg border px-2 py-1 text-left transition ${
-                      active
-                        ? "border-rose-500 bg-rose-500/10"
-                        : "border-[var(--border-subtle)] hover:bg-black/5 dark:hover:bg-white/5"
-                    }`}
+                  onOpenLibraryItem={openLibraryItem}
+                  onNewRecording={() => setActiveView("record")}
+                  onOpenGeneralSettings={() => {
+                    setSettingsTab("general");
+                    setSettingsOpen(true);
+                  }}
+                />
+              ) : (
+                <div className="lsr-loading">Loading workspace...</div>
+              )}
+            </section>
+
+            <section className={`view snip-view ${activeView === "snip" ? "is-active" : ""}`}>
+              {activeView === "snip" && (
+                <>
+                  <div className="snip-toolbar glass-panel">
+                    <div className="toolbar-group">
+                      <button
+                        type="button"
+                        onClick={() => void handleStartRegionSnip()}
+                        title="Select a region of the screen to capture"
+                        className="button button-primary"
+                      >
+                        <Scissors className="h-3.5 w-3.5" />
+                        New snip
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void handleFullscreenSnip()}
+                        title="Immediately capture the entire primary display"
+                        className="button button-glass"
+                      >
+                        <Monitor className="h-3.5 w-3.5" />
+                        Full screen
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void handleOpenImage()}
+                        title="Open an image file from disk"
+                        className="button button-glass"
+                      >
+                        <FolderOpen className="h-3.5 w-3.5" />
+                        Open image
+                      </button>
+                    </div>
+
+                    <div className="toolbar-group">
+                      <button
+                        type="button"
+                        title={`Undo (${modShortcutLabel("Z")})`}
+                        aria-label="Undo"
+                        disabled={history.past.length === 0}
+                        onClick={() => setHistory((h) => undoHistory(h))}
+                        className="icon-button"
+                      >
+                        <Undo2 className="h-3.5 w-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        title={`Redo (${modShortcutLabel("Shift+Z")})`}
+                        aria-label="Redo"
+                        disabled={history.future.length === 0}
+                        onClick={() => setHistory((h) => redoHistory(h))}
+                        className="icon-button"
+                      >
+                        <Redo2 className="h-3.5 w-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        title="Clear annotations"
+                        aria-label="Clear annotations"
+                        disabled={
+                          history.present.annotations.length === 0 && !history.present.cropRect
+                        }
+                        onClick={() => setHistory((h) => clearAllAnnotations(h))}
+                        className="icon-button"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+
+                      {sourceImage && (
+                        <>
+                          <span className="toolbar-divider" />
+                          <button
+                            type="button"
+                            onClick={() => void handleDeleteCapture()}
+                            title="Delete this image"
+                            className="button button-glass is-danger button-small"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                            Delete
+                          </button>
+                          <button
+                            type="button"
+                            onClick={handleSaveAs}
+                            title="Save as a new image file"
+                            className="button button-glass button-small"
+                          >
+                            <Download className="h-3.5 w-3.5" />
+                            Save as
+                          </button>
+                          <button
+                            type="button"
+                            disabled={savingImage}
+                            onClick={handleSave}
+                            title={
+                              (captureMeta?.source_path ||
+                              (captureMeta && sourcePathsByIdRef.current.get(captureMeta.id)))
+                                ? "Save changes back to the original file"
+                                : "Save this image to disk"
+                            }
+                            className="button button-glass button-small"
+                          >
+                            <Save className="h-3.5 w-3.5" />
+                            Save
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => void handleCopyToClipboard()}
+                            className="button button-primary button-small"
+                          >
+                            <Copy className="h-3.5 w-3.5" />
+                            Copy
+                          </button>
+                        </>
+                      )}
+                    </div>
+                  </div>
+
+                  <main
+                    ref={stageRef}
+                    onPointerDown={handleStagePointerDown}
+                    onPointerMove={handleStagePointerMove}
+                    onPointerUp={handleStagePointerUp}
+                    onContextMenu={(e) => {
+                      if (!sourceImage || !captureMeta) return;
+                      e.preventDefault();
+                      setContextMenu({ x: e.clientX, y: e.clientY, target: captureMeta });
+                    }}
+                    style={{
+                      cursor: sourceImage
+                        ? isPanning
+                          ? "grabbing"
+                          : spacePressed || activeTool === "select"
+                            ? "grab"
+                            : "default"
+                        : "default",
+                    }}
+                    className="snip-stage glass-panel lsr-snip-stage"
                   >
-                    <img
-                      src={captureUrlForId(item.id)}
-                      alt=""
-                      className="h-7 w-10 rounded object-cover ring-1 ring-black/15"
-                    />
-                    <div className="max-w-32 truncate">
-                      <div className="truncate text-[11px] font-medium">{item.label}</div>
-                      <div className="font-mono text-[10px] text-[var(--text-muted)]">
-                        {item.width}×{item.height}
+                    <span className="stage-ambient stage-ambient-rose" aria-hidden="true" />
+                    <span className="stage-ambient stage-ambient-violet" aria-hidden="true" />
+
+                    <div
+                      className="stage-topbar"
+                      onPointerDown={(e) => e.stopPropagation()}
+                    >
+                      <div className="document-chip glass-chip">
+                        <span className="document-icon">
+                          <ImageIcon className="h-4 w-4" />
+                        </span>
+                        <span className="document-copy">
+                          <strong>
+                            {sourceImage ? captureMeta?.label ?? "Untitled snip" : "No image open"}
+                          </strong>
+                          <small>
+                            {sourceImage
+                              ? `${sourceImage.naturalWidth}×${sourceImage.naturalHeight} · ${
+                                  captureMeta?.scale_factor ?? 1
+                                }×`
+                              : "Snip, open, or drop an image"}
+                          </small>
+                        </span>
+                        {sourceImage && (
+                          <span className="pill-tiny">
+                            {(bootstrap?.settings.export_format ?? "png").toUpperCase()}
+                          </span>
+                        )}
+                      </div>
+                      <div className="stage-top-actions">
+                        <button
+                          type="button"
+                          className="icon-button"
+                          title="Fit to stage"
+                          aria-label="Fit to stage"
+                          disabled={!sourceImage}
+                          onClick={() =>
+                            sourceImage &&
+                            fitToStage(sourceImage.naturalWidth, sourceImage.naturalHeight)
+                          }
+                        >
+                          <Maximize2 className="h-3.5 w-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          className="icon-button"
+                          title="Open image"
+                          aria-label="Open image"
+                          onClick={() => void handleOpenImage()}
+                        >
+                          <FolderOpen className="h-3.5 w-3.5" />
+                        </button>
                       </div>
                     </div>
-                  </button>
-                  <button
-                    type="button"
-                    title="Delete image"
-                    aria-label={`Delete ${item.label}`}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      void handleDeleteCapture(item);
-                    }}
-                    className="absolute -right-1.5 -top-1.5 hidden h-5 w-5 items-center justify-center rounded-full bg-rose-600 text-white shadow-md hover:bg-rose-500 group-hover:flex"
-                  >
-                    <X className="h-3 w-3" />
-                  </button>
-                </div>
-              );
-            })}
-          </div>
-        </footer>
-      )}
 
-      {/* Native OS Drag-and-Drop Overlay */}
+                    {sourceImage ? (
+                      <>
+                        <canvas
+                          ref={canvasRef}
+                          onPointerDown={handleCanvasPointerDown}
+                          onPointerMove={handleCanvasPointerMove}
+                          onPointerUp={handleCanvasPointerUp}
+                          style={{ cursor: effectiveCursor }}
+                          className="absolute inset-0 z-[1] h-full w-full"
+                        />
+
+                        {textInput &&
+                          (() => {
+                            const layout = computeStageLayout(
+                              stageSize.width,
+                              stageSize.height,
+                              sourceImage.naturalWidth,
+                              sourceImage.naturalHeight,
+                              zoom,
+                              pan,
+                              window.devicePixelRatio || 1,
+                            );
+                            return (
+                              <input
+                                ref={textInputRef}
+                                type="text"
+                                autoFocus
+                                placeholder="Type callout, Enter to place…"
+                                value={textInput.value}
+                                onChange={(e) =>
+                                  setTextInput({ ...textInput, value: e.target.value })
+                                }
+                                onPointerDown={(e) => e.stopPropagation()}
+                                onKeyDown={(e) => {
+                                  if (e.key === "Enter") {
+                                    e.preventDefault();
+                                    e.currentTarget.blur();
+                                  }
+                                  if (e.key === "Escape") setTextInput(null);
+                                }}
+                                onBlur={commitTextInput}
+                                style={{
+                                  left: layout.originX + textInput.at.x * zoom,
+                                  top: layout.originY + textInput.at.y * zoom,
+                                }}
+                                className="lsr-snip-text-input"
+                              />
+                            );
+                          })()}
+
+                        {activeTool === "crop" && (
+                          <div
+                            className="lsr-snip-crop-float"
+                            onPointerDown={(e) => e.stopPropagation()}
+                          >
+                            <Crop className="h-3.5 w-3.5" />
+                            {cropEditable ? (
+                              <>
+                                <span className="font-mono">
+                                  {cropEditable.width} × {cropEditable.height}
+                                </span>
+                                <span className="hidden text-slate-400 sm:inline">
+                                  Drag corners to resize, drag inside to move
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={cancelCrop}
+                                  className="lsr-context-btn"
+                                >
+                                  Cancel
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={
+                                    cropEditable.width < 10 || cropEditable.height < 10
+                                  }
+                                  onClick={commitCrop}
+                                  className="lsr-context-btn is-primary"
+                                >
+                                  <Check className="h-3 w-3" />
+                                  Apply crop
+                                </button>
+                              </>
+                            ) : (
+                              <span>Drag on the image to select a crop area · Enter to apply</span>
+                            )}
+                          </div>
+                        )}
+                      </>
+                    ) : (
+                      <div className="lsr-snip-canvas-holder">
+                        <div
+                          className="lsr-snip-empty"
+                          onPointerDown={(e) => e.stopPropagation()}
+                        >
+                          <span className="lsr-snip-empty-icon">
+                            <Scissors className="h-5 w-5" />
+                          </span>
+                          <div>
+                            <h2>Ready for your next snip</h2>
+                            <p className="mt-1.5">
+                              Press{" "}
+                              <kbd>
+                                {formatHotkeyLabel(
+                                  bootstrap?.settings.snip_hotkey ?? "Cmd+Option+S",
+                                  IS_MAC,
+                                )}
+                              </kbd>{" "}
+                              anywhere, click <strong>New snip</strong>, or open an existing image
+                              to start annotating.
+                            </p>
+                          </div>
+                          <div className="lsr-snip-empty-actions">
+                            <button
+                              type="button"
+                              onClick={() => void handleStartRegionSnip()}
+                              className="button button-primary"
+                            >
+                              Snip region
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => void handleOpenImage()}
+                              className="button button-glass"
+                            >
+                              Open image
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                    )}
+
+                    {showContextualBar && (
+                      <div
+                        className="snip-context lsr-snip-context glass-float"
+                        onPointerDown={(e) => e.stopPropagation()}
+                      >
+                        <span className={`lsr-context-label ${editingSelected ? "is-editing" : ""}`}>
+                          {editingSelected ? `Editing ${activeToolLabel}` : activeToolLabel}
+                        </span>
+
+                        {showColorPicker && (
+                          <div className="swatch-row">
+                            {COLOR_SWATCHES.map((hex) => (
+                              <button
+                                key={hex}
+                                type="button"
+                                aria-label={`Color ${hex}`}
+                                onClick={() => handleColorPick(hex)}
+                                style={{ "--swatch": hex } as React.CSSProperties}
+                                className={`swatch ${displayedColor === hex ? "is-active" : ""}`}
+                              />
+                            ))}
+                          </div>
+                        )}
+
+                        {showStrokePicker && (
+                          <>
+                            <span className="context-divider" />
+                            <label className="lsr-context-range">
+                              <span>Size</span>
+                              <input
+                                type="range"
+                                min={2}
+                                max={14}
+                                value={displayedStroke}
+                                onChange={(e) => handleStrokeChange(Number(e.target.value))}
+                              />
+                              <span className="font-mono w-7 text-right">{displayedStroke}px</span>
+                            </label>
+                          </>
+                        )}
+
+                        {editingSelected && (
+                          <button
+                            type="button"
+                            onClick={() => setHistory((h) => deleteSelectedAnnotation(h))}
+                            className="lsr-context-btn is-danger"
+                          >
+                            <Trash2 className="h-3 w-3" />
+                            Delete
+                          </button>
+                        )}
+
+                        {activeTool === "crop" && !cropEditable && (
+                          <span className="lsr-context-hint">
+                            Drag on the image to select the area to keep
+                          </span>
+                        )}
+
+                        {activeTool === "crop" && cropEditable && (
+                          <>
+                            <span className="lsr-context-hint font-mono">
+                              {cropEditable.width}×{cropEditable.height}
+                            </span>
+                            <span className="lsr-context-hint hidden lg:inline">
+                              Drag corners to resize · drag inside to move
+                            </span>
+                            <button
+                              type="button"
+                              onClick={cancelCrop}
+                              className="lsr-context-btn"
+                            >
+                              Cancel
+                            </button>
+                            <button
+                              type="button"
+                              disabled={cropEditable.width < 10 || cropEditable.height < 10}
+                              onClick={commitCrop}
+                              className="lsr-context-btn is-primary"
+                            >
+                              <Check className="h-3 w-3" />
+                              Apply crop
+                            </button>
+                          </>
+                        )}
+
+                        {history.present.cropRect && activeTool !== "crop" && (
+                          <>
+                            <span className="context-divider" />
+                            <span className="lsr-context-hint font-mono">
+                              Crop {history.present.cropRect.width}×
+                              {history.present.cropRect.height}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => setHistory((h) => applyCropRect(h, null))}
+                              className="lsr-context-btn"
+                            >
+                              Reset
+                            </button>
+                          </>
+                        )}
+                      </div>
+                    )}
+
+                    <div
+                      className="snip-dock lsr-snip-dock glass-float"
+                      onPointerDown={(e) => e.stopPropagation()}
+                    >
+                      {TOOLS.map(({ id, label, icon: Icon }, index) => {
+                        const active = activeTool === id;
+                        const shortLabel = label.split(" (")[0];
+                        return (
+                          <Fragment key={id}>
+                            {(index === 8 || index === 11) && <span className="tool-divider" />}
+                            <button
+                              type="button"
+                              title={label}
+                              aria-label={label}
+                              aria-pressed={active}
+                              data-tooltip={shortLabel}
+                              onClick={() => handleToolSelect(id)}
+                              className={`tool-button ${active ? "is-active" : ""}`}
+                            >
+                              <Icon className="h-4 w-4" />
+                            </button>
+                          </Fragment>
+                        );
+                      })}
+                    </div>
+
+                    {recentCaptures.length > 0 && (
+                      <div
+                        className="recent-shelf lsr-snip-recent glass-float"
+                        onPointerDown={(e) => e.stopPropagation()}
+                      >
+                        <span className="shelf-label">Recent</span>
+                        {recentCaptures.map((item) => {
+                          const active = captureMeta?.id === item.id;
+                          return (
+                            <div
+                              key={item.id}
+                              className="lsr-recent-mini-wrap"
+                              onContextMenu={(e) => {
+                                e.preventDefault();
+                                setContextMenu({ x: e.clientX, y: e.clientY, target: item });
+                              }}
+                            >
+                              <button
+                                type="button"
+                                title={`${item.label} · ${item.width}×${item.height}`}
+                                onClick={() => selectCapture(item)}
+                                className={`recent-mini ${active ? "is-active" : ""}`}
+                              >
+                                <img src={captureUrlForId(item.id)} alt="" />
+                              </button>
+                              <button
+                                type="button"
+                                title="Delete image"
+                                aria-label={`Delete ${item.label}`}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  void handleDeleteCapture(item);
+                                }}
+                                className="lsr-recent-delete"
+                              >
+                                <X className="h-2.5 w-2.5" />
+                              </button>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+
+                    {sourceImage && (
+                      <div
+                        className="zoom-pill lsr-snip-zoom glass-float"
+                        onPointerDown={(e) => e.stopPropagation()}
+                      >
+                        <button
+                          type="button"
+                          aria-label="Zoom out"
+                          onClick={() => {
+                            const steps = [0.25, 0.5, 0.75, 1, 1.5, 2, 3, 4, 6];
+                            const prev = [...steps].reverse().find((s) => s < zoom - 0.01) ?? 0.15;
+                            setZoom(prev);
+                          }}
+                        >
+                          <ZoomOut className="h-3.5 w-3.5" />
+                        </button>
+                        <span>{Math.round(zoom * 100)}%</span>
+                        <button
+                          type="button"
+                          aria-label="Zoom in"
+                          onClick={() => {
+                            const steps = [0.25, 0.5, 0.75, 1, 1.5, 2, 3, 4, 6];
+                            const next = steps.find((s) => s > zoom + 0.01) ?? 6;
+                            setZoom(next);
+                          }}
+                        >
+                          <ZoomIn className="h-3.5 w-3.5" />
+                        </button>
+                        <span className="zoom-divider" />
+                        <button
+                          type="button"
+                          className="zoom-fit"
+                          onClick={() =>
+                            fitToStage(sourceImage.naturalWidth, sourceImage.naturalHeight)
+                          }
+                        >
+                          Fit
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setZoom(1);
+                            setPan({ x: 0, y: 0 });
+                          }}
+                        >
+                          100%
+                        </button>
+                      </div>
+                    )}
+                  </main>
+                </>
+              )}
+            </section>
+
+            <section className={`view record-view ${activeView === "record" ? "is-active" : ""}`}>
+              {bootstrap && (
+                <ErrorBoundary>
+                  <RecorderPanel
+                    visible={activeView === "record"}
+                    displays={bootstrap.displays}
+                    encoders={bootstrap.encoders}
+                    settings={bootstrap.settings}
+                    onUpdateSettings={handleSaveSettings}
+                    onToast={showToast}
+                    quickRecordRequest={quickRecordRequest}
+                    onQuickRecordConsumed={() => setQuickRecordRequest(0)}
+                    openOptionsRequest={recordOptionsRequest}
+                    onRecordingCompleted={handleRecordingCompleted}
+                  />
+                </ErrorBoundary>
+              )}
+            </section>
+
+            <section className={`view library-view ${activeView === "library" ? "is-active" : ""}`}>
+              {bootstrap && (
+                <LibraryWorkspace
+                  active={activeView === "library"}
+                  settings={bootstrap.settings}
+                  displays={bootstrap.displays}
+                  encoders={bootstrap.encoders}
+                  target={libraryTarget}
+                  onToast={showToast}
+                  onNewRecording={openNewRecording}
+                />
+              )}
+            </section>
+          </main>
+        </div>
+      </div>
+
       {isDragOver && (
-        <div className="pointer-events-none fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 backdrop-blur-xs">
-          <div className="rounded-2xl border-2 border-dashed border-rose-500 bg-slate-900/95 px-10 py-8 text-center text-white shadow-2xl">
-            <div className="text-base font-semibold">Drop image into Snip</div>
-            <div className="mt-1 text-xs text-slate-300">Supports PNG, JPG, and WebP</div>
+        <div className="lsr-drop-overlay">
+          <div className="lsr-drop-card">
+            <strong>Drop image into Snip</strong>
+            <span>Supports PNG, JPG, and WebP</span>
           </div>
         </div>
       )}
@@ -1967,10 +2112,10 @@ export function AnnotationStudio() {
           role="menu"
           onPointerDown={(e) => e.stopPropagation()}
           style={{
-            left: Math.max(8, Math.min(contextMenu.x, window.innerWidth - 196)),
-            top: Math.max(8, Math.min(contextMenu.y, window.innerHeight - 164)),
+            left: Math.max(8, Math.min(contextMenu.x, window.innerWidth - 210)),
+            top: Math.max(8, Math.min(contextMenu.y, window.innerHeight - 180)),
           }}
-          className="fixed z-[60] min-w-[188px] rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-panel)] p-1.5 text-xs shadow-2xl"
+          className="lsr-context-menu"
         >
           {contextMenu.target.id !== captureMeta?.id && (
             <button
@@ -1981,10 +2126,9 @@ export function AnnotationStudio() {
                 setContextMenu(null);
                 selectCapture(target);
               }}
-              className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left font-medium hover:bg-black/5 dark:hover:bg-white/5"
             >
               <FolderOpen className="h-3.5 w-3.5" />
-              Open Image
+              Open image
             </button>
           )}
           {contextMenu.target.id === captureMeta?.id && sourceImage && (
@@ -1996,10 +2140,9 @@ export function AnnotationStudio() {
                   setContextMenu(null);
                   void handleCopyToClipboard();
                 }}
-                className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left font-medium hover:bg-black/5 dark:hover:bg-white/5"
               >
                 <Copy className="h-3.5 w-3.5" />
-                Copy Image
+                Copy image
               </button>
               <button
                 type="button"
@@ -2008,7 +2151,6 @@ export function AnnotationStudio() {
                   setContextMenu(null);
                   handleSave();
                 }}
-                className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left font-medium hover:bg-black/5 dark:hover:bg-white/5"
               >
                 <Save className="h-3.5 w-3.5" />
                 Save
@@ -2020,43 +2162,36 @@ export function AnnotationStudio() {
                   setContextMenu(null);
                   void handleSaveAs();
                 }}
-                className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left font-medium hover:bg-black/5 dark:hover:bg-white/5"
               >
                 <Download className="h-3.5 w-3.5" />
-                Save As…
+                Save as…
               </button>
-              <div className="my-1 h-px bg-[var(--border-subtle)]" />
+              <div className="lsr-menu-sep" />
             </>
           )}
           <button
             type="button"
             role="menuitem"
+            className="is-danger"
             onClick={() => {
               const target = contextMenu.target;
               setContextMenu(null);
               void handleDeleteCapture(target);
             }}
-            className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left font-medium text-rose-500 hover:bg-rose-500/10"
           >
             <Trash2 className="h-3.5 w-3.5" />
-            Delete Image
+            Delete image
           </button>
         </div>
       )}
 
-      {/* 3s Auto-Dismiss Toast */}
-      {toast && (
-        <div
-          role="status"
-          className="fixed bottom-4 left-1/2 z-50 -translate-x-1/2 rounded-lg bg-slate-950 px-4 py-2 text-xs font-medium text-slate-100 shadow-xl ring-1 ring-white/15"
-        >
-          {toast}
-        </div>
-      )}
+      <div role="status" className={`lsr-toast ${toast ? "is-visible" : ""}`}>
+        {toast}
+      </div>
 
       {savePrompt && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4 backdrop-blur-[2px]"
+          className="lsr-modal-backdrop"
           onPointerDown={(e) => {
             if (e.target === e.currentTarget && !savingImage) setSavePrompt(null);
           }}
@@ -2065,61 +2200,71 @@ export function AnnotationStudio() {
             role="dialog"
             aria-modal="true"
             aria-labelledby="save-original-title"
-            className="w-full max-w-md overflow-hidden rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-panel)] shadow-2xl"
+            className="lsr-modal lsr-save-dialog"
           >
-            <div className="flex items-start gap-3 border-b border-[var(--border-subtle)] px-5 py-4">
-              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-rose-600/15 text-rose-500">
-                <Save className="h-4 w-4" />
+            <div className="lsr-modal-header">
+              <div className="lsr-modal-heading">
+                <span className="lsr-modal-icon">
+                  <Save className="h-4 w-4" />
+                </span>
+                <div>
+                  <h2 id="save-original-title">Update original image?</h2>
+                  <p className="truncate font-mono" title={savePrompt.path}>
+                    {savePrompt.path}
+                  </p>
+                </div>
               </div>
-              <div className="min-w-0">
-                <h2 id="save-original-title" className="text-sm font-semibold">
-                  Update original image?
-                </h2>
-                <p className="mt-0.5 truncate font-mono text-[11px] text-[var(--text-muted)]" title={savePrompt.path}>
-                  {savePrompt.path}
-                </p>
-              </div>
-            </div>
-            <div className="space-y-2 px-5 py-4 text-xs leading-relaxed text-[var(--text-muted)]">
-              <p>
-                <strong className="text-[var(--text-primary)]">Replace Original</strong> overwrites
-                this file with your edited image in its current format (
-                {exportFormatFromPath(savePrompt.path).toUpperCase()}). This cannot be undone.
-              </p>
-              <p>
-                <strong className="text-[var(--text-primary)]">Save as New Copy</strong> keeps the
-                original untouched and asks where to save a copy.
-              </p>
-            </div>
-            <div className="flex flex-wrap items-center justify-end gap-2 border-t border-[var(--border-subtle)] bg-[var(--surface-bg)] px-5 py-3">
               <button
                 type="button"
-                autoFocus
+                className="lsr-icon-close"
+                aria-label="Close"
                 disabled={savingImage}
                 onClick={() => setSavePrompt(null)}
-                className="rounded-lg border border-[var(--border-subtle)] px-3 py-1.5 text-xs font-medium hover:bg-black/5 disabled:opacity-50 dark:hover:bg-white/5"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <div className="lsr-modal-body">
+              <p>
+                <strong>Replace original</strong> overwrites this file with your edited image in
+                its current format ({exportFormatFromPath(savePrompt.path).toUpperCase()}). This
+                cannot be undone.
+              </p>
+              <p>
+                <strong>Save as new copy</strong> keeps the original untouched and asks where to
+                save a copy.
+              </p>
+            </div>
+            <div className="lsr-modal-footer">
+              <button
+                type="button"
+                disabled={savingImage}
+                onClick={() => setSavePrompt(null)}
+                className="button button-glass button-small"
               >
                 Cancel
               </button>
-              <button
-                type="button"
-                disabled={savingImage}
-                onClick={() => {
-                  setSavePrompt(null);
-                  void handleSaveAs();
-                }}
-                className="rounded-lg border border-[var(--border-subtle)] px-3 py-1.5 text-xs font-medium hover:bg-black/5 disabled:opacity-50 dark:hover:bg-white/5"
-              >
-                Save as New Copy
-              </button>
-              <button
-                type="button"
-                disabled={savingImage}
-                onClick={() => void handleReplaceOriginal(savePrompt.path)}
-                className="rounded-lg bg-rose-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-rose-500 disabled:opacity-50"
-              >
-                {savingImage ? "Updating…" : "Replace Original"}
-              </button>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  disabled={savingImage}
+                  onClick={() => {
+                    setSavePrompt(null);
+                    void handleSaveAs();
+                  }}
+                  className="button button-glass button-small"
+                >
+                  Save as new copy
+                </button>
+                <button
+                  type="button"
+                  disabled={savingImage}
+                  onClick={() => void handleReplaceOriginal(savePrompt.path)}
+                  className="button button-primary button-small"
+                >
+                  {savingImage ? "Updating…" : "Replace original"}
+                </button>
+              </div>
             </div>
           </div>
         </div>
@@ -2136,7 +2281,6 @@ export function AnnotationStudio() {
         />
       )}
       <McpApprovalDialog onToast={showToast} />
-      </div>
     </div>
   );
 }

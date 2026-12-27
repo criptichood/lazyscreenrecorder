@@ -261,22 +261,14 @@ export function OverlayView({ displayId, scaleFactor }: OverlayViewProps) {
       {/* Subtle dim layer */}
       <div className="pointer-events-none absolute inset-0 bg-black/25" />
 
-      {/* Top Snip Mode Switcher Bar (Region | Window | Full Screen | Cancel) */}
-      <div
-        onPointerDown={(e) => e.stopPropagation()}
-        className="fixed left-1/2 top-5 z-40 flex -translate-x-1/2 items-center gap-1 rounded-full bg-slate-950/95 p-1.5 text-xs text-slate-100 shadow-2xl ring-1 ring-white/15"
-      >
+      <div onPointerDown={(e) => e.stopPropagation()} className="guide-toolbar">
         <button
           type="button"
           onClick={() => {
             setSnipMode("region");
             setHoveredWindow(null);
           }}
-          className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 font-medium transition ${
-            snipMode === "region"
-              ? "bg-rose-600 text-white"
-              : "text-slate-300 hover:bg-white/10"
-          }`}
+          className={`guide-toolbar-btn ${snipMode === "region" ? "is-active" : ""}`}
         >
           <Crop className="h-3.5 w-3.5" />
           Region
@@ -284,11 +276,7 @@ export function OverlayView({ displayId, scaleFactor }: OverlayViewProps) {
         <button
           type="button"
           onClick={() => setSnipMode("window")}
-          className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 font-medium transition ${
-            snipMode === "window"
-              ? "bg-sky-600 text-white"
-              : "text-slate-300 hover:bg-white/10"
-          }`}
+          className={`guide-toolbar-btn is-sky ${snipMode === "window" ? "is-active" : ""}`}
         >
           <AppWindow className="h-3.5 w-3.5" />
           Window
@@ -301,16 +289,16 @@ export function OverlayView({ displayId, scaleFactor }: OverlayViewProps) {
               `Full ${Math.round(window.innerWidth * scaleFactor)}×${Math.round(window.innerHeight * scaleFactor)}`,
             )
           }
-          className="inline-flex items-center gap-1.5 rounded-full px-3 py-1 font-medium text-slate-300 hover:bg-white/10"
+          className="guide-toolbar-btn"
         >
           <Monitor className="h-3.5 w-3.5" />
           Full Screen
         </button>
-        <div className="mx-1 h-4 w-px bg-white/15" />
+        <div className="guide-toolbar-sep" />
         <button
           type="button"
           onClick={() => void invoke("cancel_snip")}
-          className="inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-slate-300 hover:bg-white/10"
+          className="guide-toolbar-btn"
           title="Cancel (Esc)"
         >
           <X className="h-3.5 w-3.5" />
@@ -318,10 +306,9 @@ export function OverlayView({ displayId, scaleFactor }: OverlayViewProps) {
         </button>
       </div>
 
-      {/* Window Snap Highlight (ONLY in Window tab when no selection is locked yet) */}
       {snipMode === "window" && !selection && hoveredWindow && (
         <div
-          className="pointer-events-none absolute border-2 border-sky-400 bg-sky-400/10 shadow-[0_0_0_9999px_rgba(0,0,0,0.38)] transition-all duration-75"
+          className="guide-window-highlight pointer-events-none"
           style={{
             left: hoveredWindow.local_bounds.x,
             top: hoveredWindow.local_bounds.y,
@@ -329,21 +316,21 @@ export function OverlayView({ displayId, scaleFactor }: OverlayViewProps) {
             height: hoveredWindow.local_bounds.height,
           }}
         >
-          <div className="inline-block rounded-br-md bg-sky-500 px-2.5 py-0.5 text-[11px] font-medium text-white shadow">
+          <div className="guide-label is-desktop" style={{ position: "absolute", left: 12, top: 12 }}>
+            <span className="guide-label-dot" />
             Click to select: {hoveredWindow.owner_name}
             {hoveredWindow.title ? ` · ${hoveredWindow.title.slice(0, 36)}` : ""}
           </div>
         </div>
       )}
 
-      {/* Adjustable Selection Cutout + Corner Resize Handles + Capture Bar */}
       {selection && selection.width >= 6 && selection.height >= 6 && (
         <>
           <div
             onPointerDown={(e) => startInteraction("move", e)}
             onPointerMove={handlePointerMove}
             onPointerUp={handlePointerUp}
-            className="absolute cursor-move border-2 border-rose-500 shadow-[0_0_0_9999px_rgba(0,0,0,0.48)]"
+            className="guide-selection-frame cursor-move"
             style={{
               left: selection.x,
               top: selection.y,
@@ -364,7 +351,7 @@ export function OverlayView({ displayId, scaleFactor }: OverlayViewProps) {
                 onPointerDown={(e) => startInteraction(corner, e)}
                 onPointerMove={handlePointerMove}
                 onPointerUp={handlePointerUp}
-                className={`absolute h-4 w-4 rounded-full border-2 border-rose-500 bg-white shadow ${cls}`}
+                className={`guide-handle ${cls}`}
               />
             ))}
           </div>
@@ -372,22 +359,22 @@ export function OverlayView({ displayId, scaleFactor }: OverlayViewProps) {
           {!drag && (
             <div
               onPointerDown={(e) => e.stopPropagation()}
-              className="fixed z-40 flex items-center gap-2 rounded-xl bg-slate-950/95 px-3 py-1.5 text-xs text-slate-100 shadow-2xl ring-1 ring-white/15"
+              className="guide-action-bar"
               style={{
-                left: Math.max(12, Math.min(selection.x, window.innerWidth - 310)),
+                left: Math.max(12, Math.min(selection.x, window.innerWidth - 330)),
                 top:
                   selection.y + selection.height + 52 < window.innerHeight
                     ? selection.y + selection.height + 10
-                    : Math.max(56, selection.y - 44),
+                    : Math.max(56, selection.y - 48),
               }}
             >
-              <span className="font-mono text-[11px] text-slate-300">
+              <span className="guide-meta">
                 {Math.round(selection.width * scaleFactor)} × {Math.round(selection.height * scaleFactor)} px
               </span>
               <button
                 type="button"
                 onClick={() => void commitCapture(selection, selectionLabel)}
-                className="inline-flex items-center gap-1 rounded-lg bg-rose-600 px-3 py-1 text-xs font-semibold text-white hover:bg-rose-500"
+                className="guide-action-btn is-primary"
               >
                 <Check className="h-3.5 w-3.5" />
                 Capture
@@ -398,7 +385,7 @@ export function OverlayView({ displayId, scaleFactor }: OverlayViewProps) {
                   setSelection(null);
                   setSelectionLabel(null);
                 }}
-                className="rounded-lg border border-white/20 px-2 py-1 text-xs hover:bg-white/10"
+                className="guide-action-btn"
               >
                 Reset
               </button>
@@ -407,19 +394,10 @@ export function OverlayView({ displayId, scaleFactor }: OverlayViewProps) {
         </>
       )}
 
-      {/* Live 6x Pixel Loupe Magnifier (shown while hovering or dragging) */}
       {cursor && !loadError && (drag || !selection) && (
-        <div
-          className="pointer-events-none fixed z-30 flex flex-col items-center overflow-hidden rounded-xl bg-slate-950/95 shadow-2xl ring-1 ring-white/20"
-          style={{ left: loupeLeft, top: loupeTop, width: LOUPE_SIZE }}
-        >
-          <canvas
-            ref={loupeCanvasRef}
-            width={LOUPE_SIZE}
-            height={LOUPE_SIZE}
-            className="block"
-          />
-          <div className="flex w-full items-center justify-between gap-1 px-2 py-1 font-mono text-[10px] text-slate-200">
+        <div className="guide-loupe" style={{ left: loupeLeft, top: loupeTop, width: LOUPE_SIZE }}>
+          <canvas ref={loupeCanvasRef} width={LOUPE_SIZE} height={LOUPE_SIZE} className="block" />
+          <div className="guide-loupe-meta">
             <span className="flex items-center gap-1">
               <span
                 className="inline-block h-2.5 w-2.5 rounded-sm border border-white/30"

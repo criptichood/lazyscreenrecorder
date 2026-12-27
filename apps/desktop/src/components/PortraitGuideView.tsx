@@ -90,7 +90,6 @@ export function PortraitGuideView({ initialLabel }: { initialLabel?: string }) {
 
     return (
       <div className="pointer-events-none relative h-screen w-screen select-none overflow-hidden bg-transparent">
-        {/* Outer 16:9 Desktop Demarcation (Crisp Emerald Dashed Border, Zero Shading) */}
         <div
           style={{
             left: `${(d.x / dw) * 100}%`,
@@ -98,25 +97,28 @@ export function PortraitGuideView({ initialLabel }: { initialLabel?: string }) {
             width: `${(d.w / dw) * 100}%`,
             height: `${(d.h / dh) * 100}%`,
           }}
-          className="absolute border border-dashed border-emerald-400/35"
+          className="guide-frame is-desktop is-dual-recording"
         >
-          <div className="absolute left-3 top-2 rounded-full bg-slate-950/45 px-2.5 py-0.5 text-[10px] font-medium tracking-wide text-emerald-200/60">
-            16:9 Desktop Boundary
+          <div className="guide-label is-desktop" style={{ position: "absolute", left: 14, top: 12 }}>
+            <span className="guide-label-dot" />
+            16:9 Desktop
           </div>
         </div>
 
-        {/* Inner 9:16 Mobile Safe Zone (subtle rose dashed border, zero shading) */}
         <div
           style={{
             left: `${(m.x / dw) * 100}%`,
             top: `${(m.y / dh) * 100}%`,
             width: `${(m.w / dw) * 100}%`,
             height: `${(m.h / dh) * 100}%`,
-            transition: "left 70ms linear",
           }}
-          className="absolute border border-dashed border-rose-500/40"
+          className="guide-frame is-mobile"
         >
-          <div className="mx-auto mt-2 w-fit rounded-full bg-slate-950/45 px-3 py-0.5 text-[10px] font-medium tracking-wide text-rose-200/65">
+          <div
+            className="guide-label is-mobile"
+            style={{ position: "absolute", left: "50%", top: 12, transform: "translateX(-50%)" }}
+          >
+            <span className="guide-label-dot" />
             9:16 Mobile
           </div>
         </div>
@@ -125,8 +127,13 @@ export function PortraitGuideView({ initialLabel }: { initialLabel?: string }) {
   }
 
   return (
-    <div className="pointer-events-none relative flex h-screen w-screen select-none flex-col justify-between border border-dashed border-rose-500/40 bg-transparent p-2.5">
-      <div className="mx-auto rounded-full bg-slate-950/45 px-3 py-0.5 text-[10px] font-medium tracking-wide text-white/70">
+    <div className="pointer-events-none relative h-screen w-screen select-none overflow-hidden bg-transparent">
+      <div className="guide-full-frame" />
+      <div
+        className="guide-label"
+        style={{ position: "absolute", left: "50%", top: 20, transform: "translateX(-50%)" }}
+      >
+        <span className="guide-label-dot" />
         {label}
       </div>
     </div>

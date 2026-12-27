@@ -1,20 +1,17 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import { formatHotkeyLabel } from "../hotkey";
 import { subscribeTauriEvent, systemAudioDescription } from "../platform";
 import {
-  Columns2,
-  Cpu,
   Crop,
   Eye,
   FileAudio,
   Lock,
   Mic,
-  Monitor,
   MousePointer2,
   Pause,
   Play,
   RefreshCw,
-  Smartphone,
   Square,
   Volume2,
 } from "lucide-react";
@@ -35,8 +32,11 @@ import type {
   VideoCompressionTier,
 } from "../types";
 import { CustomSelect } from "./CustomSelect";
+import { FakeAppArt } from "./PreviewArt";
 import { RecordOptionsModal } from "./RecordOptionsModal";
 import { ToggleSwitch } from "./ToggleSwitch";
+
+const IS_MAC = navigator.userAgent.includes("Mac");
 
 const COMPRESSION_TIERS: Record<
   VideoCompressionTier,
@@ -567,447 +567,512 @@ export function RecorderPanel({
   );
   const dualPortraitCropH = activeDisplay?.physical_height ?? 1080;
   const dualWillUpscaleMobile = dualPortraitCropH < 1920;
+  const previewFraming =
+    framingMode === "desktop16x9"
+      ? "desktop"
+      : framingMode === "portrait9x16"
+        ? "portrait"
+        : framingMode === "custom_region"
+          ? "custom"
+          : "dual";
+  const selectedPreset = presets.find((p) => p.id === selectedPresetId) ?? presets[0];
+  const frameInfo =
+    framingMode === "custom_region"
+      ? customRegion
+        ? `${customRegion.width}×${customRegion.height} · ${fps} fps`
+        : "Draw a region before starting"
+      : framingMode === "dual_mode"
+        ? `16:9 + 9:16 · ${fps} fps`
+        : `${selectedPreset?.width ?? (framingMode === "portrait9x16" ? 1080 : 1920)}×${
+            selectedPreset?.height ?? (framingMode === "portrait9x16" ? 1920 : 1080)
+          } · ${fps} fps`;
+  const liveLevel = isRecording ? (telemetry?.mic_level ?? 0) : micMonitorSample.level;
+  const livePct = Math.min(100, Math.round(liveLevel * 100));
+  const meterBars = Array.from({ length: 14 }, (_, index) => {
+    const lit = Math.round((livePct / 100) * 14);
+    const active = index < lit;
+    const cls = !active ? "" : index >= 12 ? "is-hot" : index >= 10 ? "is-warm" : "is-lit";
+    return <i key={index} className={cls} />;
+  });
+  const recordHotkey = formatHotkeyLabel(settings.record_hotkey, IS_MAC);
+
+  const handleStopRecording = () => {
+    if (finalizing) return;
+    setFinalizing(true);
+    void invoke("stop_recording").catch((err) => {
+      setFinalizing(false);
+      setTelemetry(null);
+      onToast(typeof err === "string" ? err : "Failed to stop recording");
+    });
+  };
+
+  const handleFrameAction = () => {
+    if (framingMode === "dual_mode") {
+      void invoke("open_region_picker", {
+        displayId: selectedDisplayId,
+        framingMode: "dual_mode",
+        autoStart: false,
+        offsetRatio: mobileOffsetRatio,
+      }).catch((err) =>
+        onToast(typeof err === "string" ? err : "Could not open recording frame setup"),
+      );
+    } else {
+      void invoke("open_region_picker", { displayId: selectedDisplayId }).catch((err) =>
+        onToast(typeof err === "string" ? err : "Could not open recording frame setup"),
+      );
+    }
+  };
 
   return (
-    <div className="flex min-h-0 flex-1 overflow-hidden bg-[var(--surface-bg)]">
-      <div className="min-h-0 flex-1 overflow-auto px-6 py-6">
-        <div className="mx-auto flex w-full max-w-[1360px] flex-col gap-5">
-          <div className="flex flex-wrap items-end justify-between gap-4">
-          <div>
-            <h1 className="text-lg font-semibold tracking-tight">Recording Setup</h1>
-            <p className="mt-1 text-xs text-[var(--text-muted)]">
-              Choose your source, framing and audio setup, then start a clean capture.
-            </p>
-          </div>
-          <div className="flex flex-wrap items-center gap-2 text-[11px]">
-            <span className="rounded-full border border-[var(--border-subtle)] bg-[var(--surface-panel)] px-2.5 py-1 text-[var(--text-muted)]">
-              {activeDisplay?.name ?? "Display"}
-            </span>
-            <span className="rounded-full border border-[var(--border-subtle)] bg-[var(--surface-panel)] px-2.5 py-1 text-[var(--text-muted)]">
-              {FRAMING_LABELS[framingMode]}
-            </span>
-            <span className="rounded-full border border-[var(--border-subtle)] bg-[var(--surface-panel)] px-2.5 py-1 text-[var(--text-muted)]">
-              {fps} fps
-            </span>
-            <span className="rounded-full border border-[var(--border-subtle)] bg-[var(--surface-panel)] px-2.5 py-1 font-mono text-[var(--text-muted)]">
-              {activePreset ? `${activePreset.width}×${activePreset.height}` : "-"}
-            </span>
-          </div>
-        </div>
+    <div className="flex min-h-0 flex-1 overflow-hidden">
+      <div className="record-grid">
+        <section className="record-stage glass-panel lsr-record-stage">
+          <span className="stage-ambient stage-ambient-violet" aria-hidden="true" />
 
-              {/* Active Recording Live Banner */}
-        {isRecording && telemetry && (
-          <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-rose-500/40 bg-rose-500/10 p-5">
-            <div className="flex items-center gap-4">
-              <span
-                className={`h-3.5 w-3.5 rounded-full ${
-                  isPaused ? "bg-amber-400" : "animate-pulse bg-rose-500"
-                }`}
-              />
-              <div>
-                <div className="flex items-center gap-3">
-                  <span className="font-mono text-2xl font-bold tabular-nums">
-                    {formatDuration(telemetry.elapsed_ms)}
-                  </span>
-                  <span className="rounded-md bg-black/20 px-2 py-0.5 text-[11px] font-medium">
-                    {isPaused ? "Paused" : "Recording"} · {telemetry.active_encoder}
-                  </span>
-                  {agentRecording && (
-                    <span className="rounded-md bg-amber-500/20 px-2 py-0.5 text-[11px] font-semibold text-amber-500 dark:text-amber-300">
-                      Agent controlled
+          <header className="record-header">
+            <div>
+              <span className="eyebrow">
+                <span className={`pulse-dot ${isRecording ? "" : "is-muted"}`} />
+                {isRecording ? (isPaused ? "Paused" : "Recording") : "Live stage"}
+              </span>
+              <h2>{FRAMING_LABELS[framingMode]}</h2>
+            </div>
+            <div className="segmented" role="tablist" aria-label="Framing mode">
+              {(
+                [
+                  ["desktop16x9", "Desktop"],
+                  ["portrait9x16", "Portrait"],
+                  ["custom_region", "Custom"],
+                  ["dual_mode", "Dual"],
+                ] as Array<[FramingMode, string]>
+              ).map(([mode, label]) => (
+                <button
+                  key={mode}
+                  type="button"
+                  role="tab"
+                  aria-selected={framingMode === mode}
+                  disabled={isRecording}
+                  onClick={() => setFramingMode(mode)}
+                  className={framingMode === mode ? "is-active" : ""}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          </header>
+
+          <div className="record-preview lsr-record-preview" data-framing={previewFraming}>
+            <div className="record-frame-wrap">
+              <div className="record-frame">
+                <FakeAppArt variant="library" />
+                <span className="frame-vignette" />
+              </div>
+              <span className="frame-corner corner-tl" />
+              <span className="frame-corner corner-tr" />
+              <span className="frame-corner corner-bl" />
+              <span className="frame-corner corner-br" />
+              <span className="frame-portrait-guide">
+                <span>9:16 crop · follows cursor</span>
+              </span>
+              <span className="frame-label frame-label-top">
+                {activeDisplay?.name ?? "Display"}
+              </span>
+              <span className="frame-label frame-label-bottom">{frameInfo}</span>
+            </div>
+          </div>
+
+          {isRecording && telemetry && (
+            <div className="lsr-record-live-panel glass-float">
+              <div className="lsr-record-live-main">
+                <span className={`lsr-record-live-dot ${isPaused ? "is-paused" : ""}`} />
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="lsr-record-live-time">
+                      {formatDuration(telemetry.elapsed_ms)}
                     </span>
-                  )}
+                    <span className="pill-tiny">
+                      {isPaused ? "Paused" : "Recording"} · {telemetry.active_encoder}
+                    </span>
+                    {agentRecording && <span className="pill-tiny">Agent controlled</span>}
+                  </div>
+                  <div className="lsr-record-live-meta">
+                    <span>Dropped {telemetry.dropped_frames}</span>
+                    <span>Mic {Math.round(telemetry.mic_level * 100)}%</span>
+                    <span>System {Math.round(telemetry.system_level * 100)}%</span>
+                  </div>
                 </div>
-                <div className="mt-1 flex items-center gap-4 text-xs text-[var(--text-muted)]">
-                  <span>Dropped frames: {telemetry.dropped_frames}</span>
-                  <span>Mic: {Math.round(telemetry.mic_level * 100)}%</span>
-                  <span>System: {Math.round(telemetry.system_level * 100)}%</span>
+              </div>
+              <div className="lsr-record-live-actions">
+                {telemetry.mouse_follow && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      void invoke("set_mouse_follow_paused", {
+                        paused: !telemetry.mouse_follow_paused,
+                      }).catch((err) =>
+                        onToast(typeof err === "string" ? err : "Could not update 9:16 follow"),
+                      )
+                    }
+                    title={
+                      telemetry.mouse_follow_paused
+                        ? "Resume 9:16 mouse-follow"
+                        : "Lock portrait position while explaining"
+                    }
+                    className="button button-glass button-small"
+                  >
+                    {telemetry.mouse_follow_paused ? (
+                      <Lock className="h-3.5 w-3.5" />
+                    ) : (
+                      <MousePointer2 className="h-3.5 w-3.5" />
+                    )}
+                    {telemetry.mouse_follow_paused ? "Resume follow" : "Lock 9:16"}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => void invoke(isPaused ? "resume_recording" : "pause_recording")}
+                  className="button button-glass button-small"
+                >
+                  {isPaused ? <Play className="h-3.5 w-3.5" /> : <Pause className="h-3.5 w-3.5" />}
+                  {isPaused ? "Resume" : "Pause"}
+                </button>
+                <button
+                  type="button"
+                  disabled={finalizing}
+                  onClick={handleStopRecording}
+                  className="button button-primary button-small"
+                >
+                  <Square className="h-3 w-3 fill-current" />
+                  {finalizing ? "Finalizing…" : "Stop"}
+                </button>
+              </div>
+            </div>
+          )}
+
+          <div className="record-controls glass-float">
+            <div className="audio-monitor">
+              <span className="audio-icon">
+                <Mic className="h-3.5 w-3.5" />
+              </span>
+              <div className="audio-monitor-copy">
+                <div className="audio-labels">
+                  <span>{captureMic ? (isRecording ? "Mic level" : "Mic test") : "Mic off"}</span>
+                  <span className="mono">
+                    {captureMic
+                      ? isRecording
+                        ? `${livePct}%`
+                        : `${Math.round(micMonitorSample.db)} dB`
+                      : "-"}
+                  </span>
+                </div>
+                <div className="level-meter" aria-hidden="true">
+                  {captureMic ? meterBars : Array.from({ length: 14 }, (_, i) => <i key={i} />)}
                 </div>
               </div>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2">
-              {telemetry.mouse_follow && (
-                <button
-                  type="button"
-                  onClick={() =>
-                    void invoke("set_mouse_follow_paused", {
-                      paused: !telemetry.mouse_follow_paused,
-                    }).catch((err) =>
-                      onToast(typeof err === "string" ? err : "Could not update 9:16 follow"),
-                    )
-                  }
-                  title={
-                    telemetry.mouse_follow_paused
-                      ? "Resume 9:16 mouse-follow"
-                      : "Lock portrait position - pause mouse-follow while explaining"
-                  }
-                  className={`inline-flex items-center gap-1.5 rounded-lg border px-3.5 py-2 text-xs font-medium transition ${
-                    telemetry.mouse_follow_paused
-                      ? "border-amber-500/50 bg-amber-500/15 text-amber-600 hover:bg-amber-500/25 dark:text-amber-300"
-                      : "border-[var(--border-subtle)] bg-[var(--surface-panel)] hover:bg-black/5 dark:hover:bg-white/5"
-                  }`}
-                >
-                  {telemetry.mouse_follow_paused ? (
-                    <Lock className="h-3.5 w-3.5" />
-                  ) : (
-                    <MousePointer2 className="h-3.5 w-3.5" />
-                  )}
-                  {telemetry.mouse_follow_paused ? "Resume 9:16 Follow" : "Lock 9:16 Position"}
-                </button>
-              )}
+            <button
+              className={`record-button ${isRecording ? "is-recording" : ""}`}
+              type="button"
+              disabled={
+                isRecording
+                  ? finalizing
+                  : busy || countdownLeft !== null || !activePreset?.selectable
+              }
+              onClick={() => {
+                if (isRecording) {
+                  handleStopRecording();
+                } else {
+                  void handleStartClick();
+                }
+              }}
+            >
+              <span className="record-dot" />
+              <span>
+                {isRecording
+                  ? finalizing
+                    ? "Finalizing video…"
+                    : "Stop recording"
+                  : countdownLeft !== null
+                    ? `Starting in ${countdownLeft}…`
+                    : finalizing
+                      ? "Finalizing video…"
+                      : busy
+                        ? "Opening frame…"
+                        : "Start recording"}
+              </span>
+              <kbd>
+                {isRecording && telemetry ? formatDuration(telemetry.elapsed_ms) : recordHotkey}
+              </kbd>
+            </button>
+
+            <div className="record-mini-actions">
               <button
                 type="button"
-                onClick={() => void invoke(isPaused ? "resume_recording" : "pause_recording")}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-panel)] px-3.5 py-2 text-xs font-medium hover:bg-black/5 dark:hover:bg-white/5"
+                title={`System audio ${captureSystemAudio ? "on" : "off"}`}
+                aria-label="Toggle system audio"
+                aria-pressed={captureSystemAudio}
+                disabled={isRecording}
+                onClick={() => setCaptureSystemAudio((value) => !value)}
+                className={`icon-button ${captureSystemAudio ? "is-on" : ""}`}
               >
-                {isPaused ? <Play className="h-3.5 w-3.5" /> : <Pause className="h-3.5 w-3.5" />}
-                {isPaused ? "Resume" : "Pause"}
+                <Volume2 className="h-3.5 w-3.5" />
               </button>
               <button
                 type="button"
-                disabled={finalizing}
-                onClick={() => {
-                  setFinalizing(true);
-                  void invoke("stop_recording").catch((err) => {
-                    setFinalizing(false);
-                    setTelemetry(null);
-                    onToast(typeof err === "string" ? err : "Failed to stop recording");
-                  });
-                }}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-rose-600 px-4 py-2 text-xs font-medium text-white hover:bg-rose-500 disabled:opacity-60"
+                title={`Cursor ${showCursor ? "visible" : "hidden"}`}
+                aria-label="Toggle cursor capture"
+                aria-pressed={showCursor}
+                disabled={isRecording}
+                onClick={() => setShowCursor((value) => !value)}
+                className={`icon-button ${showCursor ? "is-on" : ""}`}
               >
-                <Square className="h-3.5 w-3.5 fill-current" />
-                {finalizing ? "Finalizing Video…" : "Stop Recording"}
+                <MousePointer2 className="h-3.5 w-3.5" />
+              </button>
+              <button
+                type="button"
+                title={`Countdown ${useCountdown ? "on" : "off"}`}
+                aria-label="Toggle countdown"
+                aria-pressed={useCountdown}
+                disabled={isRecording}
+                onClick={() => setUseCountdown((value) => !value)}
+                className={`icon-button ${useCountdown ? "is-on" : ""}`}
+              >
+                <span className="countdown-glyph">3·2·1</span>
               </button>
             </div>
           </div>
-        )}
+        </section>
 
-        {/* Main Configuration Grid */}
-        <div className="grid grid-cols-1 items-stretch gap-5 lg:grid-cols-2 xl:grid-cols-3">
-          {/* Source & Framing */}
-          <section className="flex flex-col gap-4 rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-panel)] p-5">
-            <div className="flex items-center justify-between">
-              <h2 className="text-sm font-semibold">Source & Framing</h2>
-              <span className="inline-flex items-center gap-1 text-[11px] text-[var(--text-muted)]">
-                <Cpu className="h-3.5 w-3.5 text-emerald-500" />
-                {encoders[0]?.display_name ?? "VideoToolbox HW"}
+        <aside className="record-inspector">
+          <section className="inspector-card glass-panel">
+            <div className="inspector-head">
+              <div>
+                <span className="eyebrow">Source</span>
+                <h3>Capture setup</h3>
+              </div>
+              <span className="pill-tiny">
+                {encoders[0]?.hardware_accelerated === false ? "Software" : "Hardware"}
               </span>
             </div>
 
-            <div className="flex flex-col gap-1.5 text-xs">
-              <span className="font-medium text-[var(--text-muted)]">Display</span>
+            <label className="lsr-select-field">
+              <span className="lsr-field-label">Display</span>
               <CustomSelect
                 ariaLabel="Display"
                 disabled={isRecording}
                 value={String(selectedDisplayId)}
-                onChange={(v) => {
-                  const nextId = Number(v);
+                onChange={(value) => {
+                  const nextId = Number(value);
                   setSelectedDisplayId(nextId);
                   setCustomRegion(null);
                   void onUpdateSettings({ ...settings, selected_display_id: nextId });
                 }}
-                options={displays.map((d) => ({
-                  value: String(d.id),
-                  label: d.name,
-                  description: `${d.physical_width}×${d.physical_height} (${d.scale_factor}×)`,
+                options={displays.map((display) => ({
+                  value: String(display.id),
+                  label: display.name,
+                  description: `${display.physical_width}×${display.physical_height} (${display.scale_factor}×)`,
                 }))}
               />
+            </label>
+
+            <div className="summary-chips">
+              <span>
+                {activePreset?.width ?? "?"}×{activePreset?.height ?? "?"}
+              </span>
+              <span>{fps} fps</span>
+              <span>{encoders[0]?.hardware_accelerated === false ? "CPU" : "H.264"}</span>
             </div>
 
-            <div className="space-y-1.5">
-              <div className="text-xs font-medium text-[var(--text-muted)]">Framing Mode</div>
-              <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-                <button
-                  type="button"
-                  disabled={isRecording}
-                  onClick={() => setFramingMode("desktop16x9")}
-                  className={`flex flex-col gap-1 rounded-xl border px-2.5 py-2 text-left text-xs font-medium transition ${
-                    framingMode === "desktop16x9"
-                      ? "border-rose-500 bg-rose-500/10 text-rose-500"
-                      : "border-[var(--border-subtle)] hover:bg-black/5 dark:hover:bg-white/5"
-                  }`}
-                >
-                  <Monitor className="h-4 w-4 shrink-0" />
-                  <div>Desktop</div>
-                  <div className="text-[10px] opacity-70">16:9</div>
-                </button>
-                <button
-                  type="button"
-                  disabled={isRecording}
-                  onClick={() => setFramingMode("portrait9x16")}
-                  className={`flex flex-col gap-1 rounded-xl border px-2.5 py-2 text-left text-xs font-medium transition ${
-                    framingMode === "portrait9x16"
-                      ? "border-rose-500 bg-rose-500/10 text-rose-500"
-                      : "border-[var(--border-subtle)] hover:bg-black/5 dark:hover:bg-white/5"
-                  }`}
-                >
-                  <Smartphone className="h-4 w-4 shrink-0" />
-                  <div>Portrait</div>
-                  <div className="text-[10px] opacity-70">9:16</div>
-                </button>
-                <button
-                  type="button"
-                  disabled={isRecording}
-                  onClick={() => setFramingMode("custom_region")}
-                  className={`flex flex-col gap-1 rounded-xl border px-2.5 py-2 text-left text-xs font-medium transition ${
-                    framingMode === "custom_region"
-                      ? "border-rose-500 bg-rose-500/10 text-rose-500"
-                      : "border-[var(--border-subtle)] hover:bg-black/5 dark:hover:bg-white/5"
-                  }`}
-                >
-                  <Crop className="h-4 w-4 shrink-0" />
-                  <div>Custom</div>
-                  <div className="text-[10px] opacity-70">Adjustable</div>
-                </button>
-                <button
-                  type="button"
-                  disabled={isRecording}
-                  onClick={() => setFramingMode("dual_mode")}
-                  className={`flex flex-col gap-1 rounded-xl border px-2.5 py-2 text-left text-xs font-medium transition ${
-                    framingMode === "dual_mode"
-                      ? "border-rose-500 bg-rose-500/10 text-rose-500"
-                      : "border-[var(--border-subtle)] hover:bg-black/5 dark:hover:bg-white/5"
-                  }`}
-                >
-                  <Columns2 className="h-4 w-4 shrink-0" />
-                  <div>Dual Mode</div>
-                  <div className="text-[10px] opacity-70">16:9 + 9:16</div>
-                </button>
+            <div className="lsr-inspector-actions">
+              <div>
+                <strong className="block text-[10.5px] font-semibold text-[#e7e9ef]">
+                  Recording area
+                </strong>
+                <span className="lsr-inspector-muted">
+                  {framingMode === "custom_region"
+                    ? customRegion
+                      ? `${customRegion.width}×${customRegion.height} at ${customRegion.x}, ${customRegion.y}`
+                      : "No region selected"
+                    : framingMode === "dual_mode"
+                      ? customRegion
+                        ? `Frame ${customRegion.width}×${customRegion.height}`
+                        : "Full display"
+                      : framingMode === "portrait9x16"
+                        ? "Centered portrait crop"
+                        : "Full display"}
+                </span>
               </div>
+              {(framingMode === "custom_region" || framingMode === "dual_mode") && (
+                <button
+                  type="button"
+                  disabled={isRecording}
+                  onClick={handleFrameAction}
+                  className="button button-glass button-small"
+                >
+                  <Crop className="h-3.5 w-3.5" />
+                  {framingMode === "dual_mode"
+                    ? "Resize frame"
+                    : customRegion
+                      ? "Adjust region"
+                      : "Select region"}
+                </button>
+              )}
             </div>
 
-            {/* Custom Region Picker & Readjust Control */}
-            {framingMode === "custom_region" && (
-              <div className="flex items-center justify-between gap-2 rounded-xl border border-rose-500/30 bg-rose-500/5 p-3 text-xs">
-                <div>
-                  <div className="font-medium">
-                    {customRegion
-                      ? `Region: ${customRegion.width} × ${customRegion.height} (at ${customRegion.x}, ${customRegion.y})`
-                      : "No custom region selected yet"}
-                  </div>
-                  <div className="text-[11px] text-[var(--text-muted)]">
-                    Drag to draw, then drag corners or box to readjust.
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  disabled={isRecording}
-                  onClick={() =>
-                    void invoke("open_region_picker", { displayId: selectedDisplayId })
-                  }
-                  className="shrink-0 rounded-lg bg-rose-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-rose-500"
-                >
-                  {customRegion ? "Adjust Region" : "Select Region"}
-                </button>
-              </div>
-            )}
-
-            {/* Dual Mode Guide Controls, Resizable Frame Button & Upscale Warning */}
             {framingMode === "dual_mode" && (
-              <div className="space-y-2.5 rounded-xl border border-rose-500/30 bg-rose-500/5 p-3 text-xs">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="inline-flex items-center gap-1.5 font-medium">
-                    <Eye className="h-3.5 w-3.5 text-rose-500" />
-                    Show 16:9 + 9:16 Live Guides
+              <>
+                <div className="lsr-inline-toggle-row">
+                  <span className="inline-flex items-center gap-1.5">
+                    <Eye className="h-3.5 w-3.5 text-rose-300" />
+                    Show 16:9 + 9:16 live guides
                   </span>
                   <ToggleSwitch
-                    ariaLabel="Show 16:9 + 9:16 Live Guides"
+                    ariaLabel="Show 16:9 + 9:16 live guides"
                     checked={showGuide}
                     onChange={(checked) => setShowGuide(checked)}
                   />
                 </div>
-                <div className="flex items-center justify-between gap-2 pt-0.5">
-                  <span className="text-[11px] text-[var(--text-muted)]">
-                    {customRegion
-                      ? `Frame: ${customRegion.width}×${customRegion.height} (at ${customRegion.x}, ${customRegion.y})`
-                      : "Full display (click Resize to record a split-screen window)"}
-                  </span>
-                  <button
-                    type="button"
-                    disabled={isRecording}
-                    onClick={() =>
-                      void invoke("open_region_picker", {
-                        displayId: selectedDisplayId,
-                        framingMode: "dual_mode",
-                        autoStart: false,
-                        offsetRatio: mobileOffsetRatio,
-                      })
-                    }
-                    className="shrink-0 rounded-lg border border-rose-500/40 bg-rose-500/10 px-2.5 py-1 text-[11px] font-medium text-rose-400 hover:bg-rose-500/20"
-                  >
-                    Resize / Position Frame
-                  </button>
+                <div className="lsr-inspector-note is-rose">
+                  <strong>Mouse-follow 9:16:</strong> the desktop frame stays the recording
+                  container while the mobile crop pans smoothly with a cursor dead zone. Use{" "}
+                  <strong>Lock 9:16</strong> on the recording pill to pause panning while
+                  explaining.
                 </div>
-                <div className="rounded-lg border border-rose-500/25 bg-rose-500/5 px-2.5 py-2 text-[11px] leading-relaxed text-[var(--text-muted)]">
-                  <span className="font-medium text-rose-400">Mouse-follow 9:16 portrait:</span>{" "}
-                  the desktop frame stays the recording container while the mobile 9:16 crop
-                  waits until your cursor nears the crop edge before panning smoothly with a
-                  breathing zone. Use{" "}
-                  <span className="font-medium text-[var(--text-primary)]">
-                    Lock 9:16 Position
-                  </span>{" "}
-                  on the recording pill to pause panning while explaining.
+                <div
+                  className={`lsr-inspector-note ${dualWillUpscaleMobile ? "is-amber" : ""}`}
+                >
+                  {dualWillUpscaleMobile
+                    ? `Display height (${dualPortraitCropH}px) is under 1920px, so mobile export targets crisp 720×1280 instead of upscaling.`
+                    : `Hi-res Retina master: crisp 1080×1920 mobile crop with no upscaling.`}
                 </div>
-                {dualWillUpscaleMobile ? (
-                  <div className="text-[11px] text-amber-500">
-                    Note: Selected display height ({dualPortraitCropH}px) is under 1920px - Dual Export will target sharp 720×1280 mobile to avoid blurry upscaling.
-                  </div>
-                ) : (
-                  <div className="text-[11px] text-emerald-500">
-                    Hi-res Retina master ({activeDisplay?.physical_width}×{activeDisplay?.physical_height}) → crisp 1080×1920 mobile crop with zero upscaling!
-                  </div>
-                )}
-              </div>
+              </>
             )}
 
+            {framingMode === "custom_region" && (
+              <div className="lsr-inspector-note">
+                Drag to draw on the capture frame, then drag corners or the box itself to adjust
+                before recording.
+              </div>
+            )}
           </section>
 
-          {/* Audio & Controls */}
-          <section className="flex flex-col gap-4 rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-panel)] p-5">
-            <div className="flex items-center justify-between">
-              <h2 className="text-sm font-semibold">Audio & Recording Controls</h2>
-              <span className="text-[11px] text-[var(--text-muted)]">
-                {captureMic ? "Mic on" : "Mic off"} · {captureSystemAudio ? "System on" : "System off"}
+          <section className="inspector-card glass-panel">
+            <div className="inspector-head">
+              <div>
+                <span className="eyebrow">Audio</span>
+                <h3>Voice and system</h3>
+              </div>
+              <span className="pill-tiny">
+                {(captureMic ? 1 : 0) + (captureSystemAudio ? 1 : 0)} on
               </span>
             </div>
 
-            {/* Microphone Device Selector (Independent of OS default) */}
-            <div className="space-y-2.5 rounded-xl border border-[var(--border-subtle)] p-3.5">
-              <div className="flex items-center justify-between">
-                <label className="flex items-center gap-2 text-xs font-medium">
-                  <Mic className="h-4 w-4 text-rose-500" />
-                  Microphone Input
-                </label>
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => void refreshMics()}
-                    title="Refresh microphones"
-                    className="rounded p-1 text-[var(--text-muted)] hover:bg-black/5 dark:hover:bg-white/10"
-                  >
-                    <RefreshCw className="h-3.5 w-3.5" />
-                  </button>
-                  <ToggleSwitch
-                    ariaLabel="Microphone Input"
-                    disabled={isRecording}
-                    checked={captureMic}
-                    onChange={(checked) => setCaptureMic(checked)}
-                  />
-                </div>
+            <div className="toggle-row">
+              <span className="row-icon is-rose">
+                <Mic className="h-3.5 w-3.5" />
+              </span>
+              <div className="row-copy">
+                <strong>Microphone</strong>
+                <small>{captureMic ? "Live input enabled" : "Microphone is off"}</small>
               </div>
+              <ToggleSwitch
+                ariaLabel="Microphone Input"
+                disabled={isRecording}
+                checked={captureMic}
+                onChange={(checked) => setCaptureMic(checked)}
+              />
+            </div>
 
-              {captureMic && (
-                <>
+            {captureMic && (
+              <>
+                <div className="lsr-select-field">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="lsr-field-label">Input device</span>
+                    <button
+                      type="button"
+                      onClick={() => void refreshMics()}
+                      title="Refresh microphones"
+                      aria-label="Refresh microphones"
+                      className="text-[var(--muted)] hover:text-[var(--text)]"
+                    >
+                      <RefreshCw className="h-3 w-3" />
+                    </button>
+                  </div>
                   <CustomSelect
                     ariaLabel="Microphone Input"
                     disabled={isRecording}
                     value={selectedMicId}
                     onChange={(nextId) => {
                       setSelectedMicId(nextId);
-                      void onUpdateSettings({ ...settings, selected_mic_device_id: nextId || null });
+                      void onUpdateSettings({
+                        ...settings,
+                        selected_mic_device_id: nextId || null,
+                      });
                     }}
                     options={
                       mics.length === 0
                         ? [{ value: "", label: "System Default Microphone" }]
-                        : mics.map((m) => ({
-                            value: m.id,
-                            label: m.name,
-                            description: m.is_default
-                              ? `${m.manufacturer} · System Default`
-                              : m.manufacturer,
+                        : mics.map((mic) => ({
+                            value: mic.id,
+                            label: mic.name,
+                            description: mic.is_default
+                              ? `${mic.manufacturer} · System Default`
+                              : mic.manufacturer,
                           }))
                     }
                   />
+                </div>
 
-                  {/* Live Pre-Record & Recording Segmented dBFS Audio Meter */}
-                  {(() => {
-                    const liveLvl = isRecording
-                      ? (telemetry?.mic_level ?? 0)
-                      : micMonitorSample.level;
-                    const pct = Math.min(100, Math.round(liveLvl * 100));
-                    const dbText = isRecording
-                      ? `${pct}%`
-                      : `${Math.round(micMonitorSample.db)} dB`;
-                    const bars = 20;
-                    const lit = Math.round((pct / 100) * bars);
-                    return (
-                      <div className="space-y-1.5 pt-0.5">
-                        <div className="flex items-center justify-between text-[10px] text-[var(--text-muted)]">
-                          <span className="inline-flex items-center gap-1.5">
-                            <span
-                              className={`h-1.5 w-1.5 rounded-full ${
-                                pct > 3 ? "bg-emerald-500" : "bg-slate-500"
-                              }`}
-                            />
-                            {isRecording ? "Live Recording Level" : "Live Mic Test (Speak to check)"}
-                          </span>
-                          <span className="font-mono">{dbText}</span>
-                        </div>
-                        <div className="flex h-2.5 w-full gap-0.5">
-                          {Array.from({ length: bars }, (_, idx) => {
-                            const active = idx < lit;
-                            const color =
-                              idx >= 17
-                                ? "bg-rose-500"
-                                : idx >= 13
-                                  ? "bg-amber-400"
-                                  : "bg-emerald-500";
-                            return (
-                              <span
-                                key={idx}
-                                className={`flex-1 rounded-xs transition-colors duration-75 ${
-                                  active ? color : "bg-black/15 dark:bg-white/10"
-                                }`}
-                              />
-                            );
-                          })}
-                        </div>
-                      </div>
-                    );
-                  })()}
-
-                  {/* Mic Gain Slider & Voice Limiter */}
-                  <div className="space-y-1.5 pt-1">
-                    <div className="flex items-center justify-between text-[11px] text-[var(--text-muted)]">
-                      <span>Mic Input Gain</span>
-                      <span className="font-mono">{Math.round(micGain * 100)}%</span>
-                    </div>
-                    <input
-                      type="range"
-                      min={0}
-                      max={2}
-                      step={0.05}
-                      disabled={isRecording}
-                      value={micGain}
-                      onChange={(e) => setMicGain(Number(e.target.value))}
-                      className="w-full"
-                    />
-                    <div className="flex items-center justify-between pt-0.5 text-[11px]">
-                      <span className="text-[var(--text-muted)]">Voice Limiter (anti-clipping)</span>
-                      <ToggleSwitch
-                        ariaLabel="Voice Limiter"
-                        disabled={isRecording}
-                        checked={voiceLimiter}
-                        onChange={(checked) => setVoiceLimiter(checked)}
-                      />
-                    </div>
+                <div className="lsr-range-row">
+                  <div className="lsr-range-head">
+                    <span>{isRecording ? "Live recording level" : "Live mic test"}</span>
+                    <span className="mono">
+                      {isRecording
+                        ? `${livePct}%`
+                        : `${Math.round(micMonitorSample.db)} dB`}
+                    </span>
                   </div>
-                </>
-              )}
-            </div>
-
-            {/* System Audio Toggle */}
-            <div className="flex items-center justify-between rounded-xl border border-[var(--border-subtle)] p-3.5 text-xs">
-              <div className="flex items-center gap-2.5">
-                <Volume2 className="h-4 w-4 text-sky-500" />
-                <div>
-                  <div className="font-medium">System Audio</div>
-                  <div className="text-[11px] text-[var(--text-muted)]">
-                    {systemAudioDescription()}
+                  <div className="level-meter" aria-hidden="true">
+                    {meterBars}
                   </div>
                 </div>
+
+                <div className="lsr-range-row">
+                  <div className="lsr-range-head">
+                    <span>Mic input gain</span>
+                    <span className="mono">{Math.round(micGain * 100)}%</span>
+                  </div>
+                  <input
+                    type="range"
+                    min={0}
+                    max={2}
+                    step={0.05}
+                    disabled={isRecording}
+                    value={micGain}
+                    onChange={(e) => setMicGain(Number(e.target.value))}
+                  />
+                </div>
+
+                <div className="lsr-inline-toggle-row">
+                  <span>Voice limiter (anti-clipping)</span>
+                  <ToggleSwitch
+                    ariaLabel="Voice Limiter"
+                    disabled={isRecording}
+                    checked={voiceLimiter}
+                    onChange={(checked) => setVoiceLimiter(checked)}
+                  />
+                </div>
+              </>
+            )}
+
+            <div className="toggle-row">
+              <span className="row-icon is-sky">
+                <Volume2 className="h-3.5 w-3.5" />
+              </span>
+              <div className="row-copy">
+                <strong>System audio</strong>
+                <small title={systemAudioDescription()}>{systemAudioDescription()}</small>
               </div>
               <ToggleSwitch
                 ariaLabel="System Audio"
@@ -1017,16 +1082,13 @@ export function RecorderPanel({
               />
             </div>
 
-            {/* Separate Audio Export Toggle (Synced with Settings) */}
-            <div className="flex items-center justify-between rounded-xl border border-[var(--border-subtle)] p-3.5 text-xs">
-              <div className="flex items-center gap-2.5">
-                <FileAudio className="h-4 w-4 text-violet-500" />
-                <div>
-                  <div className="font-medium">Also Save Separate Audio File</div>
-                  <div className="text-[11px] text-[var(--text-muted)]">
-                    Saves standalone .{settings.separate_audio_format} for fast transcription / Whisper
-                  </div>
-                </div>
+            <div className="toggle-row">
+              <span className="row-icon is-violet">
+                <FileAudio className="h-3.5 w-3.5" />
+              </span>
+              <div className="row-copy">
+                <strong>Separate audio file</strong>
+                <small>Standalone .{settings.separate_audio_format} for transcription</small>
               </div>
               <ToggleSwitch
                 ariaLabel="Also Save Separate Audio File"
@@ -1038,10 +1100,9 @@ export function RecorderPanel({
               />
             </div>
 
-            {/* Cursor & Countdown */}
-            <div className="grid grid-cols-2 gap-2.5 text-xs">
-              <div className="flex items-center justify-between rounded-lg border border-[var(--border-subtle)] px-3 py-2">
-                <span>Show Cursor</span>
+            <div className="mt-1.5 grid grid-cols-2 gap-2">
+              <div className="lsr-inline-toggle-row !mt-0 !border-t-0 !pt-0">
+                <span>Cursor</span>
                 <ToggleSwitch
                   ariaLabel="Show Cursor"
                   disabled={isRecording}
@@ -1049,8 +1110,8 @@ export function RecorderPanel({
                   onChange={(checked) => setShowCursor(checked)}
                 />
               </div>
-              <div className="flex items-center justify-between rounded-lg border border-[var(--border-subtle)] px-3 py-2">
-                <span>3-2-1 Countdown</span>
+              <div className="lsr-inline-toggle-row !mt-0 !border-t-0 !pt-0">
+                <span>3·2·1 countdown</span>
                 <ToggleSwitch
                   ariaLabel="3-2-1 Countdown"
                   disabled={isRecording}
@@ -1059,133 +1120,86 @@ export function RecorderPanel({
                 />
               </div>
             </div>
-
           </section>
 
-          {/* Quality & Output */}
-          <section className="flex flex-col gap-4 rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-panel)] p-5 lg:col-span-2 xl:col-span-1">
-            <div className="flex items-center justify-between">
-              <h2 className="text-sm font-semibold">Quality & Output</h2>
-              <span className="rounded-md bg-black/5 px-2 py-0.5 font-mono text-[11px] text-[var(--text-muted)] dark:bg-white/10">
-                {activePreset ? `${activePreset.width}×${activePreset.height}` : "-"}
+          <section className="inspector-card glass-panel">
+            <div className="inspector-head">
+              <div>
+                <span className="eyebrow">Output</span>
+                <h3>Quality</h3>
+              </div>
+              <span className="pill-tiny">
+                {activePreset ? `${activePreset.width}×${activePreset.height}` : "No preset"}
               </span>
             </div>
 
-            <div className="space-y-2">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-medium text-[var(--text-muted)]">
-                  Quality Preset (No Upscaling)
-                </span>
-                <div className="inline-flex rounded-lg border border-[var(--border-subtle)] p-0.5 text-[11px]">
-                  {[30, 60].map((rate) => (
-                    <button
-                      key={rate}
-                      type="button"
-                      disabled={isRecording}
-                      onClick={() => setFps(rate)}
-                      className={`rounded-md px-2 py-0.5 font-medium ${
-                        fps === rate ? "bg-rose-600 text-white" : "text-[var(--text-muted)]"
-                      }`}
-                    >
-                      {rate} fps
-                    </button>
-                  ))}
-                </div>
-              </div>
+            <label className="lsr-select-field">
+              <span className="lsr-field-label">Quality preset (no upscaling)</span>
+              <CustomSelect
+                ariaLabel="Quality Preset"
+                disabled={isRecording}
+                value={selectedPresetId}
+                onChange={(value) => setSelectedPresetId(value as QualityPreset["id"])}
+                options={visiblePresets.map((preset) => ({
+                  value: preset.id,
+                  label: preset.label,
+                  description: `${preset.width}×${preset.height}${
+                    preset.selectable ? "" : " · unavailable"
+                  }${preset.warning ? ` · ${preset.warning}` : ""}`,
+                }))}
+              />
+            </label>
 
-              <div className="grid grid-cols-1 gap-1.5">
-                {visiblePresets.map((p) => {
-                  const active = selectedPresetId === p.id;
-                  return (
-                    <button
-                      key={p.id}
-                      type="button"
-                      disabled={isRecording || !p.selectable}
-                      onClick={() => setSelectedPresetId(p.id)}
-                      title={p.warning ?? undefined}
-                      className={`flex items-center justify-between rounded-lg border px-3 py-2 text-left text-xs transition ${
-                        active
-                          ? "border-rose-500 bg-rose-500/10"
-                          : "border-[var(--border-subtle)] hover:bg-black/5 dark:hover:bg-white/5"
-                      } disabled:cursor-not-allowed disabled:opacity-45`}
-                    >
-                      <div>
-                        <div className="font-medium">{p.label}</div>
-                        {p.warning && (
-                          <div className="text-[10px] text-amber-500">{p.warning}</div>
-                        )}
-                      </div>
-                      <span className="font-mono text-[11px] text-[var(--text-muted)]">
-                        {p.width}×{p.height}
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
+            {activePreset?.warning && (
+              <div className="lsr-inspector-note is-amber">{activePreset.warning}</div>
+            )}
 
-              <div className="space-y-1.5 pt-2">
-                <div className="text-xs font-medium text-[var(--text-muted)]">
-                  Compression &amp; File Size
-                </div>
-                <div className="grid grid-cols-3 gap-1.5">
-                  {(["compact", "balanced", "high"] as const).map((tier) => {
-                    const meta = COMPRESSION_TIERS[tier];
-                    const active = compressionTier === tier;
-                    return (
-                      <button
-                        key={tier}
-                        type="button"
-                        disabled={isRecording}
-                        onClick={() => setCompressionTier(tier)}
-                        className={`rounded-lg border px-2 py-1.5 text-center text-xs transition ${
-                          active
-                            ? "border-rose-500 bg-rose-500/10 text-rose-500"
-                            : "border-[var(--border-subtle)] hover:bg-black/5 dark:hover:bg-white/5"
-                        }`}
-                      >
-                        <div className="font-semibold">{meta.label}</div>
-                        <div className="font-mono text-[10px] opacity-75">{meta.rateLabel}</div>
-                      </button>
-                    );
-                  })}
-                </div>
+            <div className="lsr-segmented-row mt-2.5">
+              <span className="lsr-field-label">Frame rate</span>
+              <div className="segmented segmented-small">
+                {[30, 60].map((rate) => (
+                  <button
+                    key={rate}
+                    type="button"
+                    disabled={isRecording}
+                    onClick={() => setFps(rate)}
+                    className={fps === rate ? "is-active" : ""}
+                  >
+                    {rate} fps
+                  </button>
+                ))}
               </div>
             </div>
 
-            <div className="rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-bg)] px-3 py-2.5 text-[11px] leading-relaxed text-[var(--text-muted)]">
-              <div className="flex items-center justify-between">
-                <span>Active encoder</span>
-                <span className="font-medium text-[var(--text-primary)]">
-                  {encoders[0]?.display_name ?? "VideoToolbox HW"}
-                </span>
-              </div>
-              <div className="mt-1.5 flex items-center justify-between">
-                <span>Estimated size</span>
-                <span className="font-mono">{COMPRESSION_TIERS[compressionTier].rateLabel}</span>
+            <div className="lsr-segmented-row mt-2.5">
+              <span className="lsr-field-label">Compression</span>
+              <div className="segmented segmented-small">
+                {(["compact", "balanced", "high"] as const).map((tier) => (
+                  <button
+                    key={tier}
+                    type="button"
+                    disabled={isRecording}
+                    onClick={() => setCompressionTier(tier)}
+                    className={compressionTier === tier ? "is-active" : ""}
+                  >
+                    {COMPRESSION_TIERS[tier].label}
+                  </button>
+                ))}
               </div>
             </div>
 
-            {/* Start Recording CTA */}
-            <div className="mt-auto pt-1">
-              <button
-                type="button"
-                disabled={busy || isRecording || countdownLeft !== null || !activePreset?.selectable}
-                onClick={handleStartClick}
-                className="flex w-full items-center justify-center gap-2 rounded-xl bg-rose-600 px-5 py-3 text-sm font-semibold text-white shadow-lg transition hover:bg-rose-500 disabled:opacity-50"
-              >
-                <span className="h-2.5 w-2.5 rounded-full bg-white" />
-                {countdownLeft !== null
-                  ? `Starting in ${countdownLeft}…`
-                  : finalizing
-                    ? "Finalizing Video File…"
-                    : isRecording
-                      ? "Recording in Progress…"
-                      : "Start Screen Recording"}
-              </button>
+            <div className="estimate-row">
+              <span>Estimated size</span>
+              <span className="mono">{COMPRESSION_TIERS[compressionTier].rateLabel}</span>
+            </div>
+            <div className="estimate-row !mt-0 !border-t-0 !pt-1">
+              <span>Active encoder</span>
+              <span className="mono truncate pl-2 text-right">
+                {encoders[0]?.display_name ?? "VideoToolbox HW"}
+              </span>
             </div>
           </section>
-        </div>
-        </div>
+        </aside>
       </div>
 
       {recordOptionsOpen && (

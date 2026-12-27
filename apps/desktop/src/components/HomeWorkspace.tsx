@@ -2,25 +2,18 @@ import { useCallback, useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import {
   ChevronRight,
-  Clock,
   FolderOpen,
+  Image as ImageIcon,
   Monitor,
   Play,
+  Plus,
   Scissors,
-  ShieldCheck,
   Video,
 } from "lucide-react";
 
-import { lsrframeUrl, modShortcutLabel, subscribeTauriEvent } from "../platform";
-import type {
-  BootstrapState,
-  CaptureMeta,
-  McpPendingApproval,
-  McpServerStatus,
-  McpStateSnapshot,
-  OrphanedRecording,
-  ServiceStatus,
-} from "../types";
+import { formatHotkeyLabel } from "../hotkey";
+import { lsrframeUrl, subscribeTauriEvent } from "../platform";
+import type { BootstrapState, CaptureMeta, OrphanedRecording } from "../types";
 
 interface HomeWorkspaceProps {
   active: boolean;
@@ -32,25 +25,35 @@ interface HomeWorkspaceProps {
   onOpenCapture: (meta: CaptureMeta) => void;
   onOpenLibraryItem: (path: string) => void;
   onNewRecording: () => void;
-  onOpenMcpSettings: () => void;
   onOpenGeneralSettings: () => void;
 }
 
-function modeBadgeForFilename(name: string): { label: string; cls: string } {
+const IS_MAC = navigator.userAgent.includes("Mac");
+
+function modeBadgeForFilename(name: string): { label: string; kind: string } {
   const lower = name.toLowerCase();
   if (lower.includes("portrait") || lower.includes("mobile")) {
-    return { label: "Portrait", cls: "bg-rose-500/15 text-rose-500 dark:text-rose-300" };
+    return { label: "Portrait", kind: "portrait" };
   }
   if (lower.includes("region")) {
-    return { label: "Region", cls: "bg-sky-500/15 text-sky-400" };
+    return { label: "Region", kind: "region" };
   }
   if (lower.includes("landscape") || lower.includes("desktop")) {
-    return { label: "Landscape", cls: "bg-slate-500/15 text-[var(--text-muted)]" };
+    return { label: "Landscape", kind: "landscape" };
   }
   if (lower.includes("dual")) {
-    return { label: "Dual", cls: "bg-violet-500/15 text-violet-400" };
+    return { label: "Dual", kind: "dual" };
   }
-  return { label: "Video", cls: "bg-slate-500/15 text-[var(--text-muted)]" };
+  return { label: "Video", kind: "video" };
+}
+
+function recordingTitle(name: string): string {
+  const kind = modeBadgeForFilename(name).kind;
+  if (kind === "dual") return "Dual Mode Recording";
+  if (kind === "portrait") return "Portrait Recording";
+  if (kind === "region") return "Region Recording";
+  if (kind === "landscape") return "Desktop Recording";
+  return "Screen Recording";
 }
 
 function formatBytes(bytes: number): string {
@@ -67,7 +70,12 @@ function formatDate(epochSecs: number): string {
 }
 
 function captureUrlForId(id: string): string {
-  return lsrframeUrl(`/capture/${id}`, Date.now());
+  return lsrframeUrl(`/capture/${id}`);
+}
+
+function thumbVariant(index: number): string {
+  const variants = ["violet", "rose", "blue"];
+  return variants[index % variants.length];
 }
 
 export function HomeWorkspace({
@@ -80,31 +88,18 @@ export function HomeWorkspace({
   onOpenCapture,
   onOpenLibraryItem,
   onNewRecording,
-  onOpenMcpSettings,
   onOpenGeneralSettings,
 }: HomeWorkspaceProps) {
   const [staged, setStaged] = useState<OrphanedRecording[]>([]);
   const [saved, setSaved] = useState<OrphanedRecording[]>([]);
-  const [mcpState, setMcpState] = useState<McpStateSnapshot | null>(null);
-  const [mcpServer, setMcpServer] = useState<McpServerStatus | null>(null);
-  const [mcpPending, setMcpPending] = useState<McpPendingApproval[]>([]);
-  const [serviceStatus, setServiceStatus] = useState<ServiceStatus | null>(null);
 
   const refreshHome = useCallback(async () => {
-    const [stagedList, savedList, state, server, pending, service] = await Promise.all([
+    const [stagedList, savedList] = await Promise.all([
       invoke<OrphanedRecording[]>("list_orphaned_recordings").catch(() => []),
       invoke<OrphanedRecording[]>("list_saved_recordings").catch(() => []),
-      invoke<McpStateSnapshot>("get_mcp_state").catch(() => null),
-      invoke<McpServerStatus>("get_mcp_server_status").catch(() => null),
-      invoke<McpPendingApproval[]>("get_mcp_pending_approvals").catch(() => []),
-      invoke<ServiceStatus>("get_service_status").catch(() => null),
     ]);
     setStaged(stagedList);
     setSaved(savedList);
-    setMcpState(state);
-    setMcpServer(server);
-    setMcpPending(pending);
-    setServiceStatus(service);
   }, []);
 
   useEffect(() => {
@@ -113,271 +108,302 @@ export function HomeWorkspace({
     const interval = window.setInterval(() => void refreshHome(), 2500);
     const unCompleted = subscribeTauriEvent("recording-completed", () => void refreshHome());
     const unFailed = subscribeTauriEvent("recording-failed", () => void refreshHome());
-    const unMcp = subscribeTauriEvent("mcp-state-changed", () => void refreshHome());
     return () => {
       window.clearInterval(interval);
       unCompleted();
       unFailed();
-      unMcp();
     };
   }, [active, refreshHome]);
 
-  const agentRecording =
-    serviceStatus?.recording_active && serviceStatus.recording_origin?.kind === "agent";
-  const connectedLabels = mcpServer?.connected_labels ?? [];
-  const mcpStatus = agentRecording
-    ? "Agent recording active"
-    : !mcpState?.enabled
-      ? "Off"
-      : mcpPending.length > 0 || (mcpServer?.pending_approvals ?? 0) > 0
-        ? "Approval pending"
-        : connectedLabels.length > 0
-          ? `Connected: ${connectedLabels.join(", ")}`
-          : "Enabled, waiting for client";
-
   const primaryDisplay = bootstrap.displays.find((d) => d.is_primary) ?? bootstrap.displays[0];
+  const featured = staged[0] ?? null;
+  const queue = staged.slice(1, 3);
+  const featuredBadge = featured ? modeBadgeForFilename(featured.filename) : null;
+  const snipHotkey = formatHotkeyLabel(bootstrap.settings.snip_hotkey, IS_MAC);
+  const recordHotkey = formatHotkeyLabel(bootstrap.settings.record_hotkey, IS_MAC);
 
   return (
-    <div className="min-h-0 flex-1 overflow-y-auto px-5 py-5">
-      <div className="mx-auto flex w-full max-w-6xl flex-col gap-5">
-        <section className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-          <button
-            type="button"
-            onClick={onNewSnip}
-            className="flex items-center gap-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-panel)] px-4 py-3.5 text-left transition hover:border-rose-500/50"
-          >
-            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-rose-600/15 text-rose-500">
-              <Scissors className="h-4 w-4" />
+    <div className="home-view">
+      <div className="home-grid">
+        <section className="hero-card glass-panel">
+          <span className="hero-lens" aria-hidden="true" />
+          <span className="hero-sheen" aria-hidden="true" />
+          <div className="hero-copy">
+            <span className="eyebrow">
+              <span className="pulse-dot" />
+              Studio ready
             </span>
-            <span className="min-w-0">
-              <span className="block text-xs font-semibold">New Snip</span>
-              <span className="block text-[10px] text-[var(--text-muted)]">
-                {modShortcutLabel("Option+S")}
+            <h2 className="hero-title">
+              Capture it clean.
+              <br />
+              <span className="gradient-text">Then make it clear.</span>
+            </h2>
+            <p className="hero-description">
+              Annotate a snip in seconds, or record once and frame it for desktop and mobile
+              without leaving your Mac.
+            </p>
+          </div>
+
+          <div className="hero-actions">
+            <button className="action-tile is-primary" type="button" onClick={onNewSnip}>
+              <span className="action-icon">
+                <Scissors className="h-4 w-4" />
               </span>
-            </span>
-          </button>
-          <button
-            type="button"
-            onClick={onFullscreenSnip}
-            className="flex items-center gap-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-panel)] px-4 py-3.5 text-left transition hover:border-rose-500/50"
-          >
-            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-rose-600/15 text-rose-500">
-              <Monitor className="h-4 w-4" />
-            </span>
-            <span className="min-w-0">
-              <span className="block text-xs font-semibold">Capture Full Screen</span>
-              <span className="block truncate text-[10px] text-[var(--text-muted)]">
-                {primaryDisplay?.name ?? "Primary display"}
+              <span className="action-copy">
+                <strong>New snip</strong>
+                <small>Region capture</small>
               </span>
-            </span>
-          </button>
-          <button
-            type="button"
-            onClick={onNewRecording}
-            className="flex items-center gap-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-panel)] px-4 py-3.5 text-left transition hover:border-rose-500/50"
-          >
-            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-rose-600/15 text-rose-500">
-              <Video className="h-4 w-4" />
-            </span>
-            <span className="min-w-0">
-              <span className="block text-xs font-semibold">Start Recording</span>
-              <span className="block text-[10px] text-[var(--text-muted)]">
-                Record screen or region
+              {snipHotkey && <kbd>{snipHotkey}</kbd>}
+            </button>
+
+            <button className="action-tile" type="button" onClick={onNewRecording}>
+              <span className="action-icon">
+                <Video className="h-4 w-4" />
               </span>
-            </span>
-          </button>
-          <button
-            type="button"
-            onClick={onOpenImage}
-            className="flex items-center gap-3 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-panel)] px-4 py-3.5 text-left transition hover:border-rose-500/50"
-          >
-            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-rose-600/15 text-rose-500">
-              <FolderOpen className="h-4 w-4" />
-            </span>
-            <span className="min-w-0">
-              <span className="block text-xs font-semibold">Open Image</span>
-              <span className="block text-[10px] text-[var(--text-muted)]">Annotate a file</span>
-            </span>
-          </button>
+              <span className="action-copy">
+                <strong>Start recording</strong>
+                <small>Desktop and mobile framing</small>
+              </span>
+              {recordHotkey && <kbd>{recordHotkey}</kbd>}
+            </button>
+
+            <button className="action-tile is-compact" type="button" onClick={onOpenImage}>
+              <span className="action-icon">
+                <ImageIcon className="h-4 w-4" />
+              </span>
+              <span className="action-copy">
+                <strong>Open image</strong>
+                <small>PNG, JPG or WebP</small>
+              </span>
+            </button>
+
+            <button className="action-tile is-compact" type="button" onClick={onFullscreenSnip}>
+              <span className="action-icon">
+                <Monitor className="h-4 w-4" />
+              </span>
+              <span className="action-copy">
+                <strong>Full screen</strong>
+                <small>{primaryDisplay?.name ?? "Primary display"}</small>
+              </span>
+            </button>
+          </div>
         </section>
 
-        <div className="grid gap-5 lg:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)]">
-          <section className="flex flex-col rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-panel)]">
-            <div className="flex items-center justify-between gap-2 border-b border-[var(--border-subtle)] px-4 py-3">
-              <div>
-                <div className="text-xs font-semibold">Needs Review</div>
-                <div className="text-[10px] text-[var(--text-muted)]">
-                  Staged recordings waiting to be saved or exported
-                </div>
-              </div>
-              <span className="rounded-md bg-black/5 px-1.5 py-0.5 font-mono text-[10px] text-[var(--text-muted)] dark:bg-white/10">
-                {staged.length}
-              </span>
+        <aside className="queue-card glass-panel">
+          <div className="card-head">
+            <div>
+              <span className="eyebrow">Needs review</span>
+              <h2>
+                {staged.length} staged recording{staged.length === 1 ? "" : "s"}
+              </h2>
             </div>
-            {staged.length === 0 ? (
-              <div className="flex flex-1 flex-col items-center justify-center gap-2 px-4 py-8 text-center text-[11px] text-[var(--text-muted)]">
-                <span>No staged recordings waiting for review.</span>
+            <button className="text-button" type="button" onClick={() => featured && onOpenLibraryItem(featured.path)} disabled={!featured}>
+              View all
+              <ChevronRight className="h-3 w-3" />
+            </button>
+          </div>
+
+          {featured && featuredBadge ? (
+            <>
+              <article className="featured-clip">
                 <button
+                  className={`featured-poster ${featuredBadge.kind === "dual" ? "poster-dual" : ""}`}
                   type="button"
-                  onClick={onNewRecording}
-                  className="rounded-lg border border-[var(--border-subtle)] px-2.5 py-1 text-[11px] font-medium hover:bg-black/5 dark:hover:bg-white/5"
+                  onClick={() => onOpenLibraryItem(featured.path)}
+                  aria-label={`Open ${featured.filename}`}
                 >
-                  Start a recording
+                  <span className="poster-glow" aria-hidden="true" />
+                  <span className="poster-desktop">
+                    <span className="poster-window-bar" />
+                    <span className="poster-window-lines" />
+                  </span>
+                  <span className="poster-phone">
+                    <span className="poster-window-lines" />
+                  </span>
+                  <span className="clip-badge">
+                    {featuredBadge.kind === "dual" ? "Dual master" : featuredBadge.label}
+                  </span>
+                  <span className="poster-play">
+                    <Play className="h-3.5 w-3.5 fill-current" />
+                  </span>
                 </button>
-              </div>
-            ) : (
-              <div className="divide-y divide-[var(--border-subtle)]">
-                {staged.slice(0, 5).map((item) => {
-                  const badge = modeBadgeForFilename(item.filename);
-                  return (
+
+                <div className="clip-meta">
+                  <div>
+                    <strong>{recordingTitle(featured.filename)}</strong>
+                    <span>
+                      {formatDate(featured.modified_epoch_secs)} · {formatBytes(featured.size_bytes)}
+                    </span>
+                  </div>
+                  <span className="quality-dot" title="Ready to export" />
+                </div>
+
+                <div className="clip-actions">
+                  <button
+                    className="button button-primary button-small"
+                    type="button"
+                    onClick={() => onOpenLibraryItem(featured.path)}
+                  >
+                    <Play className="h-3.5 w-3.5" />
+                    Review and export
+                  </button>
+                  <button
+                    className="icon-button"
+                    type="button"
+                    title="Open save folder"
+                    aria-label="Open save folder"
+                    onClick={() =>
+                      void invoke("reveal_in_finder", {
+                        path: bootstrap.settings.default_save_dir ?? "",
+                      }).catch(() => undefined)
+                    }
+                  >
+                    <FolderOpen className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              </article>
+
+              {queue.length > 0 && (
+                <div className="queue-list">
+                  {queue.map((item, index) => (
                     <button
                       key={item.path}
+                      className="queue-row"
                       type="button"
                       onClick={() => onOpenLibraryItem(item.path)}
-                      className="flex w-full items-center gap-3 px-4 py-2.5 text-left transition hover:bg-black/5 dark:hover:bg-white/5"
                     >
-                      <span
-                        className={`shrink-0 rounded px-1.5 py-0.5 text-[9px] font-semibold ${badge.cls}`}
-                      >
-                        {badge.label}
-                      </span>
-                      <span className="min-w-0 flex-1">
-                        <span className="block truncate font-mono text-[11px]">
-                          {item.filename}
-                        </span>
-                        <span className="mt-0.5 flex items-center gap-1 text-[10px] text-[var(--text-muted)]">
-                          <Clock className="h-2.5 w-2.5" />
+                      <span className={`queue-thumb thumb-${thumbVariant(index)}`} />
+                      <span className="queue-copy">
+                        <strong>{recordingTitle(item.filename)}</strong>
+                        <small>
                           {formatDate(item.modified_epoch_secs)} · {formatBytes(item.size_bytes)}
-                        </span>
+                        </small>
                       </span>
-                      <ChevronRight className="h-3.5 w-3.5 shrink-0 text-[var(--text-muted)]" />
-                    </button>
-                  );
-                })}
-              </div>
-            )}
-          </section>
-
-          <div className="flex flex-col gap-5">
-            <section className="flex flex-col gap-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-panel)] p-4">
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-1.5 text-xs font-semibold">
-                  <ShieldCheck className="h-3.5 w-3.5 text-rose-500" />
-                  Local MCP
-                </div>
-                <span
-                  className={`h-2 w-2 rounded-full ${
-                    agentRecording
-                      ? "animate-pulse bg-rose-500"
-                      : mcpState?.enabled
-                        ? "bg-rose-500"
-                        : "bg-slate-400"
-                  }`}
-                />
-              </div>
-              <div className="text-[11px] text-[var(--text-muted)]">{mcpStatus}</div>
-              <button
-                type="button"
-                onClick={onOpenMcpSettings}
-                className="mt-1 inline-flex w-fit items-center gap-1 rounded-lg border border-[var(--border-subtle)] px-2.5 py-1 text-[11px] font-medium hover:bg-black/5 dark:hover:bg-white/5"
-              >
-                {mcpState?.enabled ? "Manage MCP" : "Set up MCP"}
-                <ChevronRight className="h-3 w-3" />
-              </button>
-            </section>
-
-            <section className="flex flex-col gap-2.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-panel)] p-4">
-              <div className="flex items-center justify-between gap-2">
-                <div className="text-xs font-semibold">Recent Snips</div>
-                <button
-                  type="button"
-                  onClick={onOpenGeneralSettings}
-                  className="text-[10px] text-[var(--text-muted)] hover:text-[var(--text-primary)]"
-                >
-                  Settings
-                </button>
-              </div>
-              {recentCaptures.length === 0 ? (
-                <div className="py-3 text-[11px] text-[var(--text-muted)]">
-                  Captures you take this session appear here.
-                </div>
-              ) : (
-                <div className="grid grid-cols-3 gap-2">
-                  {recentCaptures.slice(0, 3).map((capture) => (
-                    <button
-                      key={capture.id}
-                      type="button"
-                      onClick={() => onOpenCapture(capture)}
-                      className="group flex min-w-0 flex-col gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-bg)] p-1.5 text-left transition hover:border-rose-500/50"
-                    >
-                      <img
-                        src={captureUrlForId(capture.id)}
-                        alt=""
-                        className="h-16 w-full rounded object-cover ring-1 ring-black/10"
-                      />
-                      <span className="truncate text-[10px] font-medium">{capture.label}</span>
-                      <span className="font-mono text-[9px] text-[var(--text-muted)]">
-                        {capture.width}×{capture.height}
-                      </span>
+                      <ChevronRight className="queue-arrow h-3 w-3" />
                     </button>
                   ))}
                 </div>
               )}
-            </section>
-          </div>
-        </div>
-
-        <section className="flex flex-col rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-panel)]">
-          <div className="flex items-center justify-between gap-2 border-b border-[var(--border-subtle)] px-4 py-3">
-            <div>
-              <div className="text-xs font-semibold">Saved Recordings</div>
-              <div className="text-[10px] text-[var(--text-muted)]">
-                Recent files from your save folder
+            </>
+          ) : (
+            <div className="flex flex-1 flex-col items-center justify-center gap-3 rounded-[19px] border border-dashed border-white/10 px-5 py-7 text-center">
+              <span className="flex h-10 w-10 items-center justify-center rounded-xl border border-rose-400/20 bg-rose-500/10 text-rose-200">
+                <Video className="h-4 w-4" />
+              </span>
+              <div>
+                <div className="text-[11.5px] font-semibold">No recordings waiting for review</div>
+                <p className="mt-1 text-[10px] leading-relaxed text-[var(--muted)]">
+                  Stop a recording and it will appear here, ready to export.
+                </p>
               </div>
+              <button className="button button-glass button-small" type="button" onClick={onNewRecording}>
+                <Plus className="h-3.5 w-3.5" />
+                Start a recording
+              </button>
+            </div>
+          )}
+        </aside>
+      </div>
+
+      <div className="home-lower">
+        <section className="shelf-card glass-panel">
+          <div className="card-head">
+            <div>
+              <span className="eyebrow">Recent snips</span>
+              <h2>Last captures</h2>
+            </div>
+            <button className="text-button" type="button" onClick={onOpenGeneralSettings}>
+              Snip settings
+              <ChevronRight className="h-3 w-3" />
+            </button>
+          </div>
+
+          {recentCaptures.length === 0 ? (
+            <div className="lsr-empty-strip">
+              <span className="lsr-empty-item-icon">
+                <Scissors className="h-4 w-4" />
+              </span>
+              <div className="lsr-empty-item-copy">
+                <strong>No snips yet</strong>
+                <span>Take a snip or open an image to start annotating.</span>
+              </div>
+              <button className="button button-glass button-small" type="button" onClick={onNewSnip}>
+                New snip
+              </button>
+            </div>
+          ) : (
+            <div className="recent-strip">
+              {recentCaptures.slice(0, 3).map((capture) => (
+                <button
+                  key={capture.id}
+                  className="snip-card"
+                  type="button"
+                  onClick={() => onOpenCapture(capture)}
+                >
+                  <span className="snip-thumb">
+                    <img src={captureUrlForId(capture.id)} alt="" />
+                  </span>
+                  <span className="snip-info">
+                    <strong>{capture.label}</strong>
+                    <small>
+                      {capture.width}×{capture.height}
+                    </small>
+                  </span>
+                </button>
+              ))}
+            </div>
+          )}
+        </section>
+
+        <section className="saved-card glass-panel">
+          <div className="card-head">
+            <div>
+              <span className="eyebrow">Saved recordings</span>
+              <h2>From your folder</h2>
             </div>
             {bootstrap.settings.default_save_dir && (
               <button
+                className="icon-button"
                 type="button"
+                title="Open save folder"
+                aria-label="Open save folder"
                 onClick={() =>
                   void invoke("reveal_in_finder", {
                     path: bootstrap.settings.default_save_dir ?? "",
                   }).catch(() => undefined)
                 }
-                className="inline-flex items-center gap-1 rounded-lg border border-[var(--border-subtle)] px-2.5 py-1 text-[10px] font-medium hover:bg-black/5 dark:hover:bg-white/5"
               >
-                <FolderOpen className="h-3 w-3" />
-                Open Folder
+                <FolderOpen className="h-3.5 w-3.5" />
               </button>
             )}
           </div>
+
           {saved.length === 0 ? (
-            <div className="px-4 py-6 text-center text-[11px] text-[var(--text-muted)]">
+            <div className="clip-empty">
               Saved recordings in your save folder will appear here.
             </div>
           ) : (
-            <div className="grid gap-1 p-2 md:grid-cols-2">
-              {saved.slice(0, 6).map((item) => {
+            <div className="saved-list">
+              {saved.slice(0, 4).map((item, index) => {
                 const badge = modeBadgeForFilename(item.filename);
                 return (
                   <button
                     key={item.path}
+                    className="saved-row"
                     type="button"
                     onClick={() => onOpenLibraryItem(item.path)}
-                    className="flex items-center gap-3 rounded-lg px-2.5 py-2 text-left transition hover:bg-black/5 dark:hover:bg-white/5"
                   >
-                    <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-black/5 text-[var(--text-muted)] dark:bg-white/10">
-                      <Play className="h-3.5 w-3.5" />
+                    <span className={`saved-thumb saved-art-${thumbVariant(index)}`}>
+                      <span className="saved-art-lines" />
                     </span>
-                    <span className="min-w-0 flex-1">
-                      <span className="block truncate font-mono text-[11px]">{item.filename}</span>
-                      <span className="mt-0.5 flex items-center gap-1 text-[10px] text-[var(--text-muted)]">
-                        <span className={`rounded px-1 py-0.5 text-[9px] font-semibold ${badge.cls}`}>
-                          {badge.label}
-                        </span>
-                        {formatDate(item.modified_epoch_secs)} · {formatBytes(item.size_bytes)}
-                      </span>
+                    <span className="saved-copy">
+                      <strong>{item.filename}</strong>
+                      <small>
+                        {badge.label} · {formatDate(item.modified_epoch_secs)} ·{" "}
+                        {formatBytes(item.size_bytes)}
+                      </small>
                     </span>
-                    <ChevronRight className="h-3.5 w-3.5 shrink-0 text-[var(--text-muted)]" />
+                    <Play className="saved-arrow h-3 w-3 fill-current" />
                   </button>
                 );
               })}

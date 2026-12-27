@@ -49,9 +49,15 @@ A fast local workflow for capturing, annotating, and recording on macOS without 
 - **Open Image** uses the native file picker (PNG, JPEG, WebP), and images can also be dragged and dropped onto the window.
 - Recent captures are kept in a 5-item non-destructive strip with delete support and context menus.
 
+### Workspace
+
+- Sidebar-driven glass studio with **Home**, **Snip**, **Record**, and **Library**.
+- **Home** shows quick capture actions, staged recordings needing review, recent snips, and saved recordings. Local MCP status is a compact rail indicator.
+- The only sidebar is the primary navigation rail. Each workspace owns its own surface instead of nesting extra sidebars.
+
 ### Annotation Studio
 
-- Tools: Select/Move, Arrow, Rectangle, Ellipse, Pen, Highlighter, Text callout, numbered Step Badge, solid Redaction, Pixelate, Blur, and Crop.
+- Tools live in a floating glass dock at the bottom of the stage: Select/Move, Arrow, Rectangle, Ellipse, Pen, Highlighter, Text callout, numbered Step Badge, solid Redaction, Pixelate, Blur, and Crop.
 - **Interactive Crop:** drag a crop rectangle, resize from corner handles, drag inside to move it, then press **Apply Crop** or `Enter`; press `Esc` or **Cancel** to abort.
 - **Undo / Redo** history per capture is preserved when switching between recent captures.
 - Smooth mouse-wheel zoom, `Space` + drag panning, `Fit to window`, and keyboard shortcuts shown in Settings → Shortcuts.
@@ -63,12 +69,14 @@ A fast local workflow for capturing, annotating, and recording on macOS without 
 
 ### Screen Recorder
 
-- **Redesigned setup workspace** with a page summary strip and three columns:
-  1. **Source & Framing** - display selection, quality/frame-rate summary, Desktop `16:9`, Portrait `9:16`, Custom Region, Dual Mode (`16:9` + `9:16`), and capture frame controls.
-  2. **Audio & Capture** - microphone picker independent of OS default, live mic test meter, gain, voice limiter, system audio, cursor capture, countdown, hide Studio on start, and separate audio export.
-  3. **Quality & Output** - quality presets with upscaling warnings, `30`/`60 fps`, compression tier (Compact / Balanced / High), estimated file size, encoder preference (Auto / Prefer Hardware GPU / Software CPU), and the primary **Start Recording** action.
+- **Glass recording console** with a live stage and compact inspector cards:
+  1. **Live stage** - display framing preview for Desktop `16:9`, Portrait `9:16`, Custom Region, or Dual Mode (`16:9` + `9:16`), with a floating mic monitor, record control, and quick audio, cursor, and countdown toggles.
+  2. **Source inspector** - display selection, quality and frame-rate summary, recording area controls, Dual Mode live guide toggle, and mouse-follow notes.
+  3. **Audio inspector** - microphone picker independent of OS default, live mic test meter, gain, voice limiter, system audio, cursor capture, countdown, and separate audio export.
+  4. **Quality inspector** - quality presets with upscaling warnings, `30`/`60 fps`, compression tier (Compact / Balanced / High), estimated file size, and active encoder.
 - **Interactive recording frame picker:** drag, move, and resize the capture frame before recording; portrait and Dual Mode maintain their aspect ratio.
 - **Dual Mode:** records one master and lets you position the `9:16` mobile crop. The mobile crop follows the mouse with a dead-zone panning behavior, a live dimmed guide overlay, and a **Lock / Resume 9:16 Position** control on the recording pill.
+- **Recording guides:** the desktop, portrait, and custom boundaries use soft luminous lines with rounded corners and glass labels instead of hard dotted borders.
 - **Native macOS pipeline:** ScreenCaptureKit capture with VideoToolbox H.264 hardware encoding and automatic software fallback.
 - **Floating recording pill:** Pause/Resume, Mute, Stop, elapsed time, recording state, and 9:16 lock control.
 - **Crash-safe staging:** fragmented MP4 recording under `LazyScreenRecorder/staging` with orphan recovery on relaunch.
@@ -76,15 +84,18 @@ A fast local workflow for capturing, annotating, and recording on macOS without 
 
 ### Review, Playback & Export
 
+- **Library workspace** with a collapsible glass clip drawer for staged and saved recordings, search, and refresh.
 - Custom in-app video player with fullscreen mode and pop-out player window.
 - Live motion sidecar preview for mouse-follow mobile framing during review.
-- Review workspace supports Dual Mode preview, saving Desktop/Mobile variants, exporting both with synced audio, saving/discarding staged recordings, and browsing staged/saved libraries.
-- The timeline/edit workspace is currently a **visual scaffold**: playback, review, and export work, while the trim/split/edit tools and AI Smart Cuts do not perform edits yet.
+- Dual Mode recordings show desktop `16:9` and mobile `9:16` previews side by side, with Desktop, Mobile, and combined export actions plus synced audio.
+- Staged recordings can be saved, saved as a new file, exported, discarded, or revealed in Finder. Saved clips switch to a single preview with reveal and new recording actions.
+- Stopping a recording opens Library with the completed clip selected automatically.
+- Video trimming, splitting, timeline editing, synced multi-format edits, and AI cuts are not implemented yet.
 - Recording diagnostics stay out of the main UI and are written to `~/Library/Caches/LazyScreenRecorder/recorder_last.log`.
 
 ### Settings, Shortcuts & Quick Actions
 
-Settings is a tabbed dialog:
+Settings is a centered glass dialog with sidebar navigation:
 
 - **General** - filename prefix, default save folder, export scale, export format and compression quality, auto-copy snip to clipboard, hide Studio when recording, separate audio format, encoder preference, and About/version information.
 - **Shortcuts** - configurable global shortcuts with clear descriptions, click-to-record key capture, reset-to-default, conflict validation, and a reference list of Snip editor shortcuts.

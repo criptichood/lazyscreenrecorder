@@ -218,12 +218,12 @@ export function RegionPickerView({
         className="pointer-events-none h-full w-full object-fill"
       />
 
-      <div className="pointer-events-none fixed left-1/2 top-4 z-20 -translate-x-1/2 rounded-full bg-slate-950/95 px-4 py-1.5 text-xs font-medium text-slate-100 shadow-lg ring-1 ring-white/15">
+      <div className="guide-hint">
         {isDual
-          ? "Dual Mode · Drag to move / resize the desktop recording container · 9:16 mobile crop follows your cursor live · Enter to start"
+          ? "Dual Mode · Drag to move or resize the desktop recording container · 9:16 crop follows your cursor live · Enter to start"
           : isPortrait
-            ? "Portrait 9:16 · Drag to move · Drag any edge/corner to resize · Enter to start"
-            : `Drag box to move · Drag any edge/corner to resize · Enter to ${autoStart ? "start" : "confirm"} · Esc to cancel`}
+            ? "Portrait 9:16 · Drag to move · Drag any edge or corner to resize · Enter to start"
+            : `Drag box to move · Drag any edge or corner to resize · Enter to ${autoStart ? "start" : "confirm"} · Esc to cancel`}
       </div>
 
       {rect && rect.width > 4 && rect.height > 4 && (
@@ -232,8 +232,8 @@ export function RegionPickerView({
             onPointerDown={(e) => startInteraction("move", e)}
             onPointerMove={handlePointerMove}
             onPointerUp={handlePointerUp}
-            className={`absolute cursor-move border border-dashed shadow-[0_0_0_9999px_rgba(0,0,0,0.48)] ${
-              isDual ? "border-emerald-400/45" : "border-rose-500/50"
+            className={`guide-frame cursor-move ${
+              isDual ? "is-desktop is-dual-recording" : "is-rose is-recording"
             }`}
             style={{
               left: rect.x,
@@ -242,22 +242,40 @@ export function RegionPickerView({
               height: rect.height,
             }}
           >
+            <div
+              className={`guide-label ${
+                isDual || framingMode === "desktop16x9" ? "is-desktop" : isPortrait ? "is-mobile" : ""
+              }`}
+              style={{ position: "absolute", left: 12, top: 12 }}
+            >
+              <span className="guide-label-dot" />
+              {isDual
+                ? "16:9 Desktop"
+                : isPortrait
+                  ? "9:16 Portrait"
+                  : framingMode === "desktop16x9"
+                    ? "16:9 Desktop"
+                    : "Custom region"}
+            </div>
             {isDual && (
-              <>
-                <div className="pointer-events-none absolute left-2.5 top-2 rounded bg-slate-950/60 px-2 py-0.5 text-[10px] font-medium text-emerald-200/70">
-                  16:9 Desktop Boundary
-                </div>
+              <div
+                title="9:16 Mobile crop follows the mouse cursor while recording"
+                className="guide-frame is-mobile"
+                style={{ left: innerMobX, top: 0, width: innerMobW, height: "100%" }}
+              >
                 <div
-                  title="9:16 Mobile crop follows the mouse cursor while recording"
-                  className="pointer-events-none absolute top-0 h-full border border-dashed border-rose-500/45"
-                  style={{ left: innerMobX, width: innerMobW }}
+                  className="guide-label is-mobile"
+                  style={{
+                    position: "absolute",
+                    left: "50%",
+                    top: 12,
+                    transform: "translateX(-50%)",
+                  }}
                 >
-                  <div className="mx-auto mt-2 inline-flex w-fit items-center gap-1 rounded-full bg-slate-950/60 px-2.5 py-0.5 text-[10px] font-medium text-rose-200/70">
-                    <MousePointer2 className="h-3 w-3" />
-                    9:16 Mobile
-                  </div>
+                  <MousePointer2 className="h-3 w-3" />
+                  9:16 Mobile
                 </div>
-              </>
+              </div>
             )}
 
             {/* 4 Edge Drag Strips for Effortless Resizing */}
@@ -300,23 +318,21 @@ export function RegionPickerView({
                 onPointerDown={(e) => startInteraction(corner, e)}
                 onPointerMove={handlePointerMove}
                 onPointerUp={handlePointerUp}
-                className={`absolute h-4 w-4 rounded-full border-2 bg-white shadow ${
-                  isDual ? "border-emerald-500" : "border-rose-500"
-                } ${cls}`}
+                className={`guide-handle ${cls}`}
               />
             ))}
           </div>
 
           <div
             onPointerDown={(e) => e.stopPropagation()}
-            className="fixed z-30 flex items-center gap-2.5 rounded-xl bg-slate-950/95 px-3 py-1.5 text-xs text-slate-100 shadow-2xl ring-1 ring-white/15"
+            className="guide-action-bar"
             style={{ left: barLeft, top: barTop }}
           >
-            <span className="font-mono text-[11px] text-slate-300">
+            <span className="guide-meta">
               {Math.round(rect.width * scaleFactor)} × {Math.round(rect.height * scaleFactor)} px
             </span>
             {isDual && (
-              <span className="inline-flex items-center gap-1 border-l border-white/15 pl-2.5 text-[11px] text-rose-300">
+              <span className="guide-meta-note">
                 <MousePointer2 className="h-3 w-3" />
                 9:16 follows cursor
               </span>
@@ -324,7 +340,7 @@ export function RegionPickerView({
             <button
               type="button"
               onClick={() => void confirm()}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-rose-600 px-3 py-1 text-xs font-semibold text-white hover:bg-rose-500"
+              className="guide-action-btn is-primary"
             >
               {autoStart ? (
                 <>
@@ -341,7 +357,7 @@ export function RegionPickerView({
             <button
               type="button"
               onClick={() => void invoke("cancel_region_picker")}
-              className="inline-flex items-center gap-1 rounded-lg border border-white/20 px-2 py-1 text-xs hover:bg-white/10"
+              className="guide-action-btn"
             >
               <X className="h-3.5 w-3.5" />
               Cancel

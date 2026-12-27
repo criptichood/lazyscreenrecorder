@@ -17,10 +17,6 @@ interface CustomSelectProps<T extends string = string> {
   className?: string;
 }
 
-/**
- * Reusable studio dropdown replacing native `<select>` elements with a
- * solid-backed, rounded, scrollable listbox matching LazyScreenRecorder's theme.
- */
 export function CustomSelect<T extends string = string>({
   value,
   options,
@@ -55,7 +51,7 @@ export function CustomSelect<T extends string = string>({
   }, [open]);
 
   return (
-    <div ref={rootRef} className={`relative w-full ${className}`}>
+    <div ref={rootRef} className={`lsr-select-root ${className}`}>
       <button
         type="button"
         disabled={disabled}
@@ -63,21 +59,14 @@ export function CustomSelect<T extends string = string>({
         aria-expanded={open}
         aria-label={ariaLabel}
         onClick={() => setOpen((v) => !v)}
-        className="flex w-full items-center justify-between gap-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-panel)] px-3 py-2 text-left text-xs font-medium text-[var(--text-primary)] shadow-2xs transition hover:border-rose-500/60 disabled:cursor-not-allowed disabled:opacity-45"
+        className={`lsr-select-trigger ${open ? "is-open" : ""}`}
       >
         <span className="min-w-0 truncate">{selected?.label ?? placeholder}</span>
-        <ChevronDown
-          className={`h-3.5 w-3.5 shrink-0 text-[var(--text-muted)] transition-transform duration-150 ${
-            open ? "rotate-180" : ""
-          }`}
-        />
+        <ChevronDown className="icon" />
       </button>
 
       {open && (
-        <ul
-          role="listbox"
-          className="absolute left-0 right-0 z-50 mt-1.5 max-h-60 overflow-y-auto rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-panel)] p-1 shadow-2xl ring-1 ring-black/15"
-        >
+        <ul role="listbox" className="lsr-select-menu">
           {options.map((opt) => {
             const isActive = opt.value === value;
             return (
@@ -90,25 +79,13 @@ export function CustomSelect<T extends string = string>({
                     onChange(opt.value);
                     setOpen(false);
                   }}
-                  className={`flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-xs transition ${
-                    isActive
-                      ? "bg-rose-600 font-semibold text-white"
-                      : "text-[var(--text-primary)] hover:bg-black/5 dark:hover:bg-white/10"
-                  }`}
+                  className={`lsr-select-option ${isActive ? "is-active" : ""}`}
                 >
                   <span className="min-w-0">
                     <span className="block truncate">{opt.label}</span>
-                    {opt.description && (
-                      <span
-                        className={`block truncate text-[10px] ${
-                          isActive ? "text-rose-100" : "text-[var(--text-muted)]"
-                        }`}
-                      >
-                        {opt.description}
-                      </span>
-                    )}
+                    {opt.description && <small className="block truncate">{opt.description}</small>}
                   </span>
-                  {isActive && <Check className="h-3.5 w-3.5 shrink-0" />}
+                  {isActive && <Check className="icon" />}
                 </button>
               </li>
             );

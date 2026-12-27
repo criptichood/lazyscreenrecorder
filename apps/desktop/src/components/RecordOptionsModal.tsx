@@ -18,9 +18,9 @@ import type {
   QualityPreset,
   VideoCompressionTier,
 } from "../types";
+import { systemAudioDescription } from "../platform";
 import { CustomSelect } from "./CustomSelect";
 import { ToggleSwitch } from "./ToggleSwitch";
-import { systemAudioDescription } from "../platform";
 
 const FRAMING_OPTIONS: Array<{
   id: FramingMode;
@@ -119,7 +119,7 @@ export function RecordOptionsModal({
 
   return (
     <div
-      className="fixed inset-0 z-[160] flex items-center justify-center bg-black/55 p-4 backdrop-blur-sm"
+      className="lsr-modal-backdrop"
       onMouseDown={(event) => {
         if (event.target === event.currentTarget) onClose();
       }}
@@ -128,86 +128,93 @@ export function RecordOptionsModal({
         role="dialog"
         aria-modal="true"
         aria-label="New Recording options"
-        className="flex max-h-[90vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-[var(--border-subtle)] bg-[var(--surface-panel)] shadow-2xl"
+        className="lsr-modal is-wide lsr-record-options"
       >
-        <div className="flex items-start justify-between gap-3 border-b border-[var(--border-subtle)] px-5 py-4">
-          <div className="flex items-center gap-3">
-            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-rose-600/15 text-rose-500">
+        <div className="lsr-modal-header">
+          <div className="lsr-modal-heading">
+            <span className="lsr-modal-icon">
               <Clapperboard className="h-4 w-4" />
-            </div>
+            </span>
             <div>
-              <div className="text-sm font-semibold">New Recording</div>
-              <div className="text-[11px] text-[var(--text-muted)]">
-                Choose framing, quality and audio before opening the capture frame.
-              </div>
+              <h2>New Recording</h2>
+              <p>Choose framing, quality, and audio before opening the capture frame.</p>
             </div>
           </div>
           <button
             type="button"
             onClick={onClose}
             aria-label="Close recording options"
-            className="rounded-lg p-1.5 text-[var(--text-muted)] hover:bg-black/5 dark:hover:bg-white/10"
+            className="lsr-icon-close"
           >
             <X className="h-4 w-4" />
           </button>
         </div>
 
-        <div className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto px-5 py-5">
-          <section className="space-y-3">
-            <h3 className="text-xs font-semibold">Source &amp; Framing</h3>
-            <div className="flex flex-col gap-1.5 text-xs">
-              <span className="font-medium text-[var(--text-muted)]">Display</span>
-              <CustomSelect
-                ariaLabel="Display"
-                value={String(selectedDisplayId)}
-                onChange={(value) => onSelectDisplay(Number(value))}
-                options={displays.map((display) => ({
-                  value: String(display.id),
-                  label: display.name,
-                  description: `${display.physical_width}×${display.physical_height} (${display.scale_factor}×)`,
-                }))}
-              />
-            </div>
-
-            <div className="space-y-1.5">
-              <div className="text-xs font-medium text-[var(--text-muted)]">Framing Mode</div>
-              <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-                {FRAMING_OPTIONS.map(({ id, label, sub, icon: Icon }) => (
-                  <button
-                    key={id}
-                    type="button"
-                    onClick={() => onFramingModeChange(id)}
-                    className={`flex flex-col gap-1 rounded-xl border px-2.5 py-2 text-left text-xs font-medium transition ${
-                      framingMode === id
-                        ? "border-rose-500 bg-rose-500/10 text-rose-500"
-                        : "border-[var(--border-subtle)] hover:bg-black/5 dark:hover:bg-white/5"
-                    }`}
-                  >
-                    <Icon className="h-4 w-4 shrink-0" />
-                    <div>{label}</div>
-                    <div className="text-[10px] opacity-70">{sub}</div>
-                  </button>
-                ))}
+        <div className="lsr-modal-body">
+          <div className="lsr-record-options-grid">
+            <section className="inspector-card glass-panel">
+              <div className="inspector-head">
+                <div>
+                  <span className="eyebrow">Source</span>
+                  <h3>Framing</h3>
+                </div>
               </div>
+
+              <label className="lsr-select-field">
+                <span className="lsr-field-label">Display</span>
+                <CustomSelect
+                  ariaLabel="Display"
+                  value={String(selectedDisplayId)}
+                  onChange={(value) => onSelectDisplay(Number(value))}
+                  options={displays.map((display) => ({
+                    value: String(display.id),
+                    label: display.name,
+                    description: `${display.physical_width}×${display.physical_height} (${display.scale_factor}×)`,
+                  }))}
+                />
+              </label>
+
+              <div className="mt-2.5">
+                <div className="lsr-field-label mb-1.5">Framing mode</div>
+                <div className="lsr-framing-grid">
+                  {FRAMING_OPTIONS.map(({ id, label, sub, icon: Icon }) => (
+                    <button
+                      key={id}
+                      type="button"
+                      onClick={() => onFramingModeChange(id)}
+                      className={`lsr-framing-option ${framingMode === id ? "is-active" : ""}`}
+                    >
+                      <Icon className="h-4 w-4" />
+                      <span>{label}</span>
+                      <small>{sub}</small>
+                    </button>
+                  ))}
+                </div>
+              </div>
+
               {framingMode === "dual_mode" && (
-                <p className="rounded-lg border border-rose-500/25 bg-rose-500/5 px-2.5 py-2 text-[11px] leading-relaxed text-[var(--text-muted)]">
+                <div className="lsr-inspector-note is-rose !mt-2.5">
                   Dual Mode records one desktop master and auto-reframes a mouse-following 9:16
                   portrait crop for mobile.
-                </p>
+                </div>
               )}
               {framingMode === "custom_region" && (
-                <p className="rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-bg)] px-2.5 py-2 text-[11px] leading-relaxed text-[var(--text-muted)]">
-                  You&apos;ll drag out the custom capture region on screen after pressing Start.
-                </p>
+                <div className="lsr-inspector-note !mt-2.5">
+                  You will drag out the custom capture region on screen after pressing Start.
+                </div>
               )}
-            </div>
-          </section>
+            </section>
 
-          <section className="space-y-3">
-            <h3 className="text-xs font-semibold">Quality</h3>
-            <div className="grid gap-4 sm:grid-cols-2">
-              <div className="flex flex-col gap-1.5 text-xs">
-                <span className="font-medium text-[var(--text-muted)]">Quality Preset</span>
+            <section className="inspector-card glass-panel">
+              <div className="inspector-head">
+                <div>
+                  <span className="eyebrow">Output</span>
+                  <h3>Quality</h3>
+                </div>
+              </div>
+
+              <label className="lsr-select-field">
+                <span className="lsr-field-label">Quality preset</span>
                 <CustomSelect
                   ariaLabel="Quality Preset"
                   value={selectedPresetId}
@@ -218,161 +225,157 @@ export function RecordOptionsModal({
                     description: `${preset.width}×${preset.height}${preset.warning ? ` · ${preset.warning}` : ""}`,
                   }))}
                 />
-              </div>
+              </label>
 
-              <div className="space-y-2.5 text-xs">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="font-medium text-[var(--text-muted)]">Frame Rate</span>
-                  <div className="inline-flex rounded-lg border border-[var(--border-subtle)] p-0.5 text-[11px]">
-                    {[30, 60].map((rate) => (
-                      <button
-                        key={rate}
-                        type="button"
-                        onClick={() => onFpsChange(rate)}
-                        className={`rounded-md px-2 py-0.5 font-medium ${
-                          fps === rate ? "bg-rose-600 text-white" : "text-[var(--text-muted)]"
-                        }`}
-                      >
-                        {rate} fps
-                      </button>
-                    ))}
-                  </div>
-                </div>
-                <div className="space-y-1.5">
-                  <div className="font-medium text-[var(--text-muted)]">Compression</div>
-                  <div className="grid grid-cols-3 gap-1.5">
-                    {COMPRESSION_TIERS.map((tier) => (
-                      <button
-                        key={tier.id}
-                        type="button"
-                        onClick={() => onCompressionTierChange(tier.id)}
-                        className={`rounded-lg border px-2 py-1.5 text-center transition ${
-                          compressionTier === tier.id
-                            ? "border-rose-500 bg-rose-500/10 text-rose-500"
-                            : "border-[var(--border-subtle)] hover:bg-black/5 dark:hover:bg-white/5"
-                        }`}
-                      >
-                        <div className="text-[11px] font-semibold">{tier.label}</div>
-                        <div className="font-mono text-[9px] opacity-75">{tier.rate}</div>
-                      </button>
-                    ))}
-                  </div>
+              <div className="lsr-segmented-row mt-2.5">
+                <span className="lsr-field-label">Frame rate</span>
+                <div className="segmented segmented-small">
+                  {[30, 60].map((rate) => (
+                    <button
+                      key={rate}
+                      type="button"
+                      onClick={() => onFpsChange(rate)}
+                      className={fps === rate ? "is-active" : ""}
+                    >
+                      {rate} fps
+                    </button>
+                  ))}
                 </div>
               </div>
-            </div>
-          </section>
 
-          <section className="space-y-3">
-            <h3 className="text-xs font-semibold">Audio &amp; Capture</h3>
+              <div className="mt-2.5">
+                <div className="lsr-field-label mb-1.5">Compression</div>
+                <div className="segmented segmented-small w-full">
+                  {COMPRESSION_TIERS.map((tier) => (
+                    <button
+                      key={tier.id}
+                      type="button"
+                      onClick={() => onCompressionTierChange(tier.id)}
+                      className={`flex-1 ${compressionTier === tier.id ? "is-active" : ""}`}
+                    >
+                      {tier.label}
+                    </button>
+                  ))}
+                </div>
+                <div className="lsr-settings-note mt-1.5">
+                  {COMPRESSION_TIERS.find((tier) => tier.id === compressionTier)?.rate}
+                </div>
+              </div>
+            </section>
 
-            <div className="space-y-2.5 rounded-xl border border-[var(--border-subtle)] p-3.5 text-xs">
-              <div className="flex items-center justify-between">
-                <span className="flex items-center gap-2 font-medium">
-                  <Mic className="h-4 w-4 text-rose-500" />
-                  Microphone Input
+            <section className="inspector-card glass-panel col-span-2">
+              <div className="inspector-head">
+                <div>
+                  <span className="eyebrow">Audio and capture</span>
+                  <h3>Voice and system</h3>
+                </div>
+              </div>
+
+              <div className="toggle-row !pt-0">
+                <span className="row-icon is-rose">
+                  <Mic className="h-3.5 w-3.5" />
                 </span>
+                <div className="row-copy">
+                  <strong>Microphone input</strong>
+                  <small>{captureMic ? "Live input enabled" : "Microphone is off"}</small>
+                </div>
                 <ToggleSwitch
                   ariaLabel="Microphone Input"
                   checked={captureMic}
                   onChange={onCaptureMicChange}
                 />
               </div>
+
               {captureMic && (
-                <CustomSelect
-                  ariaLabel="Microphone Input"
-                  value={selectedMicId}
-                  onChange={onSelectMic}
-                  options={
-                    mics.length === 0
-                      ? [{ value: "", label: "System Default Microphone" }]
-                      : mics.map((mic) => ({
-                          value: mic.id,
-                          label: mic.name,
-                          description: mic.is_default
-                            ? `${mic.manufacturer} · System Default`
-                            : mic.manufacturer,
-                        }))
-                  }
-                />
+                <div className="lsr-select-field mb-2">
+                  <CustomSelect
+                    ariaLabel="Microphone Input"
+                    value={selectedMicId}
+                    onChange={onSelectMic}
+                    options={
+                      mics.length === 0
+                        ? [{ value: "", label: "System Default Microphone" }]
+                        : mics.map((mic) => ({
+                            value: mic.id,
+                            label: mic.name,
+                            description: mic.is_default
+                              ? `${mic.manufacturer} · System Default`
+                              : mic.manufacturer,
+                          }))
+                    }
+                  />
+                </div>
               )}
-            </div>
 
-            <div className="flex items-center justify-between rounded-xl border border-[var(--border-subtle)] p-3.5 text-xs">
-              <div className="flex items-center gap-2.5">
-                <Volume2 className="h-4 w-4 text-sky-500" />
-                <div>
-                  <div className="font-medium">System Audio</div>
-                  <div className="text-[11px] text-[var(--text-muted)]">
-                    {systemAudioDescription()}
-                  </div>
+              <div className="toggle-row">
+                <span className="row-icon is-sky">
+                  <Volume2 className="h-3.5 w-3.5" />
+                </span>
+                <div className="row-copy">
+                  <strong>System audio</strong>
+                  <small title={systemAudioDescription()}>{systemAudioDescription()}</small>
                 </div>
-              </div>
-              <ToggleSwitch
-                ariaLabel="System Audio"
-                checked={captureSystemAudio}
-                onChange={onCaptureSystemAudioChange}
-              />
-            </div>
-
-            <div className="flex items-center justify-between rounded-xl border border-[var(--border-subtle)] p-3.5 text-xs">
-              <div className="flex items-center gap-2.5">
-                <FileAudio className="h-4 w-4 text-violet-500" />
-                <div>
-                  <div className="font-medium">Also Save Separate Audio File</div>
-                  <div className="text-[11px] text-[var(--text-muted)]">
-                    Standalone .{separateAudioFormat} for transcription / Whisper
-                  </div>
-                </div>
-              </div>
-              <ToggleSwitch
-                ariaLabel="Also Save Separate Audio File"
-                checked={saveSeparateAudio}
-                onChange={onSaveSeparateAudioChange}
-              />
-            </div>
-
-            <div className="grid grid-cols-2 gap-2.5 text-xs">
-              <div className="flex items-center justify-between rounded-lg border border-[var(--border-subtle)] px-3 py-2">
-                <span>Show Cursor</span>
                 <ToggleSwitch
-                  ariaLabel="Show Cursor"
-                  checked={showCursor}
-                  onChange={onShowCursorChange}
+                  ariaLabel="System Audio"
+                  checked={captureSystemAudio}
+                  onChange={onCaptureSystemAudioChange}
                 />
               </div>
-              <div className="flex items-center justify-between rounded-lg border border-[var(--border-subtle)] px-3 py-2">
-                <span>3-2-1 Countdown</span>
+
+              <div className="toggle-row">
+                <span className="row-icon is-violet">
+                  <FileAudio className="h-3.5 w-3.5" />
+                </span>
+                <div className="row-copy">
+                  <strong>Separate audio file</strong>
+                  <small>Standalone .{separateAudioFormat} for transcription or Whisper</small>
+                </div>
                 <ToggleSwitch
-                  ariaLabel="3-2-1 Countdown"
-                  checked={useCountdown}
-                  onChange={onUseCountdownChange}
+                  ariaLabel="Also Save Separate Audio File"
+                  checked={saveSeparateAudio}
+                  onChange={onSaveSeparateAudioChange}
                 />
               </div>
-            </div>
-          </section>
+
+              <div className="mt-2 grid grid-cols-2 gap-3">
+                <div className="lsr-inline-toggle-row !mt-0 !border-t-0 !pt-0">
+                  <span>Show cursor</span>
+                  <ToggleSwitch
+                    ariaLabel="Show Cursor"
+                    checked={showCursor}
+                    onChange={onShowCursorChange}
+                  />
+                </div>
+                <div className="lsr-inline-toggle-row !mt-0 !border-t-0 !pt-0">
+                  <span>3·2·1 countdown</span>
+                  <ToggleSwitch
+                    ariaLabel="3-2-1 Countdown"
+                    checked={useCountdown}
+                    onChange={onUseCountdownChange}
+                  />
+                </div>
+              </div>
+            </section>
+          </div>
         </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--border-subtle)] px-5 py-4">
-          <div className="text-[11px] text-[var(--text-muted)]">
+        <div className="lsr-modal-footer">
+          <div className="lsr-settings-note">
             {activeDisplay?.name ?? "Display"} · {activePreset?.width ?? "?"}×
-            {activePreset?.height ?? "?"} · {fps}fps
+            {activePreset?.height ?? "?"} · {fps} fps
           </div>
           <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={onClose}
-              className="rounded-lg border border-[var(--border-subtle)] px-3 py-2 text-xs font-medium hover:bg-black/5 dark:hover:bg-white/5"
-            >
+            <button type="button" onClick={onClose} className="button button-glass button-small">
               Cancel
             </button>
             <button
               type="button"
               disabled={!activePreset?.selectable}
               onClick={onStart}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-rose-600 px-4 py-2 text-xs font-semibold text-white hover:bg-rose-500 disabled:opacity-50"
+              className="button button-primary button-small"
             >
               <span className="h-2 w-2 rounded-full bg-white" />
-              Start Recording
+              Start recording
             </button>
           </div>
         </div>

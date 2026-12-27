@@ -332,49 +332,47 @@ export function McpSettingsPanel() {
       : "";
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto px-6 py-5 text-xs">
+    <div className="lsr-settings-content">
       {error && (
-        <div className="flex items-start gap-2 rounded-xl border border-rose-500/40 bg-rose-500/10 px-3 py-2.5 text-[11px] text-rose-500">
+        <div className="lsr-alert is-rose">
           <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
           <span>{error}</span>
         </div>
       )}
       {loadError && (
-        <div className="flex items-center justify-between gap-2 rounded-xl border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-[11px] text-amber-500">
-          <span>{loadError}</span>
+        <div className="lsr-alert">
+          <span className="min-w-0 flex-1">{loadError}</span>
           <button
             type="button"
             onClick={() => void refresh()}
-            className="rounded-md border border-amber-500/40 px-2 py-1 font-medium"
+            className="button button-glass button-small"
           >
             Retry
           </button>
         </div>
       )}
 
-      <section className="space-y-3">
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
-            <ShieldCheck className="h-3.5 w-3.5" />
-            Local MCP Control
-          </div>
-          <span className="rounded-full border border-[var(--border-subtle)] bg-[var(--surface-bg)] px-2 py-0.5 text-[10px] font-medium text-[var(--text-muted)]">
-            Local only · no network port
+      <section>
+        <div className="lsr-settings-section-title">
+          <ShieldCheck className="h-3 w-3" />
+          Local MCP control
+          <span className="ml-auto normal-case tracking-normal">
+            <span className="lsr-status-pill">Local only · no network port</span>
           </span>
         </div>
 
-        <div className="space-y-3 rounded-xl border border-[var(--border-subtle)] p-3.5">
-          <div className="flex items-center justify-between gap-3">
-            <div className="flex items-start gap-2.5">
-              <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-rose-600/15 text-rose-500">
-                <Bot className="h-4 w-4" />
-              </div>
-              <div>
-                <div className="font-medium">Enable local MCP</div>
-                <div className="text-[11px] leading-relaxed text-[var(--text-muted)]">
-                  Off by default and reset every launch. Agents can use only scripts approved by a
-                  token and by your first-connection approval.
-                </div>
+        <div className="lsr-settings-card">
+          <div className="lsr-row is-stacked">
+            <div className="lsr-row-with-icon">
+              <span className="lsr-row-icon is-rose">
+                <Bot className="h-3.5 w-3.5" />
+              </span>
+              <div className="lsr-row-copy">
+                <strong>Enable local MCP</strong>
+                <small>
+                  Off by default and reset every launch. Agents can use only scopes approved by a
+                  token and your first-connection approval.
+                </small>
               </div>
             </div>
             <ToggleSwitch
@@ -385,116 +383,122 @@ export function McpSettingsPanel() {
             />
           </div>
 
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-bg)] px-3 py-2">
-            <div className="flex items-center gap-2">
+          <div className="lsr-mcp-status-row">
+            <div className="lsr-mcp-status-main">
               <span
-                className={`h-2 w-2 rounded-full ${
-                  agentOrigin
-                    ? "animate-pulse bg-rose-500"
-                    : enabled
-                      ? "bg-rose-500"
-                      : "bg-slate-400"
+                className={`lsr-status-dot ${
+                  agentOrigin ? "is-agent" : enabled ? "is-on" : ""
                 }`}
               />
-              <span className="font-medium">{statusLabel}</span>
+              <span>{statusLabel}</span>
               {pending.length > 0 && (
-                <span className="rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] font-medium text-amber-500">
+                <span className="lsr-status-pill is-pending">
                   {pending.length} approval pending
                 </span>
               )}
             </div>
-            <span className="font-mono text-[10px] text-[var(--text-muted)]">
+            <span className="font-mono text-[9px] text-[var(--muted)]">
               {server?.active_sessions ?? 0} active session
               {(server?.active_sessions ?? 0) === 1 ? "" : "s"}
             </span>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="lsr-mcp-actions">
             <button
               type="button"
               disabled={busy !== null || (!enabled && !agentOrigin)}
               onClick={() => void handleSetEnabled(false)}
-              className="rounded-lg border border-rose-500/40 bg-rose-500/10 px-3 py-1.5 text-[11px] font-medium text-rose-500 hover:bg-rose-500/20 disabled:opacity-45"
+              className="button button-glass button-small is-danger"
             >
-              Disable MCP / Stop Agent Sessions
+              Disable MCP and stop sessions
             </button>
             {agentOrigin && (
               <button
                 type="button"
                 disabled={busy !== null}
                 onClick={() => void handleStopAgentRecording()}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-rose-600 px-3 py-1.5 text-[11px] font-semibold text-white hover:bg-rose-500 disabled:opacity-45"
+                className="button button-primary button-small"
               >
                 <Square className="h-3 w-3 fill-current" />
-                Stop Agent Recording
+                Stop agent recording
               </button>
             )}
             <button
               type="button"
               onClick={() => void refresh()}
-              className="ml-auto inline-flex items-center gap-1 rounded-lg border border-[var(--border-subtle)] px-2.5 py-1.5 text-[11px] text-[var(--text-muted)] hover:bg-black/5 dark:hover:bg-white/5"
+              className="icon-button is-push-right"
+              title="Refresh MCP status"
+              aria-label="Refresh MCP status"
             >
-              <RefreshCw className="h-3 w-3" />
-              Refresh
+              <RefreshCw className="h-3.5 w-3.5" />
             </button>
           </div>
+
           {setup && (
-            <div className="space-y-1 text-[10px] leading-relaxed text-[var(--text-muted)]">
-              <div className="font-mono break-all">Bridge: {setup.bridge_path}</div>
-              <div className="font-mono break-all">Socket: {server?.socket_path ?? setup.socket_path}</div>
+            <div className="lsr-mcp-paths">
+              <div>Bridge: {setup.bridge_path}</div>
+              <div>Socket: {server?.socket_path ?? setup.socket_path}</div>
             </div>
           )}
         </div>
       </section>
 
       {revealed && setup && (
-        <section className="space-y-3 rounded-xl border border-amber-500/50 bg-amber-500/10 p-3.5">
+        <section className="lsr-mcp-reveal">
           <div className="flex items-start justify-between gap-3">
-            <div>
-              <div className="flex items-center gap-1.5 font-semibold text-amber-600 dark:text-amber-300">
+            <div className="min-w-0">
+              <div className="flex items-center gap-1.5 text-[11px] font-semibold text-amber-200">
                 <KeyRound className="h-3.5 w-3.5" />
                 Copy this token now. It will not be shown again
               </div>
-              <div className="mt-1 text-[11px] leading-relaxed text-[var(--text-muted)]">
-                Token label: <strong>{revealed.metadata.label}</strong>. Treat it like a password;
-                it is stored by the app only as a hash. After closing this card, manage or revoke
-                this token from the Tokens list below.
-              </div>
+              <p className="lsr-settings-note mt-1">
+                Token label: <strong className="text-[#f3d9a4]">{revealed.metadata.label}</strong>
+                . Treat it like a password. The app stores only a hash after this card closes.
+              </p>
             </div>
             <button
               type="button"
               onClick={() => setRevealed(null)}
-              className="shrink-0 rounded-lg border border-[var(--border-subtle)] px-2.5 py-1 text-[11px] font-medium hover:bg-black/5 dark:hover:bg-white/10"
+              className="button button-glass button-small shrink-0"
             >
               Close
             </button>
           </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <code className="min-w-0 flex-1 break-all rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-bg)] px-3 py-2 font-mono text-[11px]">
+
+          <div className="lsr-input-row mt-3">
+            <code className="lsr-code-block !mt-0 min-w-0 flex-1 break-all">
               {revealed.token}
             </code>
             <button
               type="button"
               onClick={() => void copyText(revealed.token, "token")}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] px-3 py-2 text-[11px] font-medium hover:bg-black/5 dark:hover:bg-white/10"
+              className="button button-glass button-small shrink-0"
             >
-              {copiedKey === "token" ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
+              {copiedKey === "token" ? (
+                <Check className="h-3.5 w-3.5" />
+              ) : (
+                <Copy className="h-3.5 w-3.5" />
+              )}
               {copiedKey === "token" ? "Copied" : "Copy token"}
             </button>
           </div>
-          <pre className="max-h-44 overflow-auto rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-bg)] p-3 font-mono text-[10px] leading-relaxed">
-            {setupSnippet}
-          </pre>
-          <div className="flex flex-wrap items-center gap-2">
+
+          <pre className="lsr-code-block is-pre">{setupSnippet}</pre>
+
+          <div className="mt-3 flex flex-wrap items-center gap-2">
             <button
               type="button"
               onClick={() => void copyText(setupSnippet, "snippet")}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] px-3 py-1.5 text-[11px] font-medium hover:bg-black/5 dark:hover:bg-white/10"
+              className="button button-glass button-small"
             >
-              {copiedKey === "snippet" ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
+              {copiedKey === "snippet" ? (
+                <Check className="h-3.5 w-3.5" />
+              ) : (
+                <Copy className="h-3.5 w-3.5" />
+              )}
               {copiedKey === "snippet" ? "Copied config" : "Copy client config"}
             </button>
-            <span className="text-[10px] leading-relaxed text-[var(--text-muted)]">
+            <span className="lsr-settings-note">
               Prefer file-based token storage? Save the token in a 0600 private file and set{" "}
               <code className="font-mono">LSR_MCP_TOKEN_FILE</code> instead of{" "}
               <code className="font-mono">LSR_MCP_TOKEN</code>.
@@ -504,63 +508,56 @@ export function McpSettingsPanel() {
       )}
 
       {createOpen && (
-        <section className="space-y-3 rounded-xl border border-[var(--border-subtle)] p-3.5">
+        <section className="lsr-settings-card">
           <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-1.5 font-medium">
-              <Plus className="h-3.5 w-3.5 text-rose-500" />
+            <div className="flex items-center gap-1.5 text-[11px] font-semibold">
+              <Plus className="h-3.5 w-3.5 text-rose-300" />
               Create MCP token
             </div>
             <button
               type="button"
               onClick={() => setCreateOpen(false)}
-              className="rounded-lg border border-[var(--border-subtle)] px-2.5 py-1 text-[11px] text-[var(--text-muted)] hover:bg-black/5 dark:hover:bg-white/5"
+              className="button button-glass button-small button-muted"
             >
               Cancel
             </button>
           </div>
 
-          <label className="flex flex-col gap-1.5">
-            <span className="font-medium">Token label</span>
+          <label className="lsr-field mt-3">
+            <span>Token label</span>
             <input
               type="text"
               value={label}
               maxLength={80}
               onChange={(e) => setLabel(e.target.value)}
               placeholder="e.g. OpenCode on this Mac"
-              className="rounded-lg border border-[var(--border-subtle)] bg-transparent px-3 py-2 text-xs"
+              className="lsr-input"
             />
           </label>
 
-          <div className="space-y-1.5">
-            <div className="font-medium">Allowed scopes</div>
-            <div className="space-y-1.5">
-              {SCOPE_OPTIONS.map((option) => (
-                <div
-                  key={option.key}
-                  className="flex items-center justify-between gap-3 rounded-lg border border-[var(--border-subtle)] px-3 py-2"
-                >
-                  <span>
-                    <span className="block font-medium">{option.label}</span>
-                    <span className="block text-[10px] text-[var(--text-muted)]">
-                      {option.description}
-                    </span>
-                  </span>
-                  <ToggleSwitch
-                    ariaLabel={option.label}
-                    checked={scopes[option.key]}
-                    onChange={(checked) => setScopes({ ...scopes, [option.key]: checked })}
-                  />
+          <div className="mt-3">
+            <div className="lsr-field-label mb-1.5">Allowed scopes</div>
+            {SCOPE_OPTIONS.map((option) => (
+              <div key={option.key} className="lsr-mcp-scope-row">
+                <div className="lsr-row-copy">
+                  <strong>{option.label}</strong>
+                  <small>{option.description}</small>
                 </div>
-              ))}
-            </div>
+                <ToggleSwitch
+                  ariaLabel={option.label}
+                  checked={scopes[option.key]}
+                  onChange={(checked) => setScopes({ ...scopes, [option.key]: checked })}
+                />
+              </div>
+            ))}
           </div>
 
-          <label className="flex flex-col gap-1.5">
-            <span className="font-medium">Expiry</span>
+          <label className="lsr-field mt-3">
+            <span>Expiry</span>
             <select
               value={expiry}
               onChange={(e) => setExpiry(e.target.value as ExpiryChoice)}
-              className="rounded-lg border border-[var(--border-subtle)] bg-transparent px-3 py-2 text-xs"
+              className="lsr-select"
             >
               <option value="never">Never (revoke manually)</option>
               <option value="24h">24 hours</option>
@@ -570,15 +567,15 @@ export function McpSettingsPanel() {
             </select>
           </label>
 
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-[10px] text-[var(--text-muted)]">
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+            <span className="lsr-settings-note">
               Audio recording is off unless you explicitly enable its scope.
             </span>
             <button
               type="button"
               disabled={createDisabled}
               onClick={() => void handleCreateToken()}
-              className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-rose-600 px-3 py-2 text-[11px] font-semibold text-white hover:bg-rose-500 disabled:opacity-45"
+              className="button button-primary button-small shrink-0"
             >
               <KeyRound className="h-3.5 w-3.5" />
               {busy === "create" ? "Creating…" : "Generate token"}
@@ -587,10 +584,10 @@ export function McpSettingsPanel() {
         </section>
       )}
 
-      <section className="space-y-3">
+      <section>
         <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
-            <KeyRound className="h-3.5 w-3.5" />
+          <div className="lsr-settings-section-title !mb-0">
+            <KeyRound className="h-3 w-3" />
             Tokens
           </div>
           <div className="flex items-center gap-2">
@@ -599,7 +596,7 @@ export function McpSettingsPanel() {
                 type="button"
                 disabled={busy !== null}
                 onClick={() => setConfirm({ kind: "revokeAll" })}
-                className="rounded-lg border border-[var(--border-subtle)] px-2.5 py-1 text-[11px] text-rose-500 hover:bg-rose-500/10 disabled:opacity-45"
+                className="button button-glass button-small is-danger"
               >
                 Revoke all
               </button>
@@ -608,7 +605,7 @@ export function McpSettingsPanel() {
               type="button"
               disabled={!enabled || busy !== null || createOpen || revealed !== null}
               onClick={openCreateForm}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-rose-600 px-3 py-1.5 text-[11px] font-semibold text-white hover:bg-rose-500 disabled:opacity-45"
+              className="button button-primary button-small"
             >
               <Plus className="h-3.5 w-3.5" />
               Create token
@@ -617,23 +614,24 @@ export function McpSettingsPanel() {
         </div>
 
         {!enabled && tokens.length === 0 && (
-          <div className="rounded-xl border border-dashed border-[var(--border-subtle)] px-3 py-5 text-center text-[11px] text-[var(--text-muted)]">
+          <div className="clip-empty mt-2 rounded-[14px] border border-dashed border-white/10">
             Enable local MCP, then create a token for your MCP client.
           </div>
         )}
 
         {tokens.length > 0 && (
-          <div className="space-y-2">
+          <div className="mt-2">
             {tokens.map((token) => (
-              <div
-                key={token.id}
-                className="space-y-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-bg)] p-3"
-              >
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex min-w-0 items-center gap-2">
-                    <span className="truncate font-semibold">{token.label}</span>
-                    <span className="rounded-full border border-[var(--border-subtle)] px-1.5 py-0.5 text-[10px] text-[var(--text-muted)]">
-                      {token.session_only ? "Session" : token.expires_at ? "Expires" : "Persistent"}
+              <div key={token.id} className="lsr-token-card">
+                <div className="lsr-token-head">
+                  <div className="lsr-token-name">
+                    <strong>{token.label}</strong>
+                    <span className="lsr-status-pill">
+                      {token.session_only
+                        ? "Session"
+                        : token.expires_at
+                          ? "Expires"
+                          : "Persistent"}
                     </span>
                   </div>
                   <div className="flex items-center gap-1.5">
@@ -641,7 +639,7 @@ export function McpSettingsPanel() {
                       type="button"
                       disabled={!enabled || busy !== null || revealed !== null}
                       onClick={() => setConfirm({ kind: "rotate", token })}
-                      className="inline-flex items-center gap-1 rounded-lg border border-[var(--border-subtle)] px-2 py-1 text-[10px] font-medium hover:bg-black/5 disabled:opacity-45 dark:hover:bg-white/5"
+                      className="button button-glass button-small"
                     >
                       <RotateCcw className="h-3 w-3" />
                       Rotate
@@ -650,30 +648,28 @@ export function McpSettingsPanel() {
                       type="button"
                       disabled={busy !== null}
                       onClick={() => setConfirm({ kind: "revoke", token })}
-                      className="inline-flex items-center gap-1 rounded-lg border border-[var(--border-subtle)] px-2 py-1 text-[10px] font-medium text-rose-500 hover:bg-rose-500/10 disabled:opacity-45"
+                      className="button button-glass button-small is-danger"
                     >
                       <Trash2 className="h-3 w-3" />
                       Revoke
                     </button>
                   </div>
                 </div>
-                <div className="flex flex-wrap gap-1">
-                  {scopeSummary(token.scopes).map((label) => (
-                    <span
-                      key={label}
-                      className="rounded-md bg-black/5 px-1.5 py-0.5 text-[10px] text-[var(--text-muted)] dark:bg-white/10"
-                    >
-                      {label}
-                    </span>
+
+                <div className="lsr-token-scopes">
+                  {scopeSummary(token.scopes).map((scopeLabel) => (
+                    <span key={scopeLabel}>{scopeLabel}</span>
                   ))}
                 </div>
-                <div className="grid gap-1 text-[10px] text-[var(--text-muted)] sm:grid-cols-2">
+
+                <div className="lsr-token-meta">
                   <span className="inline-flex items-center gap-1">
                     <Clock className="h-3 w-3" />
                     Created {formatDateTime(token.created_at)}
                   </span>
                   <span>
-                    Last used: {token.last_used_at ? formatDateTime(token.last_used_at) : "Never"}
+                    Last used:{" "}
+                    {token.last_used_at ? formatDateTime(token.last_used_at) : "Never"}
                   </span>
                   <span>
                     Expiry:{" "}
@@ -690,8 +686,12 @@ export function McpSettingsPanel() {
                       : "Not approved yet"}
                   </span>
                 </div>
+
                 {token.approved_client && (
-                  <div className="truncate font-mono text-[10px] text-[var(--text-muted)]" title={token.approved_client.bridge_requirement}>
+                  <div
+                    className="lsr-token-path"
+                    title={token.approved_client.bridge_requirement}
+                  >
                     {token.approved_client.bridge_path}
                   </div>
                 )}
@@ -701,21 +701,21 @@ export function McpSettingsPanel() {
         )}
 
         {confirm && (
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-500/40 bg-amber-500/10 px-3 py-2.5">
-            <div className="text-[11px] text-amber-700 dark:text-amber-300">
+          <div className="lsr-alert mt-2.5 flex-wrap items-center justify-between">
+            <span className="min-w-0 flex-1">
               {confirm.kind === "rotate" &&
                 `Rotate “${confirm.token.label}”? Existing sessions close immediately and the old token stops working.`}
               {confirm.kind === "revoke" &&
                 `Revoke “${confirm.token.label}”? Matching agent sessions close immediately.`}
               {confirm.kind === "revokeAll" &&
                 "Revoke all tokens? Every agent session closes immediately."}
-            </div>
+            </span>
             <div className="flex items-center gap-2">
               <button
                 type="button"
                 disabled={busy !== null}
                 onClick={() => setConfirm(null)}
-                className="rounded-lg border border-[var(--border-subtle)] px-2.5 py-1 text-[11px] font-medium hover:bg-black/5 dark:hover:bg-white/10"
+                className="button button-glass button-small"
               >
                 Cancel
               </button>
@@ -723,7 +723,7 @@ export function McpSettingsPanel() {
                 type="button"
                 disabled={busy !== null}
                 onClick={() => void executeConfirm()}
-                className="rounded-lg bg-amber-600 px-3 py-1 text-[11px] font-semibold text-white hover:bg-amber-500 disabled:opacity-45"
+                className="button button-primary button-small"
               >
                 {busy === "confirm" ? "Working…" : "Confirm"}
               </button>
@@ -732,86 +732,74 @@ export function McpSettingsPanel() {
         )}
       </section>
 
-      <section className="space-y-2.5">
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
-            <ShieldCheck className="h-3.5 w-3.5" />
-            Recent Agent Activity
+      <section>
+        <div className="mb-2 flex items-center justify-between gap-2">
+          <div className="lsr-settings-section-title !mb-0">
+            <ShieldCheck className="h-3 w-3" />
+            Recent agent activity
           </div>
           <button
             type="button"
             disabled={busy !== null || audit.length === 0}
             onClick={() => void handleClearAudit()}
-            className="rounded-lg border border-[var(--border-subtle)] px-2.5 py-1 text-[11px] text-[var(--text-muted)] hover:bg-black/5 disabled:opacity-45 dark:hover:bg-white/5"
+            className="button button-glass button-small button-muted"
           >
             Clear
           </button>
         </div>
-        <div className="max-h-64 overflow-auto rounded-xl border border-[var(--border-subtle)]">
+        <div className="lsr-audit-list">
           {audit.length === 0 ? (
-            <div className="px-3 py-5 text-center text-[11px] text-[var(--text-muted)]">
+            <div className="px-3 py-5 text-center text-[10px] text-[var(--muted)]">
               No MCP activity recorded yet.
             </div>
           ) : (
-            <div className="divide-y divide-[var(--border-subtle)]">
-              {[...audit].reverse().map((entry, index) => (
-                <div
-                  key={`${entry.timestamp}-${index}`}
-                  className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 px-3 py-2 text-[10px]"
-                >
-                  <span className="font-mono text-[var(--text-muted)]">
-                    {formatDateTime(entry.timestamp)}
+            [...audit].reverse().map((entry, index) => (
+              <div key={`${entry.timestamp}-${index}`} className="lsr-audit-row">
+                <span className="is-time">{formatDateTime(entry.timestamp)}</span>
+                <span className="font-semibold text-[#e7e9ef]">
+                  {entry.action}
+                  {entry.token_label ? ` · ${entry.token_label}` : ""}
+                </span>
+                <span className="is-detail">
+                  {entry.target ? `${entry.target} · ` : ""}
+                  <span
+                    className={
+                      entry.outcome === "ok"
+                        ? "text-[#e7e9ef]"
+                        : entry.outcome.startsWith("error") ||
+                            entry.outcome.includes("denied") ||
+                            entry.outcome.includes("forbidden") ||
+                            entry.outcome.includes("timeout")
+                          ? "text-rose-300"
+                          : ""
+                    }
+                  >
+                    {entry.outcome}
                   </span>
-                  <span className="font-medium">
-                    {entry.action}
-                    {entry.token_label ? ` · ${entry.token_label}` : ""}
-                  </span>
-                  <span className="col-start-2 text-[var(--text-muted)]">
-                    {entry.target ? `${entry.target} · ` : ""}
-                    <span
-                      className={
-                        entry.outcome === "ok"
-                          ? "text-[var(--text-primary)]"
-                          : entry.outcome.startsWith("error") ||
-                              entry.outcome.includes("denied") ||
-                              entry.outcome.includes("forbidden") ||
-                              entry.outcome.includes("timeout")
-                            ? "text-rose-500"
-                            : ""
-                      }
-                    >
-                      {entry.outcome}
-                    </span>
-                  </span>
-                </div>
-              ))}
-            </div>
+                </span>
+              </div>
+            ))
           )}
         </div>
       </section>
 
-      <section className="space-y-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-bg)] px-3.5 py-3 text-[11px] leading-relaxed text-[var(--text-muted)]">
-        <div>
+      <section className="lsr-settings-card">
+        <p className="lsr-settings-note">
           MCP is local-only; no network port is opened. LazyScreenRecorder cannot select browser
           tabs. Use browser automation to select a tab, then capture the window, display, or
           region.
-        </div>
-        <div>
+        </p>
+        <p className="lsr-settings-note mt-2">
           Only the signed local <code className="font-mono">lsr-mcp</code> bridge can use a token,
-          and a token is bound to the first bridge/client you approve. Turning MCP off, revoking a
-          token, or quitting closes sessions, stops agent-controlled recordings/captures, and
-          removes the local socket. MCP always starts disabled after relaunch.
-        </div>
+          and a token is bound to the first bridge or client you approve. Turning MCP off,
+          revoking a token, or quitting closes sessions, stops agent-controlled recordings and
+          captures, and removes the local socket. MCP always starts disabled after relaunch.
+        </p>
       </section>
 
-      {toast && (
-        <div
-          role="status"
-          className="pointer-events-none fixed bottom-4 left-1/2 z-[200] -translate-x-1/2 rounded-lg bg-slate-950 px-4 py-2 text-xs font-medium text-slate-100 shadow-xl ring-1 ring-white/15"
-        >
-          {toast}
-        </div>
-      )}
+      <div className={`lsr-toast ${toast ? "is-visible" : ""}`} role="status">
+        {toast}
+      </div>
     </div>
   );
 }
