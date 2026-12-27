@@ -13,11 +13,9 @@ import {
   Pause,
   Play,
   RefreshCw,
-  Save,
   Smartphone,
   Square,
   Trash2,
-  Video,
   Volume2,
 } from "lucide-react";
 
@@ -39,8 +37,9 @@ import type {
 } from "../types";
 import type { VideoMotion } from "../videoMotion";
 import { CustomSelect } from "./CustomSelect";
+import { RecordOptionsModal } from "./RecordOptionsModal";
+import { ReviewWorkspace, type LibraryPreviewItem } from "./ReviewWorkspace";
 import { ToggleSwitch } from "./ToggleSwitch";
-import { VideoPlayer } from "./VideoPlayer";
 
 function modeBadgeForFilename(name: string): { label: string; cls: string } {
   if (name.includes("portrait") || name.includes("mobile")) {
@@ -127,12 +126,7 @@ export function RecorderPanel({
   const [orphans, setOrphans] = useState<OrphanedRecording[]>([]);
   const [savedRecordings, setSavedRecordings] = useState<OrphanedRecording[]>([]);
   const [libraryTab, setLibraryTab] = useState<"staged" | "saved">("staged");
-  const [previewingItem, setPreviewingItem] = useState<{
-    filename: string;
-    path: string;
-    size_bytes: number;
-    isStaged: boolean;
-  } | null>(null);
+  const [previewingItem, setPreviewingItem] = useState<LibraryPreviewItem | null>(null);
   const [busy, setBusy] = useState(false);
   const [finalizing, setFinalizing] = useState(false);
   const [exportingDual, setExportingDual] = useState(false);
@@ -144,6 +138,7 @@ export function RecorderPanel({
   const [compressionTier, setCompressionTier] = useState<VideoCompressionTier>("balanced");
   const [previewNonce, setPreviewNonce] = useState<number>(0);
   const [previewMotion, setPreviewMotion] = useState<VideoMotion | null>(null);
+  const [recordOptionsOpen, setRecordOptionsOpen] = useState<boolean>(false);
 
   const refreshMics = useCallback(async () => {
     try {
@@ -359,6 +354,7 @@ export function RecorderPanel({
   const activeDisplay = displays.find((d) => d.id === selectedDisplayId) ?? displays[0];
   const isRecording = telemetry !== null;
   const isPaused = telemetry?.phase === "paused";
+  const showReview = !isRecording && (completed !== null || previewingItem !== null);
 
   const beginCaptureNow = async (overrideRect?: Rect, overrideOffset?: number) => {
     if (!activeDisplay || !activePreset) {
@@ -455,6 +451,7 @@ export function RecorderPanel({
 
     setBusy(true);
     setCompleted(null);
+    setPreviewingItem(null);
     try {
       // Show capture-excluded recording boundary indicator on ALL modes while recording!
       if (framingMode === "dual_mode") {
@@ -529,6 +526,11 @@ export function RecorderPanel({
     }
   };
 
+  const handleStartFromOptions = () => {
+    setRecordOptionsOpen(false);
+    void handleStartClick();
+  };
+
   const handlePreviewLibraryItem = async (item: OrphanedRecording, isStaged: boolean) => {
     try {
       await invoke("load_preview_video", { path: item.path });
@@ -551,6 +553,7 @@ export function RecorderPanel({
         });
         return;
       }
+      setCompleted(null);
       setPreviewingItem({
         filename: item.filename,
         path: item.path,
@@ -593,11 +596,18 @@ export function RecorderPanel({
     try {
       await invoke("discard_staged_recording", { path });
       setCompleted(null);
+      setPreviewingItem(null);
       void refreshOrphans();
       onToast("Staged recording discarded");
     } catch (err) {
       onToast(typeof err === "string" ? err : "Failed to discard recording");
     }
+  };
+
+  const handleRevealInFinder = (path: string) => {
+    void invoke("reveal_in_finder", { path }).catch((err) =>
+      onToast(typeof err === "string" ? err : "Could not open folder"),
+    );
   };
 
   const handleExportSingleVariant = async (variant: "desktop" | "mobile") => {
@@ -717,266 +727,37 @@ export function RecorderPanel({
   return (
     <div className="flex min-h-0 flex-1 overflow-hidden bg-[var(--surface-bg)]">
       <div className="min-h-0 flex-1 overflow-auto p-6">
-        <div className="mx-auto flex w-full max-w-4xl flex-col gap-5">
-
-        {/* Completed Recording Save Card (Dual Mode Review & Save vs Single Save) */}
-        {completed && completed.is_dual_mode && (
-          <div className="flex flex-col gap-4 rounded-2xl border border-emerald-500/35 bg-[var(--surface-panel)] p-5 shadow-lg">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <div className="flex items-center gap-2 text-sm font-semibold text-emerald-500">
-                  <Columns2 className="h-4 w-4" />
-                  Dual Mode Review & Save (Desktop 16:9 + Mobile 9:16)
-                </div>
-                <div className="font-mono text-xs text-[var(--text-muted)]">
-                  Master {completed.width}×{completed.height} @ {completed.fps}fps ·{" "}
-                  {formatDuration(completed.duration_ms)} · {formatBytes(completed.size_bytes)}
-                </div>
-              </div>
-              <div className="flex flex-wrap items-center gap-2">
-                <button
-                  type="button"
-                  disabled={exportingDual}
-                  onClick={() => void handleExportSingleVariant("desktop")}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-3 py-2 text-xs font-medium text-emerald-400 hover:bg-emerald-500/20 disabled:opacity-50"
-                >
-                  <Save className="h-3.5 w-3.5" />
-                  Save Desktop (16:9)
-                </button>
-                <button
-                  type="button"
-                  disabled={exportingDual}
-                  onClick={() => void handleExportSingleVariant("mobile")}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-xs font-medium text-rose-400 hover:bg-rose-500/20 disabled:opacity-50"
-                >
-                  <Save className="h-3.5 w-3.5" />
-                  Save Mobile (9:16)
-                </button>
-                <button
-                  type="button"
-                  disabled={exportingDual}
-                  onClick={() => void handleExportDual()}
-                  className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-4 py-2 text-xs font-medium text-white hover:bg-emerald-500 disabled:opacity-50"
-                >
-                  <Save className="h-3.5 w-3.5" />
-                  {exportingDual
-                    ? "Exporting on GPU…"
-                    : `Export Both${completed.separate_audio_path ? " + Audio" : ""}`}
-                </button>
-                <button
-                  type="button"
-                  disabled={exportingDual}
-                  onClick={() => void handleDiscard(completed.video_path)}
-                  className="inline-flex items-center gap-1 rounded-lg border border-[var(--border-subtle)] px-3 py-2 text-xs hover:bg-black/5 dark:hover:bg-white/5"
-                >
-                  <Trash2 className="h-3.5 w-3.5" />
-                  Discard
-                </button>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 items-start gap-4 md:grid-cols-[minmax(0,1fr)_230px]">
-              <div className="flex min-w-0 flex-col gap-1.5">
-                <span className="text-[11px] font-medium text-[var(--text-muted)]">
-                  Desktop Output (16:9 — {activePreset?.width ?? 1920}×{activePreset?.height ?? 1080})
-                  <span className="ml-1.5 opacity-75">· fullscreen or pop out to inspect</span>
-                </span>
-                <VideoPlayer
-                  src={previewUrl}
-                  title="Desktop Output (16:9)"
-                  badge="16:9"
-                  crop="none"
-                  initialMuted
-                  onDetach={() =>
-                    void openDetachedPlayer("none", "Desktop Output (16:9)", completed.video_path)
-                  }
-                />
-              </div>
-
-              <div className="flex min-w-0 flex-col gap-1.5">
-                <span className="text-[11px] font-medium text-[var(--text-muted)]">
-                  Mobile Output (9:16 — {completed.height >= 1920 ? "1080×1920 Sharp" : "720×1280"})
-                </span>
-                <VideoPlayer
-                  src={previewUrl}
-                  title="Mobile Output (9:16)"
-                  badge="9:16"
-                  crop="portrait"
-                  motion={completed.follow_mouse ? previewMotion : null}
-                  staticCropPos={
-                    completed.follow_mouse ? 0.5 : (mobileOffsetRatio + 1) / 2
-                  }
-                  initialMuted
-                  className="ring-2 ring-rose-500/70"
-                  onDetach={() =>
-                    void openDetachedPlayer("portrait", "Mobile Output (9:16)", completed.video_path)
-                  }
-                />
-              </div>
-            </div>
-
-            {completed.follow_mouse ? (
-              <div className="flex flex-col gap-1 rounded-xl border border-rose-500/30 bg-rose-500/5 p-3 text-xs">
-                <span className="font-medium text-rose-400">
-                  Mobile 9:16 follows your mouse
-                </span>
-                <span className="text-[11px] text-[var(--text-muted)]">
-                  Cursor motion was recorded across the desktop frame — the 9:16 crop pans
-                  smoothly with your pointer automatically when you export the Mobile video.
-                </span>
-              </div>
-            ) : (
-              <div className="flex flex-col gap-1.5 rounded-xl border border-[var(--border-subtle)] p-3 text-xs">
-                <div className="flex items-center justify-between">
-                  <span className="font-medium">
-                    Reframe Mobile 9:16 Horizontal Crop Before Export
-                  </span>
-                  <span className="font-mono text-[11px] text-[var(--text-muted)]">
-                    {mobileOffsetRatio === 0
-                      ? "Center (0%)"
-                      : `${mobileOffsetRatio > 0 ? "+" : ""}${Math.round(mobileOffsetRatio * 100)}%`}
-                  </span>
-                </div>
-                <input
-                  type="range"
-                  min={-1}
-                  max={1}
-                  step={0.02}
-                  value={mobileOffsetRatio}
-                  onChange={(e) => setMobileOffsetRatio(Number(e.target.value))}
-                  className="w-full"
-                />
-              </div>
-            )}
-          </div>
-        )}
-
-        {completed && !completed.is_dual_mode && (
-          <div className="flex flex-col gap-4 rounded-2xl border border-emerald-500/35 bg-[var(--surface-panel)] p-5 shadow-lg">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div className="space-y-1">
-                <div className="flex items-center gap-2 text-sm font-semibold text-emerald-500">
-                  <Video className="h-4 w-4" />
-                  Recording Review &amp; Save
-                </div>
-                <div className="font-mono text-xs text-[var(--text-muted)]">
-                  {completed.width}×{completed.height} @ {completed.fps}fps ·{" "}
-                  {formatDuration(completed.duration_ms)} · {formatBytes(completed.size_bytes)} ·{" "}
-                  {completed.active_encoder}
-                </div>
-                {completed.separate_audio_path && (
-                  <div className="inline-flex items-center gap-1.5 text-xs text-emerald-400">
-                    <FileAudio className="h-3.5 w-3.5" />
-                    Standalone audio file ready alongside video (for transcription)
-                  </div>
-                )}
-              </div>
-              <div className="flex flex-wrap items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() =>
-                    void handleSaveRecording(completed.video_path, completed.separate_audio_path, false)
-                  }
-                  className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-4 py-2 text-xs font-medium text-white hover:bg-emerald-500"
-                >
-                  <Save className="h-3.5 w-3.5" />
-                  {settings.default_save_dir ? "Save to Folder" : "Save Recording"}
-                  {completed.separate_audio_path ? " + Audio" : ""}
-                </button>
-                {settings.default_save_dir && (
-                  <button
-                    type="button"
-                    onClick={() =>
-                      void handleSaveRecording(completed.video_path, completed.separate_audio_path, true)
-                    }
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] px-3 py-2 text-xs font-medium hover:bg-black/5 dark:hover:bg-white/5"
-                  >
-                    Save As…
-                  </button>
-                )}
-                <button
-                  type="button"
-                  onClick={() => void handleDiscard(completed.video_path)}
-                  className="inline-flex items-center gap-1 rounded-lg border border-[var(--border-subtle)] px-3 py-2 text-xs hover:bg-black/5 dark:hover:bg-white/5"
-                >
-                  <Trash2 className="h-3.5 w-3.5" />
-                  Discard
-                </button>
-              </div>
-            </div>
-
-            <VideoPlayer
-              src={previewUrl}
-              title="Recording Review"
-              badge={`${completed.width}×${completed.height}`}
-              crop="none"
-              initialMuted={false}
-              onDetach={() =>
-                void openDetachedPlayer("none", "Recording Review", completed.video_path)
+        <div
+          className={`mx-auto flex w-full flex-col gap-5 ${
+            showReview ? "max-w-[1460px]" : "max-w-4xl"
+          }`}
+        >
+          {showReview ? (
+            <ReviewWorkspace
+              completed={completed}
+              previewingItem={previewingItem}
+              previewUrl={previewUrl}
+              previewMotion={previewMotion}
+              mobileOffsetRatio={mobileOffsetRatio}
+              onMobileOffsetRatioChange={setMobileOffsetRatio}
+              settings={settings}
+              activePreset={activePreset}
+              exportingDual={exportingDual}
+              onExportVariant={(variant) => void handleExportSingleVariant(variant)}
+              onExportDual={() => void handleExportDual()}
+              onSaveRecording={(videoPath, audioPath, forceDialog) =>
+                void handleSaveRecording(videoPath, audioPath, forceDialog)
               }
+              onDiscard={(path) => void handleDiscard(path)}
+              onRevealInFinder={handleRevealInFinder}
+              onOpenDetached={(crop, title, path) => void openDetachedPlayer(crop, title, path)}
+              onClosePreview={() => setPreviewingItem(null)}
+              onNewRecording={() => setRecordOptionsOpen(true)}
+              onToast={onToast}
             />
-          </div>
-        )}
-
-        {/* Library Item Preview Player (when user clicks Preview on any Staged or Saved clip) */}
-        {!completed && previewingItem && (
-          <div className="flex flex-col gap-3 rounded-2xl border border-sky-500/35 bg-[var(--surface-panel)] p-5 shadow-lg">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="min-w-0">
-                <div className="truncate font-mono text-xs font-semibold">
-                  {previewingItem.filename}
-                </div>
-                <div className="text-[11px] text-[var(--text-muted)]">
-                  {formatBytes(previewingItem.size_bytes)} ·{" "}
-                  {previewingItem.isStaged ? "Staged (Unsaved)" : "Saved on Disk"}
-                </div>
-              </div>
-              <div className="flex items-center gap-2">
-                {previewingItem.isStaged ? (
-                  <button
-                    type="button"
-                    onClick={() => void handleSaveRecording(previewingItem.path, null, false)}
-                    className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-emerald-500"
-                  >
-                    <Save className="h-3.5 w-3.5" />
-                    {settings.default_save_dir ? "Save to Folder" : "Save"}
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={() =>
-                      void invoke("reveal_in_finder", { path: previewingItem.path }).catch((err) =>
-                        onToast(typeof err === "string" ? err : "Could not open folder"),
-                      )
-                    }
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] px-3 py-1.5 text-xs font-medium hover:bg-black/5 dark:hover:bg-white/5"
-                  >
-                    <FolderOpen className="h-3.5 w-3.5" />
-                    Show in Finder
-                  </button>
-                )}
-                <button
-                  type="button"
-                  onClick={() => setPreviewingItem(null)}
-                  className="rounded-lg border border-[var(--border-subtle)] px-2.5 py-1.5 text-xs hover:bg-black/5 dark:hover:bg-white/5"
-                >
-                  Close
-                </button>
-              </div>
-            </div>
-            <VideoPlayer
-              src={previewUrl}
-              title={previewingItem.filename}
-              crop="none"
-              initialMuted={false}
-              onDetach={() =>
-                void openDetachedPlayer("none", previewingItem.filename, previewingItem.path)
-              }
-            />
-          </div>
-        )}
-
-        {/* Active Recording Live Banner */}
+          ) : (
+            <>
+              {/* Active Recording Live Banner */}
         {isRecording && telemetry && (
           <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-rose-500/40 bg-rose-500/10 p-5">
             <div className="flex items-center gap-4">
@@ -1499,8 +1280,54 @@ export function RecorderPanel({
             </div>
           </section>
         </div>
+            </>
+          )}
         </div>
       </div>
+
+      {recordOptionsOpen && (
+        <RecordOptionsModal
+          displays={displays}
+          selectedDisplayId={selectedDisplayId}
+          onSelectDisplay={(nextId) => {
+            setSelectedDisplayId(nextId);
+            setCustomRegion(null);
+            void onUpdateSettings({ ...settings, selected_display_id: nextId });
+          }}
+          framingMode={framingMode}
+          onFramingModeChange={setFramingMode}
+          presets={visiblePresets}
+          selectedPresetId={selectedPresetId}
+          onSelectPreset={setSelectedPresetId}
+          fps={fps}
+          onFpsChange={setFps}
+          compressionTier={compressionTier}
+          onCompressionTierChange={setCompressionTier}
+          captureMic={captureMic}
+          onCaptureMicChange={setCaptureMic}
+          mics={mics}
+          selectedMicId={selectedMicId}
+          onSelectMic={(nextId) => {
+            setSelectedMicId(nextId);
+            void onUpdateSettings({ ...settings, selected_mic_device_id: nextId || null });
+          }}
+          captureSystemAudio={captureSystemAudio}
+          onCaptureSystemAudioChange={setCaptureSystemAudio}
+          saveSeparateAudio={settings.save_separate_audio}
+          onSaveSeparateAudioChange={(checked) =>
+            void onUpdateSettings({ ...settings, save_separate_audio: checked })
+          }
+          separateAudioFormat={settings.separate_audio_format}
+          showCursor={showCursor}
+          onShowCursorChange={setShowCursor}
+          useCountdown={useCountdown}
+          onUseCountdownChange={setUseCountdown}
+          activeDisplay={activeDisplay}
+          activePreset={activePreset}
+          onClose={() => setRecordOptionsOpen(false)}
+          onStart={handleStartFromOptions}
+        />
+      )}
 
       {/* Dedicated Right Sidebar: Staged Clips & Saved Recordings Gallery */}
       {(orphans.length > 0 || savedRecordings.length > 0) && (

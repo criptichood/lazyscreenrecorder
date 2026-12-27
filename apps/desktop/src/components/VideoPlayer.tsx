@@ -31,6 +31,8 @@ interface VideoPlayerProps {
   autoPlay?: boolean;
   /** Opens the same video in a dedicated player window. */
   onDetach?: () => void;
+  /** Reports playback time + duration (used to drive the edit timeline). */
+  onTimeUpdate?: (current: number, duration: number) => void;
   /** Fill the parent container instead of using a fixed aspect-ratio card. */
   fill?: boolean;
   className?: string;
@@ -46,6 +48,7 @@ export function VideoPlayer({
   initialMuted = true,
   autoPlay = false,
   onDetach,
+  onTimeUpdate,
   fill = false,
   className = "",
 }: VideoPlayerProps) {
@@ -65,7 +68,16 @@ export function VideoPlayer({
 
   // Keep the 9:16 crop transform in sync with playback/scrubbing at display refresh rate.
   useEffect(() => {
-    if (!isPortrait) return;
+    if (!isPortrait) {
+      const video = videoRef.current;
+      if (video) {
+        video.style.width = "";
+        video.style.height = "";
+        video.style.left = "";
+        video.style.top = "";
+      }
+      return;
+    }
     let raf = 0;
     const apply = () => {
       const video = videoRef.current;
@@ -253,13 +265,21 @@ export function VideoPlayer({
             onClick={togglePlay}
             onDoubleClick={() => void (expanded ? exitExpanded() : enterExpanded())}
             onLoadedMetadata={(e) => {
-              setDuration(Number.isFinite(e.currentTarget.duration) ? e.currentTarget.duration : 0);
+              const dur = Number.isFinite(e.currentTarget.duration) ? e.currentTarget.duration : 0;
+              setDuration(dur);
+              onTimeUpdate?.(e.currentTarget.currentTime, dur);
               if (autoPlay) void e.currentTarget.play().catch(() => {});
             }}
             onDurationChange={(e) => {
-              setDuration(Number.isFinite(e.currentTarget.duration) ? e.currentTarget.duration : 0);
+              const dur = Number.isFinite(e.currentTarget.duration) ? e.currentTarget.duration : 0;
+              setDuration(dur);
+              onTimeUpdate?.(e.currentTarget.currentTime, dur);
             }}
-            onTimeUpdate={(e) => setCurrent(e.currentTarget.currentTime)}
+            onTimeUpdate={(e) => {
+              setCurrent(e.currentTarget.currentTime);
+              const dur = Number.isFinite(e.currentTarget.duration) ? e.currentTarget.duration : 0;
+              onTimeUpdate?.(e.currentTarget.currentTime, dur);
+            }}
             onPlay={() => setPlaying(true)}
             onPause={() => setPlaying(false)}
             onEnded={() => setPlaying(false)}
@@ -288,6 +308,39 @@ export function VideoPlayer({
             <span className="pointer-events-none absolute left-2 top-2 rounded-md bg-black/65 px-1.5 py-0.5 text-[10px] font-semibold text-white/90 backdrop-blur">
               {badge}
             </span>
+          )}
+
+          {!expanded && (
+            <div className="absolute right-2 top-2 flex items-center gap-1">
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  void enterExpanded();
+                }}
+                title="Expand to fullscreen"
+                aria-label="Expand to fullscreen"
+                className="inline-flex items-center gap-1 rounded-lg bg-black/65 px-1.5 py-1 text-[10px] font-medium text-white/90 backdrop-blur transition hover:bg-black/85"
+              >
+                <Maximize2 className="h-3 w-3" />
+                Expand
+              </button>
+              {onDetach && (
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    handleDetach();
+                  }}
+                  title="Open in separate player window"
+                  aria-label="Open in separate player window"
+                  className="inline-flex items-center gap-1 rounded-lg bg-black/65 px-1.5 py-1 text-[10px] font-medium text-white/90 backdrop-blur transition hover:bg-black/85"
+                >
+                  <PictureInPicture2 className="h-3 w-3" />
+                  Pop out
+                </button>
+              )}
+            </div>
           )}
         </div>
       </div>
@@ -331,17 +384,6 @@ export function VideoPlayer({
         >
           {muted ? <VolumeX className="h-3.5 w-3.5" /> : <Volume2 className="h-3.5 w-3.5" />}
         </button>
-        {!expanded && onDetach && (
-          <button
-            type="button"
-            onClick={handleDetach}
-            title="Open in separate player window"
-            aria-label="Open in separate player window"
-            className="rounded p-1 text-white/90 hover:bg-white/10"
-          >
-            <PictureInPicture2 className="h-3.5 w-3.5" />
-          </button>
-        )}
         <button
           type="button"
           onClick={() => void (expanded ? exitExpanded() : enterExpanded())}
