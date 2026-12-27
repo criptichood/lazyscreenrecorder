@@ -1,13 +1,12 @@
 import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { Check, Circle, MoveHorizontal, X } from "lucide-react";
+import { Check, Circle, MousePointer2, X } from "lucide-react";
 import { normalizeRect } from "../annotationReducer";
 import type { Point, Rect } from "../types";
 
 type DragMode =
   | "draw"
   | "move"
-  | "move_mobile"
   | "nw"
   | "ne"
   | "sw"
@@ -82,12 +81,12 @@ export function RegionPickerView({
 }) {
   const [imageUrl] = useState(() => frameProtocolUrl(`/overlay/${displayId}`));
   const [rect, setRect] = useState<Rect>(() => initialRectForMode(framingMode));
-  const [offsetRatio, setOffsetRatio] = useState<number>(initialOffsetRatio);
+  // Dual Mode now uses mouse-follow 9:16; offset is only a fallback/initial hint.
+  const offsetRatio = initialOffsetRatio;
   const [drag, setDrag] = useState<{
     mode: DragMode;
     startPointer: Point;
     startRect: Rect;
-    startOffsetRatio: number;
   } | null>(null);
 
   const isPortrait = framingMode === "portrait9x16";
@@ -127,7 +126,7 @@ export function RegionPickerView({
     if (e.button !== 0) return;
     (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
     const p = { x: e.clientX, y: e.clientY };
-    setDrag({ mode, startPointer: p, startRect: rect, startOffsetRatio: offsetRatio });
+    setDrag({ mode, startPointer: p, startRect: rect });
     if (mode === "draw") {
       setRect({ x: p.x, y: p.y, width: 1, height: 1 });
     }
@@ -138,18 +137,6 @@ export function RegionPickerView({
     const dx = e.clientX - drag.startPointer.x;
     const dy = e.clientY - drag.startPointer.y;
     const r = drag.startRect;
-
-    if (drag.mode === "move_mobile") {
-      const mobW = Math.min(r.width, Math.round((r.height * 9) / 16));
-      const slide = Math.max(1, r.width - mobW);
-      const deltaRatio = (dx / slide) * 2;
-      const clamped = Math.max(
-        -1,
-        Math.min(1, Math.round((drag.startOffsetRatio + deltaRatio) * 100) / 100),
-      );
-      setOffsetRatio(clamped);
-      return;
-    }
 
     if (drag.mode === "draw") {
       setRect(normalizeRect(drag.startPointer.x, drag.startPointer.y, e.clientX, e.clientY));
@@ -194,7 +181,7 @@ export function RegionPickerView({
 
   const innerMobW = Math.min(rect.width, Math.round((rect.height * 9) / 16));
   const maxSlide = Math.max(0, rect.width - innerMobW);
-  const innerMobX = Math.round(((offsetRatio + 1) / 2) * maxSlide);
+  const innerMobX = Math.round(((offsetRatio + 1) / 2) * maxSlide) & ~1;
 
   const barW = isDual ? 470 : 340;
   let barLeft = Math.max(
@@ -229,7 +216,7 @@ export function RegionPickerView({
 
       <div className="pointer-events-none fixed left-1/2 top-4 z-20 -translate-x-1/2 rounded-full bg-slate-950/95 px-4 py-1.5 text-xs font-medium text-slate-100 shadow-lg ring-1 ring-white/15">
         {isDual
-          ? "Dual Mode · Drag any edge/corner to resize 16:9 frame · Drag 9:16 box left/right · Enter to start"
+          ? "Dual Mode · Drag to move / resize the desktop recording container · 9:16 mobile crop follows your cursor live · Enter to start"
           : isPortrait
             ? "Portrait 9:16 · Drag to move · Drag any edge/corner to resize · Enter to start"
             : "Drag box to move · Drag any edge/corner to resize · Enter to confirm · Esc to cancel"}
@@ -257,16 +244,13 @@ export function RegionPickerView({
                   16:9 Desktop Boundary
                 </div>
                 <div
-                  onPointerDown={(e) => startInteraction("move_mobile", e)}
-                  onPointerMove={handlePointerMove}
-                  onPointerUp={handlePointerUp}
-                  title="Drag horizontally to position 9:16 Mobile Safe Zone"
-                  className="absolute top-0 h-full cursor-ew-resize border-2 border-dashed border-rose-500"
+                  title="9:16 Mobile crop follows the mouse cursor while recording"
+                  className="pointer-events-none absolute top-0 h-full border-2 border-dashed border-rose-500/90"
                   style={{ left: innerMobX, width: innerMobW }}
                 >
-                  <div className="pointer-events-none mx-auto mt-2 inline-flex w-fit items-center gap-1 rounded-full bg-slate-950/90 px-2.5 py-0.5 text-[10px] font-semibold text-rose-300 shadow">
-                    <MoveHorizontal className="h-3 w-3" />
-                    9:16 Mobile · Drag
+                  <div className="mx-auto mt-2 inline-flex w-fit items-center gap-1 rounded-full bg-slate-950/90 px-2.5 py-0.5 text-[10px] font-semibold text-rose-300 shadow">
+                    <MousePointer2 className="h-3 w-3" />
+                    9:16 Mobile · Follows cursor
                   </div>
                 </div>
               </>
@@ -328,18 +312,10 @@ export function RegionPickerView({
               {Math.round(rect.width * scaleFactor)} × {Math.round(rect.height * scaleFactor)} px
             </span>
             {isDual && (
-              <label className="flex items-center gap-1.5 border-l border-white/15 pl-2.5 text-[11px] text-slate-300">
-                <span>9:16</span>
-                <input
-                  type="range"
-                  min={-1}
-                  max={1}
-                  step={0.04}
-                  value={offsetRatio}
-                  onChange={(e) => setOffsetRatio(Number(e.target.value))}
-                  className="w-20"
-                />
-              </label>
+              <span className="inline-flex items-center gap-1 border-l border-white/15 pl-2.5 text-[11px] text-rose-300">
+                <MousePointer2 className="h-3 w-3" />
+                9:16 follows cursor
+              </span>
             )}
             <button
               type="button"

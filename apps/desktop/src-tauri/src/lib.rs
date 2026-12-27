@@ -802,7 +802,7 @@ fn list_orphaned_recordings() -> Result<Vec<OrphanedRecording>, String> {
 #[tauri::command]
 fn discard_staged_recording(path: String) -> Result<(), String> {
     let mgr = StagingManager::default_dir().map_err(|e| e.to_string())?;
-    mgr.remove_staged_file(Path::new(&path))
+    mgr.remove_staged_recording(Path::new(&path))
         .map_err(|e| e.to_string())
 }
 
@@ -836,6 +836,7 @@ fn start_recording(
         let staging = StagingManager::default_dir().map_err(|e| e.to_string())?;
         let app_for_events = app.clone();
         let app_for_errors = app.clone();
+        let app_for_follow = app.clone();
         let rec = lsr_media::macos_helper::ActiveMacOsRecording::start(
             &config,
             &staging,
@@ -852,6 +853,10 @@ fn start_recording(
                 close_guide_window(&app_for_errors);
                 focus_main_window(&app_for_errors);
                 let _ = app_for_errors.emit("recording-failed", &err_msg);
+            },
+            move |offset_ratio| {
+                // Live-updates the capture-excluded 9:16 guide box to follow the cursor.
+                let _ = app_for_follow.emit("guide-follow-offset", offset_ratio);
             },
         )
         .map_err(|e| e.to_string())?;
@@ -1202,7 +1207,7 @@ async fn save_recording_dialog(
     }
 
     if let Ok(mgr) = StagingManager::default_dir() {
-        let _ = mgr.remove_staged_file(&safe_video);
+        let _ = mgr.remove_staged_recording(&safe_video);
         if let Some(ref src_p) = safe_audio {
             let _ = mgr.remove_staged_file(src_p);
         }
@@ -1278,7 +1283,7 @@ async fn quick_save_recording(
     }
 
     if let Ok(mgr) = StagingManager::default_dir() {
-        let _ = mgr.remove_staged_file(&safe_video);
+        let _ = mgr.remove_staged_recording(&safe_video);
         if let Some(ref src_p) = safe_audio {
             let _ = mgr.remove_staged_file(src_p);
         }
@@ -1358,6 +1363,7 @@ fn list_saved_recordings(state: State<'_, AppState>) -> Result<Vec<OrphanedRecor
             filename: name,
             size_bytes: meta.len(),
             modified_epoch_secs: modified,
+            has_motion: false,
         });
     }
     out.sort_by(|a, b| b.modified_epoch_secs.cmp(&a.modified_epoch_secs));
@@ -1754,7 +1760,7 @@ async fn export_dual_dialog(
     }
 
     if let Ok(mgr) = StagingManager::default_dir() {
-        let _ = mgr.remove_staged_file(&safe_master);
+        let _ = mgr.remove_staged_recording(&safe_master);
         if let Some(ref src_p) = safe_audio {
             let _ = mgr.remove_staged_file(src_p);
         }

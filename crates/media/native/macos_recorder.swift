@@ -31,6 +31,22 @@ struct RecorderJobConfig: Codable {
     let separate_audio_path: String?
     let separate_audio_format: String? // "m4a" or "wav"
     let exclude_bundle_id: String?
+    let mouse_follow: Bool?
+}
+
+struct FollowKeyframe: Codable {
+    /// Seconds on the master recording timeline (0 = first recorded frame).
+    let t: Double
+    /// Normalized horizontal position of the 9:16 portrait crop in [0.0, 1.0].
+    let pos: Double
+}
+
+struct FollowMotionFile: Codable {
+    let version: Int
+    let master_width: Int
+    let master_height: Int
+    let mobile_width: Int
+    let keyframes: [FollowKeyframe]
 }
 
 struct DualExportJobConfig: Codable {
@@ -44,6 +60,8 @@ struct DualExportJobConfig: Codable {
     let mobile_width: Int
     let mobile_height: Int
     let fps: Int
+    let master_width: Int?
+    let mobile_motion_path: String?
 }
 
 struct AudioDeviceOut: Codable {
@@ -377,6 +395,16 @@ final class ScreenRecorderEngine: NSObject, SCStreamOutput, SCStreamDelegate, AV
     var expectedVideoHeight = 0
     var dimensionMismatchCount: UInt64 = 0
     var loggedDimensionMismatch = false
+    var mouseFollowEnabled = false
+    var sourceLogicalRect: CGRect = .zero
+    var masterMobileWidth = 0
+    var followPosition01: Double = 0.5
+    var followInitialized = false
+    var followTimeline: [FollowKeyframe] = []
+    var followLastTimelineTime: Double = -1
+    var followLastSampleTime: Double = 0
+    var followLastEmitWall: Double = 0
+    var followLastEmittedOffset: Double = 99
     var latestMicLevel: Float = 0
     var latestSysLevel: Float = 0
     var isMicMuted = false
@@ -408,6 +436,24 @@ final class ScreenRecorderEngine: NSObject, SCStreamOutput, SCStreamDelegate, AV
         let outH = max(2, config.output_height & ~1)
         expectedVideoWidth = outW
         expectedVideoHeight = outH
+        mouseFollowEnabled = config.mouse_follow == true
+        masterMobileWidth = max(2, min(outW, (Int((Double(outH) * 9.0 / 16.0).rounded())) & ~1))
+        if mouseFollowEnabled {
+            let displayBounds = CGDisplayBounds(config.display_id)
+            if let crop = config.crop_rect {
+                sourceLogicalRect = CGRect(
+                    x: displayBounds.origin.x + CGFloat(crop.x),
+                    y: displayBounds.origin.y + CGFloat(crop.y),
+                    width: CGFloat(max(1, crop.width)),
+                    height: CGFloat(max(1, crop.height))
+                )
+            } else if displayBounds.width > 1 && displayBounds.height > 1 {
+                sourceLogicalRect = displayBounds
+            } else {
+                sourceLogicalRect = CGRect(x: 0, y: 0, width: CGFloat(outW), height: CGFloat(outH))
+            }
+            try? FileManager.default.removeItem(at: followSidecarURL())
+        }
 
         let streamConfig = SCStreamConfiguration()
         streamConfig.width = outW
@@ -428,7 +474,7 @@ final class ScreenRecorderEngine: NSObject, SCStreamOutput, SCStreamDelegate, AV
             streamConfig.sourceRect = CGRect(x: crop.x, y: crop.y, width: crop.width, height: crop.height)
         }
 
-        logDiagnostic("starting recording display=\(config.display_id) crop=\(String(describing: config.crop_rect)) out=\(outW)x\(outH) fps=\(config.fps) bitrate=\(config.bitrate_mbps)Mbps sysAudio=\(config.capture_system_audio) mic=\(config.capture_mic) separateAudio=\(config.separate_audio_path != nil)")
+        logDiagnostic("starting recording display=\(config.display_id) crop=\(String(describing: config.crop_rect)) out=\(outW)x\(outH) fps=\(config.fps) bitrate=\(config.bitrate_mbps)Mbps sysAudio=\(config.capture_system_audio) mic=\(config.capture_mic) separateAudio=\(config.separate_audio_path != nil) mouseFollow=\(mouseFollowEnabled) sourceLogicalRect=\(sourceLogicalRect) mobileWidth=\(masterMobileWidth)")
 
         let videoURL = URL(fileURLWithPath: config.video_path)
         try? FileManager.default.removeItem(at: videoURL)
@@ -657,6 +703,89 @@ final class ScreenRecorderEngine: NSObject, SCStreamOutput, SCStreamDelegate, AV
         }
     }
 
+    func followSidecarURL() -> URL {
+        let videoURL = URL(fileURLWithPath: config.video_path)
+        let base = videoURL.deletingPathExtension().lastPathComponent
+        return videoURL.deletingLastPathComponent().appendingPathComponent("\(base).motion.json")
+    }
+
+    /// Track the global cursor against the captured master frame, smooth its horizontal
+    /// motion, emit live guide updates, and accumulate a master-timeline export path.
+    func updateMouseFollow(rebasedPTS: CMTime) {
+        guard mouseFollowEnabled, firstPTS.isValid else { return }
+        let timelineSec = max(0.0, CMTimeGetSeconds(CMTimeSubtract(rebasedPTS, firstPTS)))
+        let dt = followLastSampleTime > 0 ? min(0.25, max(0.0, timelineSec - followLastSampleTime)) : 0.0
+        followLastSampleTime = timelineSec
+
+        // Map the cursor from global logical coords into the captured display/sourceRect,
+        // then to the horizontal position of a 9:16 crop inside the master output.
+        let targetPos: Double
+        if let mouse = CGEvent(source: nil)?.location {
+            let relU = Double((mouse.x - sourceLogicalRect.origin.x) / max(1.0, sourceLogicalRect.width))
+            let clampedU = min(1.0, max(0.0, relU))
+            let portraitFrac = Double(masterMobileWidth) / Double(max(2, expectedVideoWidth))
+            let slack = 1.0 - portraitFrac
+            if slack > 0.001 {
+                targetPos = min(1.0, max(0.0, (clampedU - portraitFrac * 0.5) / slack))
+            } else {
+                targetPos = 0.5
+            }
+        } else {
+            targetPos = followInitialized ? followPosition01 : 0.5
+        }
+
+        if !followInitialized {
+            followPosition01 = targetPos
+            followInitialized = true
+        } else {
+            // Time-based exponential smoothing: responsive (~100ms lag) without jitter.
+            let alpha = 1.0 - exp(-max(dt, 1.0 / 240.0) * 12.0)
+            followPosition01 += (targetPos - followPosition01) * alpha
+        }
+        followPosition01 = min(1.0, max(0.0, followPosition01))
+
+        if followTimeline.isEmpty || timelineSec - followLastTimelineTime >= (1.0 / 30.0 - 0.002) {
+            followTimeline.append(FollowKeyframe(t: timelineSec, pos: followPosition01))
+            followLastTimelineTime = timelineSec
+        }
+
+        let offsetRatio = followPosition01 * 2.0 - 1.0
+        let nowWall = CFAbsoluteTimeGetCurrent()
+        // ~30Hz guide updates: smooth enough for the live 9:16 box without flooding IPC.
+        if nowWall - followLastEmitWall >= 0.033,
+           abs(offsetRatio - followLastEmittedOffset) >= 0.0005 {
+            followLastEmittedOffset = offsetRatio
+            followLastEmitWall = nowWall
+            emitEvent([
+                "type": "follow_offset",
+                "offset_ratio": offsetRatio,
+            ])
+        }
+    }
+
+    @discardableResult
+    func saveFollowTimeline() -> Bool {
+        guard mouseFollowEnabled, !followTimeline.isEmpty else { return false }
+        let motion = FollowMotionFile(
+            version: 1,
+            master_width: expectedVideoWidth,
+            master_height: expectedVideoHeight,
+            mobile_width: masterMobileWidth,
+            keyframes: followTimeline
+        )
+        do {
+            let encoder = JSONEncoder()
+            let data = try encoder.encode(motion)
+            let url = followSidecarURL()
+            try data.write(to: url, options: .atomic)
+            logDiagnostic("saved mouse-follow timeline keyframes=\(followTimeline.count) path=\(url.path)")
+            return true
+        } catch {
+            logDiagnostic("failed to save mouse-follow timeline error=\(describeError(error))")
+            return false
+        }
+    }
+
     func stop() async {
         telemetryTimer?.cancel()
         telemetryTimer = nil
@@ -723,7 +852,8 @@ final class ScreenRecorderEngine: NSObject, SCStreamOutput, SCStreamDelegate, AV
         if let sepPath = config.separate_audio_path, FileManager.default.fileExists(atPath: sepPath) {
             sepOut = sepPath
         }
-        logDiagnostic("completed durationMs=\(durationMs) size=\(sizeBytes) framesSeen=\(videoFramesSeen) framesAppended=\(videoFramesAppended) droppedFrames=\(droppedFrames) sysAppended=\(sysAudioBuffersAppended) droppedSys=\(droppedSysAudioBuffers) micAppended=\(micAudioBuffersAppended) droppedMic=\(droppedMicAudioBuffers) dimMismatch=\(dimensionMismatchCount)")
+        let followSaved = saveFollowTimeline()
+        logDiagnostic("completed durationMs=\(durationMs) size=\(sizeBytes) framesSeen=\(videoFramesSeen) framesAppended=\(videoFramesAppended) droppedFrames=\(droppedFrames) sysAppended=\(sysAudioBuffersAppended) droppedSys=\(droppedSysAudioBuffers) micAppended=\(micAudioBuffersAppended) droppedMic=\(droppedMicAudioBuffers) dimMismatch=\(dimensionMismatchCount) mouseFollowSaved=\(followSaved) followKeyframes=\(followTimeline.count)")
 
         emitEvent([
             "type": "completed",
@@ -735,6 +865,7 @@ final class ScreenRecorderEngine: NSObject, SCStreamOutput, SCStreamDelegate, AV
             "fps": config.fps,
             "size_bytes": sizeBytes,
             "active_encoder": activeEncoderName,
+            "follow_mouse": followSaved,
         ])
     }
 
@@ -884,6 +1015,7 @@ final class ScreenRecorderEngine: NSObject, SCStreamOutput, SCStreamDelegate, AV
                 return
             }
             lastVideoPTS = pts
+            updateMouseFollow(rebasedPTS: rebasedPTS)
 
             guard let vIn = videoInput, let adaptor = pixelBufferAdaptor, vIn.isReadyForMoreMediaData else {
                 droppedFrames += 1
@@ -993,6 +1125,40 @@ final class ScreenRecorderEngine: NSObject, SCStreamOutput, SCStreamDelegate, AV
     }
 }
 
+/// Simplify a smoothed mouse-follow trajectory while staying within `tolerance` of the
+/// original normalized crop position (reduces an hour of 30Hz keyframes to a compact ramp list).
+func simplifyMotionKeyframes(_ points: [(t: Double, pos: Double)], tolerance: Double) -> [(t: Double, pos: Double)] {
+    guard points.count > 2 else { return points }
+    var keep = [Bool](repeating: false, count: points.count)
+    keep[0] = true
+    keep[points.count - 1] = true
+    var stack: [(Int, Int)] = [(0, points.count - 1)]
+    while let (start, end) = stack.popLast() {
+        guard end > start + 1 else { continue }
+        let t0 = points[start].t, p0 = points[start].pos
+        let t1 = points[end].t, p1 = points[end].pos
+        let span = max(1e-9, t1 - t0)
+        var maxErr = 0.0
+        var maxIdx = -1
+        for i in (start + 1)..<end {
+            let expected = p0 + (p1 - p0) * ((points[i].t - t0) / span)
+            let err = abs(points[i].pos - expected)
+            if err > maxErr {
+                maxErr = err
+                maxIdx = i
+            }
+        }
+        if maxErr > tolerance, maxIdx > start {
+            keep[maxIdx] = true
+            stack.append((start, maxIdx))
+            stack.append((maxIdx, end))
+        }
+    }
+    var out: [(t: Double, pos: Double)] = []
+    for (i, p) in points.enumerated() where keep[i] { out.append(p) }
+    return out
+}
+
 @available(macOS 13.0, *)
 func exportCroppedVariant(
     asset: AVURLAsset,
@@ -1000,7 +1166,8 @@ func exportCroppedVariant(
     outWidth: Int,
     outHeight: Int,
     fps: Int,
-    outputPath: String
+    outputPath: String,
+    motion: FollowMotionFile? = nil
 ) async throws -> UInt64 {
     let videoTracks = try await asset.loadTracks(withMediaType: .video)
     guard let srcVideo = videoTracks.first else {
@@ -1034,9 +1201,61 @@ func exportCroppedVariant(
 
     let scaleX = CGFloat(evenW) / CGFloat(max(1, crop.width))
     let scaleY = CGFloat(evenH) / CGFloat(max(1, crop.height))
-    let translate = CGAffineTransform(translationX: -CGFloat(crop.x), y: -CGFloat(crop.y))
     let scale = CGAffineTransform(scaleX: scaleX, y: scaleY)
-    layerInst.setTransform(translate.concatenating(scale), at: .zero)
+
+    if let motion = motion, !motion.keyframes.isEmpty {
+        let durationSec = max(0.0, CMTimeGetSeconds(duration))
+        let slackX = CGFloat(max(0, motion.master_width - crop.width))
+        let clamped = motion.keyframes
+            .filter { $0.t.isFinite && $0.pos.isFinite }
+            .map { (t: min(durationSec, max(0.0, $0.t)), pos: min(1.0, max(0.0, $0.pos))) }
+            .sorted { $0.t < $1.t }
+        var samples: [(t: Double, pos: Double)] = []
+        for k in clamped {
+            if let last = samples.last, k.t - last.t < 0.001 {
+                samples[samples.count - 1] = (t: last.t, pos: k.pos)
+            } else {
+                samples.append(k)
+            }
+        }
+        if samples.isEmpty {
+            samples.append((t: 0.0, pos: 0.5))
+        }
+        if samples[0].t > 0.001 {
+            samples.insert((t: 0.0, pos: samples[0].pos), at: 0)
+        }
+        if let last = samples.last, last.t < durationSec - 0.001 {
+            samples.append((t: durationSec, pos: last.pos))
+        }
+        let simplified = simplifyMotionKeyframes(samples, tolerance: 0.0015)
+        func transformAt(_ pos: Double) -> CGAffineTransform {
+            let cropX = CGFloat(pos) * slackX
+            return CGAffineTransform(translationX: -cropX, y: -CGFloat(crop.y)).concatenating(scale)
+        }
+        if simplified.count <= 1 {
+            layerInst.setTransform(transformAt(simplified.first?.pos ?? 0.5), at: .zero)
+        } else {
+            for i in 0..<(simplified.count - 1) {
+                let a = simplified[i]
+                let b = simplified[i + 1]
+                let segLen = b.t - a.t
+                guard segLen > 0.0005 else { continue }
+                let segRange = CMTimeRange(
+                    start: CMTime(seconds: a.t, preferredTimescale: 600),
+                    duration: CMTime(seconds: segLen, preferredTimescale: 600)
+                )
+                layerInst.setTransformRamp(
+                    fromStart: transformAt(a.pos),
+                    toEnd: transformAt(b.pos),
+                    timeRange: segRange
+                )
+            }
+        }
+        logDiagnostic("dual export mobile using mouse-follow path raw=\(motion.keyframes.count) simplified=\(simplified.count) cropSlackX=\(slackX)")
+    } else {
+        let translate = CGAffineTransform(translationX: -CGFloat(crop.x), y: -CGFloat(crop.y))
+        layerInst.setTransform(translate.concatenating(scale), at: .zero)
+    }
     instruction.layerInstructions = [layerInst]
     videoComp.instructions = [instruction]
 
@@ -1194,13 +1413,21 @@ case "export-dual":
                     )
                 }
                 if !cfg.mobile_output_path.isEmpty {
+                    var mobileMotion: FollowMotionFile? = nil
+                    if let motionPath = cfg.mobile_motion_path,
+                       let data = try? Data(contentsOf: URL(fileURLWithPath: motionPath)),
+                       let decoded = try? JSONDecoder().decode(FollowMotionFile.self, from: data),
+                       !decoded.keyframes.isEmpty {
+                        mobileMotion = decoded
+                    }
                     mobileBytes = try await exportCroppedVariant(
                         asset: asset,
                         crop: cfg.mobile_crop,
                         outWidth: cfg.mobile_width,
                         outHeight: cfg.mobile_height,
                         fps: cfg.fps,
-                        outputPath: cfg.mobile_output_path
+                        outputPath: cfg.mobile_output_path,
+                        motion: mobileMotion
                     )
                 }
                 let elapsedMs = UInt64(max(0, (CFAbsoluteTimeGetCurrent() - t0) * 1000.0))

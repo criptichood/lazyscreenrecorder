@@ -447,6 +447,7 @@ export function RecorderPanel({
       encoder_preference: settings.encoder_preference,
       save_separate_audio: settings.save_separate_audio,
       separate_audio_format: settings.separate_audio_format,
+      mouse_follow: framingMode === "dual_mode",
     };
 
     setBusy(true);
@@ -543,6 +544,7 @@ export function RecorderPanel({
           size_bytes: item.size_bytes,
           active_encoder: encoders[0]?.display_name ?? "VideoToolbox H.264 (Hardware)",
           is_dual_mode: true,
+          follow_mouse: item.has_motion ?? false,
         });
         return;
       }
@@ -757,7 +759,9 @@ export function RecorderPanel({
                     controls
                     muted
                     style={{
-                      objectPosition: `${Math.round(((mobileOffsetRatio + 1) / 2) * 100)}% 50%`,
+                      objectPosition: completed.follow_mouse
+                        ? "50% 50%"
+                        : `${Math.round(((mobileOffsetRatio + 1) / 2) * 100)}% 50%`,
                     }}
                     className="h-full w-full object-cover"
                   />
@@ -765,25 +769,39 @@ export function RecorderPanel({
               </div>
             </div>
 
-            <div className="flex flex-col gap-1.5 rounded-xl border border-[var(--border-subtle)] p-3 text-xs">
-              <div className="flex items-center justify-between">
-                <span className="font-medium">Reframe Mobile 9:16 Horizontal Crop Before Export</span>
-                <span className="font-mono text-[11px] text-[var(--text-muted)]">
-                  {mobileOffsetRatio === 0
-                    ? "Center (0%)"
-                    : `${mobileOffsetRatio > 0 ? "+" : ""}${Math.round(mobileOffsetRatio * 100)}%`}
+            {completed.follow_mouse ? (
+              <div className="flex flex-col gap-1 rounded-xl border border-rose-500/30 bg-rose-500/5 p-3 text-xs">
+                <span className="font-medium text-rose-400">
+                  Mobile 9:16 follows your mouse
+                </span>
+                <span className="text-[11px] text-[var(--text-muted)]">
+                  Cursor motion was recorded across the desktop frame — the 9:16 crop pans
+                  smoothly with your pointer automatically when you export the Mobile video.
                 </span>
               </div>
-              <input
-                type="range"
-                min={-1}
-                max={1}
-                step={0.02}
-                value={mobileOffsetRatio}
-                onChange={(e) => setMobileOffsetRatio(Number(e.target.value))}
-                className="w-full"
-              />
-            </div>
+            ) : (
+              <div className="flex flex-col gap-1.5 rounded-xl border border-[var(--border-subtle)] p-3 text-xs">
+                <div className="flex items-center justify-between">
+                  <span className="font-medium">
+                    Reframe Mobile 9:16 Horizontal Crop Before Export
+                  </span>
+                  <span className="font-mono text-[11px] text-[var(--text-muted)]">
+                    {mobileOffsetRatio === 0
+                      ? "Center (0%)"
+                      : `${mobileOffsetRatio > 0 ? "+" : ""}${Math.round(mobileOffsetRatio * 100)}%`}
+                  </span>
+                </div>
+                <input
+                  type="range"
+                  min={-1}
+                  max={1}
+                  step={0.02}
+                  value={mobileOffsetRatio}
+                  onChange={(e) => setMobileOffsetRatio(Number(e.target.value))}
+                  className="w-full"
+                />
+              </div>
+            )}
           </div>
         )}
 
@@ -1115,24 +1133,11 @@ export function RecorderPanel({
                     Resize / Position Frame
                   </button>
                 </div>
-                <div className="space-y-1">
-                  <div className="flex justify-between text-[11px] text-[var(--text-muted)]">
-                    <span>9:16 Safe Zone Horizontal Position</span>
-                    <span className="font-mono">
-                      {mobileOffsetRatio === 0
-                        ? "Center"
-                        : `${mobileOffsetRatio > 0 ? "+" : ""}${Math.round(mobileOffsetRatio * 100)}%`}
-                    </span>
-                  </div>
-                  <input
-                    type="range"
-                    min={-1}
-                    max={1}
-                    step={0.02}
-                    value={mobileOffsetRatio}
-                    onChange={(e) => setMobileOffsetRatio(Number(e.target.value))}
-                    className="w-full"
-                  />
+                <div className="rounded-lg border border-rose-500/25 bg-rose-500/5 px-2.5 py-2 text-[11px] leading-relaxed text-[var(--text-muted)]">
+                  <span className="font-medium text-rose-400">Mouse-follow 9:16 portrait:</span>{" "}
+                  the desktop frame stays the recording container while the mobile 9:16 crop
+                  smoothly tracks your cursor across it, both in the live guide and in the
+                  exported mobile video.
                 </div>
                 {dualWillUpscaleMobile ? (
                   <div className="text-[11px] text-amber-500">

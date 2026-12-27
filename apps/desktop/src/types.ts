@@ -184,6 +184,7 @@ export interface RecordingConfig {
   encoder_preference: EncoderPreference;
   save_separate_audio: boolean;
   separate_audio_format: SeparateAudioFormat;
+  mouse_follow: boolean;
 }
 
 export interface RecordingTelemetry {
@@ -212,6 +213,7 @@ export interface CompletedRecording {
   size_bytes: number;
   active_encoder: string;
   is_dual_mode: boolean;
+  follow_mouse: boolean;
 }
 
 export interface DualExportResult {
@@ -228,4 +230,5 @@ export interface OrphanedRecording {
   filename: string;
   size_bytes: number;
   modified_epoch_secs: number;
+  has_motion?: boolean;
 }

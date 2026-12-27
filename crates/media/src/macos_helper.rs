@@ -1,7 +1,7 @@
 #[cfg(target_os = "macos")]
 use std::io::{BufRead, BufReader, Write};
 #[cfg(target_os = "macos")]
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 #[cfg(target_os = "macos")]
 use std::process::{Child, ChildStdin, Command, Stdio};
 #[cfg(target_os = "macos")]
@@ -18,9 +18,9 @@ use serde::Serialize;
 
 #[cfg(target_os = "macos")]
 use crate::{
-    AudioInputDevice, CompletedRecording, DualExportRequest, DualExportResult, EncoderCapability,
-    MediaError, MicMonitorSample, RecordingConfig, RecordingPhase, RecordingTelemetry,
-    StagingManager,
+    motion_sidecar_path, AudioInputDevice, CompletedRecording, DualExportRequest,
+    DualExportResult, EncoderCapability, MediaError, MicMonitorSample, RecordingConfig,
+    RecordingPhase, RecordingTelemetry, StagingManager,
 };
 
 #[cfg(target_os = "macos")]
@@ -140,6 +140,7 @@ struct HelperJobConfig {
     separate_audio_path: Option<String>,
     separate_audio_format: Option<String>,
     exclude_bundle_id: Option<String>,
+    mouse_follow: bool,
 }
 
 #[cfg(target_os = "macos")]
@@ -153,15 +154,17 @@ pub struct ActiveMacOsRecording {
 
 #[cfg(target_os = "macos")]
 impl ActiveMacOsRecording {
-    pub fn start<F, E>(
+    pub fn start<F, E, G>(
         config: &RecordingConfig,
         staging: &StagingManager,
         on_telemetry: F,
         on_error: E,
+        on_follow: G,
     ) -> Result<Self, MediaError>
     where
         F: Fn(RecordingTelemetry) + Send + 'static,
         E: Fn(String) + Send + 'static,
+        G: Fn(f64) + Send + 'static,
     {
         let bin = ensure_helper_binary()?;
         let mode_tag = match config.framing_mode {
@@ -202,6 +205,7 @@ impl ActiveMacOsRecording {
                 SeparateAudioFormat::Wav => "wav".into(),
             }),
             exclude_bundle_id: Some("com.lazyscreenrecorder.desktop".into()),
+            mouse_follow: config.mouse_follow,
         };
 
         let config_path = staging.dir().join(format!("job_{session_id}.json"));
@@ -318,6 +322,11 @@ impl ActiveMacOsRecording {
                         }
                         on_telemetry(t);
                     }
+                    Some("follow_offset") => {
+                        if let Some(offset) = val.get("offset_ratio").and_then(|v| v.as_f64()) {
+                            on_follow(offset);
+                        }
+                    }
                     Some("completed") => {
                         let rec = CompletedRecording {
                             video_path: val
@@ -346,6 +355,10 @@ impl ActiveMacOsRecording {
                                 .unwrap_or("VideoToolbox H.264 (Hardware)")
                                 .to_string(),
                             is_dual_mode,
+                            follow_mouse: val
+                                .get("follow_mouse")
+                                .and_then(|v| v.as_bool())
+                                .unwrap_or(false),
                         };
                         if let Ok(mut guard) = completed_bg.lock() {
                             *guard = Some(Ok(rec));
@@ -449,6 +462,7 @@ impl ActiveMacOsRecording {
             if let Ok(meta) = std::fs::metadata(&path_str) {
                 if meta.len() >= 1024 {
                     let is_dual_mode = path_str.contains("rec_dual_");
+                    let follow_mouse = motion_sidecar_path(Path::new(&path_str)).is_file();
                     return Ok(CompletedRecording {
                         video_path: path_str,
                         separate_audio_path: None,
@@ -459,6 +473,7 @@ impl ActiveMacOsRecording {
                         size_bytes: meta.len(),
                         active_encoder: tel.active_encoder,
                         is_dual_mode,
+                        follow_mouse,
                     });
                 }
             }
@@ -557,6 +572,8 @@ struct HelperDualExportConfig {
     mobile_width: u32,
     mobile_height: u32,
     fps: u32,
+    master_width: u32,
+    mobile_motion_path: Option<String>,
 }
 
 #[cfg(target_os = "macos")]
@@ -566,6 +583,14 @@ pub fn export_dual_outputs(req: &DualExportRequest) -> Result<DualExportResult, 
     let desktop_crop = centered_16x9_crop(req.master_width, req.master_height);
     let mobile_crop =
         dual_mode_portrait_crop(req.master_width, req.master_height, req.mobile_offset_ratio);
+
+    // Mouse-follow trajectory sidecar written by the recorder beside the staged master.
+    let motion_path = motion_sidecar_path(Path::new(&req.master_path));
+    let mobile_motion_path = if motion_path.is_file() {
+        Some(motion_path.display().to_string())
+    } else {
+        None
+    };
 
     let helper_cfg = HelperDualExportConfig {
         master_path: req.master_path.clone(),
@@ -578,6 +603,8 @@ pub fn export_dual_outputs(req: &DualExportRequest) -> Result<DualExportResult, 
         mobile_width: req.mobile_width,
         mobile_height: req.mobile_height,
         fps: req.fps,
+        master_width: req.master_width,
+        mobile_motion_path,
     };
 
     let cfg_path = staging.dir().join(format!(

@@ -11,6 +11,9 @@ pub struct OrphanedRecording {
     pub filename: String,
     pub size_bytes: u64,
     pub modified_epoch_secs: u64,
+    /// True when a mouse-follow motion sidecar exists beside this staged recording.
+    #[serde(default)]
+    pub has_motion: bool,
 }
 
 /// Manages the app-owned fragmented-MP4 staging directory for crash-safe recording & recovery.
@@ -75,6 +78,7 @@ impl StagingManager {
                     .to_string(),
                 size_bytes: meta.len(),
                 modified_epoch_secs: modified,
+                has_motion: motion_sidecar_path(&path).is_file(),
             });
         }
         out.sort_by(|a, b| b.modified_epoch_secs.cmp(&a.modified_epoch_secs));
@@ -95,6 +99,20 @@ impl StagingManager {
         }
         Ok(())
     }
+
+    /// Remove a staged recording together with its optional mouse-follow motion sidecar.
+    pub fn remove_staged_recording(&self, video_path: &Path) -> Result<(), MediaError> {
+        let sidecar = motion_sidecar_path(video_path);
+        let result = self.remove_staged_file(video_path);
+        // Sidecar is optional (legacy/non-follow recordings have none).
+        let _ = self.remove_staged_file(&sidecar);
+        result
+    }
+}
+
+/// Sidecar path written by the macOS helper beside a Dual Mode master recording.
+pub fn motion_sidecar_path(video_path: &Path) -> PathBuf {
+    video_path.with_extension("motion.json")
 }
 
 /// Estimate minimum recommended free bytes for 10 minutes of recording at the given bitrate (Mbps).
@@ -116,6 +134,8 @@ mod tests {
 
         let (vid, _aud) = mgr.allocate_session_paths("test-01").unwrap();
         fs::write(&vid, vec![0u8; 4096]).unwrap();
+        let sidecar = motion_sidecar_path(&vid);
+        fs::write(&sidecar, b"{}").unwrap();
 
         let orphans = mgr.list_orphaned_recordings().unwrap();
         assert_eq!(orphans.len(), 1);
@@ -127,9 +147,10 @@ mod tests {
         assert!(mgr.remove_staged_file(&outside).is_err());
         let _ = fs::remove_file(&outside);
 
-        // Deleting inside staging succeeds
-        mgr.remove_staged_file(&vid).unwrap();
+        // Deleting inside staging succeeds and also removes the motion sidecar
+        mgr.remove_staged_recording(&vid).unwrap();
         assert!(mgr.list_orphaned_recordings().unwrap().is_empty());
+        assert!(!sidecar.exists());
         let _ = fs::remove_dir_all(&tmp);
     }
 

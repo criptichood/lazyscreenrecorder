@@ -7,7 +7,9 @@ use lsr_core::settings::{EncoderPreference, SeparateAudioFormat};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
-pub use staging::{estimated_bytes_for_10min, OrphanedRecording, StagingManager};
+pub use staging::{
+    estimated_bytes_for_10min, motion_sidecar_path, OrphanedRecording, StagingManager,
+};
 
 #[derive(Debug, Error)]
 pub enum MediaError {
@@ -88,6 +90,10 @@ pub struct RecordingConfig {
     pub encoder_preference: EncoderPreference,
     pub save_separate_audio: bool,
     pub separate_audio_format: SeparateAudioFormat,
+    /// When true (Dual Mode), the 9:16 mobile crop follows the cursor across the
+    /// recorded frame and a motion sidecar is written beside the staged master.
+    #[serde(default)]
+    pub mouse_follow: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -123,6 +129,9 @@ pub struct CompletedRecording {
     pub size_bytes: u64,
     pub active_encoder: String,
     pub is_dual_mode: bool,
+    /// True when the recording captured a cursor-follow motion trajectory for the 9:16 crop.
+    #[serde(default)]
+    pub follow_mouse: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

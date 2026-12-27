@@ -57,6 +57,7 @@ export function PortraitGuideView({ initialLabel }: { initialLabel?: string }) {
   useEffect(() => {
     let unLabel: (() => void) | null = null;
     let unDual: (() => void) | null = null;
+    let unFollow: (() => void) | null = null;
     listen<string>("guide-label", (e) => {
       if (e.payload) setLabel(e.payload);
     }).then((fn) => {
@@ -67,9 +68,26 @@ export function PortraitGuideView({ initialLabel }: { initialLabel?: string }) {
     }).then((fn) => {
       unDual = fn;
     });
+    // Live cursor-follow offset from the native recorder helper ([-1, 1]).
+    listen<number>("guide-follow-offset", (e) => {
+      const ratio = e.payload;
+      if (typeof ratio !== "number" || !Number.isFinite(ratio)) return;
+      setDualState((prev) => {
+        if (!prev.dual || !prev.mobile || !prev.desktop) return prev;
+        const dw = Math.max(1, prev.displayW ?? 1);
+        const maxSlide = Math.max(0, dw - prev.mobile.w);
+        const u = Math.max(0, Math.min(1, (ratio + 1) / 2));
+        const nextX = Math.round(maxSlide * u) & ~1;
+        if (nextX === prev.mobile.x) return prev;
+        return { ...prev, mobile: { ...prev.mobile, x: nextX } };
+      });
+    }).then((fn) => {
+      unFollow = fn;
+    });
     return () => {
       if (unLabel) unLabel();
       if (unDual) unDual();
+      if (unFollow) unFollow();
     };
   }, []);
 
@@ -103,11 +121,12 @@ export function PortraitGuideView({ initialLabel }: { initialLabel?: string }) {
             top: `${(m.y / dh) * 100}%`,
             width: `${(m.w / dw) * 100}%`,
             height: `${(m.h / dh) * 100}%`,
+            transition: "left 70ms linear",
           }}
           className="absolute border-2 border-dashed border-rose-500/95"
         >
           <div className="mx-auto mt-2 w-fit rounded-full bg-slate-950/90 px-3 py-0.5 text-[10px] font-semibold tracking-wide text-rose-300 shadow">
-            9:16 Mobile Safe Zone
+            9:16 Mobile · Follows Cursor
           </div>
         </div>
       </div>
