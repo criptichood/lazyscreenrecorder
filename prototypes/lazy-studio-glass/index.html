@@ -1,0 +1,718 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="dark" />
+    <title>LazyScreenRecorder Design Prototype</title>
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <div class="ambient" aria-hidden="true">
+      <span class="orb orb-rose"></span>
+      <span class="orb orb-violet"></span>
+      <span class="orb orb-blue"></span>
+      <span class="ambient-grain"></span>
+    </div>
+
+    <div class="app-shell">
+      <aside class="nav-rail glass-panel" aria-label="Primary navigation">
+        <button class="brand-mark" type="button" data-toast="LazyScreenRecorder" aria-label="LazyScreenRecorder">
+          <span class="brand-lens"></span>
+        </button>
+
+        <nav class="nav-items">
+          <button class="nav-item is-active" type="button" data-view-link="home" aria-current="page">
+            <span class="icon nav-icon" data-icon="home"></span>
+            <span>Home</span>
+          </button>
+          <button class="nav-item" type="button" data-view-link="snip">
+            <span class="icon nav-icon" data-icon="scissors"></span>
+            <span>Snip</span>
+          </button>
+          <button class="nav-item" type="button" data-view-link="record">
+            <span class="icon nav-icon" data-icon="video"></span>
+            <span>Record</span>
+          </button>
+          <button class="nav-item" type="button" data-view-link="library">
+            <span class="icon nav-icon" data-icon="library"></span>
+            <span>Library</span>
+          </button>
+        </nav>
+
+        <div class="rail-footer">
+          <button class="rail-chip" type="button" data-toast="Local MCP is off and stays local">
+            <span class="rail-chip-dot"></span>
+            <span class="icon" data-icon="shield"></span>
+            <span>MCP</span>
+          </button>
+          <button class="rail-button" type="button" data-toast="Settings opens as a glass dialog in production" aria-label="Settings">
+            <span class="icon" data-icon="settings"></span>
+          </button>
+        </div>
+      </aside>
+
+      <div class="workspace">
+        <header class="topbar">
+          <div class="topbar-copy">
+            <span class="topbar-kicker" id="pageKicker">STUDIO OVERVIEW</span>
+            <div class="topbar-title-line">
+              <h1 id="pageTitle">Home</h1>
+              <span class="topbar-subtitle" id="pageSubtitle">Everything local, ready to capture</span>
+            </div>
+          </div>
+          <div class="topbar-tools">
+            <span class="trust-pill">
+              <span class="icon" data-icon="lock"></span>
+              Local only
+            </span>
+            <span class="version-pill">v0.3.3</span>
+          </div>
+        </header>
+
+        <main class="views">
+          <section class="view home-view is-active" data-view-panel="home">
+            <div class="home-grid">
+              <section class="hero-card glass-panel">
+                <span class="hero-lens" aria-hidden="true"></span>
+                <span class="hero-sheen" aria-hidden="true"></span>
+                <div class="hero-copy">
+                  <span class="eyebrow"><span class="pulse-dot"></span> Studio ready</span>
+                  <h2 class="hero-title">Capture it clean.<br /><span class="gradient-text">Then make it clear.</span></h2>
+                  <p class="hero-description">
+                    Annotate a snip in seconds, or record once and frame it for desktop and mobile without leaving your Mac.
+                  </p>
+                </div>
+
+                <div class="hero-actions">
+                  <button class="action-tile is-primary" type="button" data-view-link="snip">
+                    <span class="action-icon"><span class="icon" data-icon="scissors"></span></span>
+                    <span class="action-copy">
+                      <strong>New snip</strong>
+                      <small>Region capture</small>
+                    </span>
+                    <kbd>⌘⌥S</kbd>
+                  </button>
+
+                  <button class="action-tile" type="button" data-view-link="record">
+                    <span class="action-icon"><span class="icon" data-icon="video"></span></span>
+                    <span class="action-copy">
+                      <strong>Start recording</strong>
+                      <small>Desktop 16:9</small>
+                    </span>
+                    <kbd>⌘⌥R</kbd>
+                  </button>
+
+                  <button class="action-tile is-compact" type="button" data-view-link="snip">
+                    <span class="action-icon"><span class="icon" data-icon="image"></span></span>
+                    <span class="action-copy">
+                      <strong>Open image</strong>
+                      <small>PNG, JPG or WebP</small>
+                    </span>
+                  </button>
+
+                  <button class="action-tile is-compact" type="button" data-view-link="snip">
+                    <span class="action-icon"><span class="icon" data-icon="monitor"></span></span>
+                    <span class="action-copy">
+                      <strong>Full screen</strong>
+                      <small>Capture the primary display</small>
+                    </span>
+                  </button>
+                </div>
+              </section>
+
+              <aside class="queue-card glass-panel">
+                <div class="card-head">
+                  <div>
+                    <span class="eyebrow">Needs review</span>
+                    <h2>3 staged recordings</h2>
+                  </div>
+                  <button class="text-button" type="button" data-view-link="library">
+                    View all
+                    <span class="icon" data-icon="chevron-right"></span>
+                  </button>
+                </div>
+
+                <article class="featured-clip">
+                  <button class="featured-poster poster-dual" type="button" data-open-clip="dual-a">
+                    <span class="poster-glow" aria-hidden="true"></span>
+                    <span class="poster-desktop">
+                      <span class="poster-window-bar"></span>
+                      <span class="poster-window-lines"></span>
+                    </span>
+                    <span class="poster-phone">
+                      <span class="poster-window-lines"></span>
+                    </span>
+                    <span class="clip-badge">Dual master</span>
+                    <span class="poster-play"><span class="icon" data-icon="play"></span></span>
+                  </button>
+
+                  <div class="clip-meta">
+                    <div>
+                      <strong>Dual Mode Recording</strong>
+                      <span>1:19 · 50.3 MB · 3584×2240</span>
+                    </div>
+                    <span class="quality-dot" title="Ready to export"></span>
+                  </div>
+
+                  <div class="clip-actions">
+                    <button class="button button-primary button-small" type="button" data-open-clip="dual-a">
+                      <span class="icon" data-icon="download"></span>
+                      Review and export
+                    </button>
+                    <button class="icon-button" type="button" data-toast="Discard is available after selecting a clip" aria-label="Discard recording">
+                      <span class="icon" data-icon="trash"></span>
+                    </button>
+                  </div>
+                </article>
+
+                <div class="queue-list">
+                  <button class="queue-row" type="button" data-open-clip="dual-b">
+                    <span class="queue-thumb thumb-violet"></span>
+                    <span class="queue-copy">
+                      <strong>Dual Mode Recording</strong>
+                      <small>00:31 · 7.7 MB</small>
+                    </span>
+                    <span class="icon queue-arrow" data-icon="chevron-right"></span>
+                  </button>
+                  <button class="queue-row" type="button" data-open-clip="dual-c">
+                    <span class="queue-thumb thumb-rose"></span>
+                    <span class="queue-copy">
+                      <strong>Dual Mode Recording</strong>
+                      <small>00:42 · 7.9 MB</small>
+                    </span>
+                    <span class="icon queue-arrow" data-icon="chevron-right"></span>
+                  </button>
+                </div>
+              </aside>
+            </div>
+
+            <div class="home-lower">
+              <section class="shelf-card glass-panel">
+                <div class="card-head">
+                  <div>
+                    <span class="eyebrow">Recent snips</span>
+                    <h2>Last captures</h2>
+                  </div>
+                  <button class="text-button" type="button" data-view-link="snip">
+                    Open Snip
+                    <span class="icon" data-icon="chevron-right"></span>
+                  </button>
+                </div>
+
+                <div class="recent-strip">
+                  <button class="snip-card" type="button" data-view-link="snip">
+                    <span class="snip-thumb">
+                      <span class="fake-app" data-fake-app="rose"></span>
+                    </span>
+                    <span class="snip-info">
+                      <strong>Pricing dashboard</strong>
+                      <small>3024×1964 · PNG</small>
+                    </span>
+                  </button>
+                  <button class="snip-card" type="button" data-view-link="snip">
+                    <span class="snip-thumb">
+                      <span class="fake-app" data-fake-app="violet"></span>
+                    </span>
+                    <span class="snip-info">
+                      <strong>API response</strong>
+                      <small>1440×900 · PNG</small>
+                    </span>
+                  </button>
+                  <button class="snip-card" type="button" data-view-link="snip">
+                    <span class="snip-thumb">
+                      <span class="fake-app" data-fake-app="blue"></span>
+                    </span>
+                    <span class="snip-info">
+                      <strong>Checkout flow</strong>
+                      <small>2560×1600 · WebP</small>
+                    </span>
+                  </button>
+                </div>
+              </section>
+
+              <section class="saved-card glass-panel">
+                <div class="card-head">
+                  <div>
+                    <span class="eyebrow">Saved recordings</span>
+                    <h2>From your folder</h2>
+                  </div>
+                  <button class="icon-button" type="button" data-toast="Opens the save folder in Finder" aria-label="Open save folder">
+                    <span class="icon" data-icon="folder-open"></span>
+                  </button>
+                </div>
+
+                <div class="saved-list">
+                  <button class="saved-row" type="button" data-open-saved="saved-a">
+                    <span class="saved-thumb"><span class="fake-app" data-fake-app="rose"></span></span>
+                    <span class="saved-copy">
+                      <strong>DualRecording_20261226_landscape.mp4</strong>
+                      <small>02:04 · 23.1 MB</small>
+                    </span>
+                    <span class="icon saved-arrow" data-icon="play"></span>
+                  </button>
+                  <button class="saved-row" type="button" data-open-saved="saved-b">
+                    <span class="saved-thumb"><span class="fake-app" data-fake-app="violet"></span></span>
+                    <span class="saved-copy">
+                      <strong>Recording_20261225_144000.mp4</strong>
+                      <small>00:48 · 7.8 MB</small>
+                    </span>
+                    <span class="icon saved-arrow" data-icon="play"></span>
+                  </button>
+                </div>
+              </section>
+            </div>
+          </section>
+
+          <section class="view snip-view" data-view-panel="snip">
+            <div class="snip-toolbar glass-panel">
+              <div class="toolbar-group">
+                <button class="button button-primary" type="button" data-toast="Region picker opens over the display">
+                  <span class="icon" data-icon="scissors"></span>
+                  New snip
+                  <kbd>⌘⌥S</kbd>
+                </button>
+                <button class="button button-glass" type="button" data-toast="Full screen capture queued">
+                  <span class="icon" data-icon="monitor"></span>
+                  Full screen
+                </button>
+                <button class="button button-glass" type="button" data-toast="Choose an image from disk">
+                  <span class="icon" data-icon="folder-open"></span>
+                  Open image
+                </button>
+              </div>
+              <div class="toolbar-group">
+                <button class="icon-button" type="button" data-toast="Undo" aria-label="Undo">
+                  <span class="icon" data-icon="undo"></span>
+                </button>
+                <button class="icon-button" type="button" data-toast="Redo" aria-label="Redo">
+                  <span class="icon" data-icon="redo"></span>
+                </button>
+                <span class="toolbar-divider"></span>
+                <button class="button button-glass button-muted" type="button" data-toast="Ready to discard this snip">
+                  Discard
+                </button>
+                <button class="button button-glass" type="button" data-toast="Save as a new file">
+                  <span class="icon" data-icon="download"></span>
+                  Save as
+                </button>
+                <button class="button button-primary button-soft" type="button" data-toast="Copied flattened PNG">
+                  <span class="icon" data-icon="copy"></span>
+                  Copy
+                </button>
+              </div>
+            </div>
+
+            <div class="snip-stage glass-panel">
+              <span class="stage-ambient stage-ambient-rose" aria-hidden="true"></span>
+              <span class="stage-ambient stage-ambient-violet" aria-hidden="true"></span>
+
+              <div class="stage-topbar">
+                <div class="document-chip glass-chip">
+                  <span class="document-icon"><span class="icon" data-icon="image"></span></span>
+                  <span class="document-copy">
+                    <strong>Pricing dashboard.png</strong>
+                    <small>3024×1964 · Retina 2×</small>
+                  </span>
+                  <span class="pill-tiny">PNG</span>
+                </div>
+                <div class="stage-top-actions">
+                  <button class="icon-button" type="button" data-toast="Fit to stage" aria-label="Fit to stage">
+                    <span class="icon" data-icon="maximize"></span>
+                  </button>
+                  <button class="icon-button" type="button" data-toast="More image actions" aria-label="More">
+                    <span class="icon" data-icon="more"></span>
+                  </button>
+                </div>
+              </div>
+
+              <div class="snip-canvas">
+                <div class="shot-frame">
+                  <span class="fake-app" data-fake-app="snip"></span>
+                  <svg class="shot-arrow" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+                    <defs>
+                      <marker id="arrow-tip" markerWidth="7" markerHeight="7" refX="5" refY="3.5" orient="auto">
+                        <path d="M0,0 L7,3.5 L0,7 Z" fill="#fb5a74"></path>
+                      </marker>
+                    </defs>
+                    <path d="M27 67 C 43 45, 59 40, 72 45" fill="none" stroke="#fb5a74" stroke-width="1.5" stroke-linecap="round" marker-end="url(#arrow-tip)"></path>
+                  </svg>
+                  <span class="shot-step">1</span>
+                  <span class="shot-selection">
+                    <i></i><i></i><i></i><i></i>
+                    <span class="selection-label">Arrow · 4 px</span>
+                  </span>
+                </div>
+              </div>
+
+              <div class="snip-context glass-float">
+                <span class="context-tool"><span class="icon" data-icon="arrow-up-right"></span><strong id="activeToolLabel">Arrow</strong></span>
+                <span class="context-divider"></span>
+                <div class="swatch-row" aria-label="Annotation color">
+                  <button class="swatch is-active" type="button" style="--swatch:#fb5a74" data-swatch aria-label="Rose"></button>
+                  <button class="swatch" type="button" style="--swatch:#f59e0b" data-swatch aria-label="Amber"></button>
+                  <button class="swatch" type="button" style="--swatch:#38bdf8" data-swatch aria-label="Sky"></button>
+                  <button class="swatch" type="button" style="--swatch:#a78bfa" data-swatch aria-label="Violet"></button>
+                  <button class="swatch" type="button" style="--swatch:#f8fafc" data-swatch aria-label="White"></button>
+                </div>
+                <span class="context-divider"></span>
+                <div class="stroke-control" aria-label="Stroke width">
+                  <span class="stroke-line"></span>
+                  <span class="stroke-value" id="strokeValue">4 px</span>
+                </div>
+              </div>
+
+              <div class="snip-dock glass-float" id="toolDock" aria-label="Annotation tools"></div>
+
+              <div class="recent-shelf glass-float">
+                <span class="shelf-label">Recent</span>
+                <button class="recent-mini is-active" type="button" data-toast="Pricing dashboard.png">
+                  <span class="fake-app" data-fake-app="rose"></span>
+                </button>
+                <button class="recent-mini" type="button" data-toast="API response">
+                  <span class="fake-app" data-fake-app="violet"></span>
+                </button>
+                <button class="recent-mini" type="button" data-toast="Checkout flow">
+                  <span class="fake-app" data-fake-app="blue"></span>
+                </button>
+              </div>
+
+              <div class="zoom-pill glass-float">
+                <button type="button" data-toast="Zoom out" aria-label="Zoom out"><span class="icon" data-icon="minus"></span></button>
+                <span>100%</span>
+                <button type="button" data-toast="Zoom in" aria-label="Zoom in"><span class="icon" data-icon="plus"></span></button>
+                <span class="zoom-divider"></span>
+                <button class="zoom-fit" type="button" data-toast="Fit to stage">Fit</button>
+              </div>
+            </div>
+          </section>
+
+          <section class="view record-view" data-view-panel="record">
+            <div class="record-grid">
+              <section class="record-stage glass-panel">
+                <span class="stage-ambient stage-ambient-violet" aria-hidden="true"></span>
+                <header class="record-header">
+                  <div>
+                    <span class="eyebrow"><span class="pulse-dot is-muted"></span> Live stage</span>
+                    <h2 id="framingTitle">Desktop 16:9</h2>
+                  </div>
+                  <div class="segmented" id="framingControl" role="tablist" aria-label="Framing mode">
+                    <button class="is-active" type="button" data-framing="desktop">Desktop</button>
+                    <button type="button" data-framing="portrait">Portrait</button>
+                    <button type="button" data-framing="custom">Custom</button>
+                    <button type="button" data-framing="dual">Dual</button>
+                  </div>
+                </header>
+
+                <div class="record-preview" id="recordPreview" data-framing="desktop">
+                  <div class="record-frame-wrap">
+                    <div class="record-frame">
+                      <span class="fake-app" data-fake-app="record"></span>
+                      <span class="frame-vignette"></span>
+                    </div>
+                    <span class="frame-corner corner-tl"></span>
+                    <span class="frame-corner corner-tr"></span>
+                    <span class="frame-corner corner-bl"></span>
+                    <span class="frame-corner corner-br"></span>
+                    <span class="frame-portrait-guide"><span>9:16 crop · follows cursor</span></span>
+                    <span class="frame-label frame-label-top">Built-in Retina Display</span>
+                    <span class="frame-label frame-label-bottom" id="frameInfo">16:9 · 1920×1080 · 60 fps</span>
+                  </div>
+                </div>
+
+                <div class="record-controls glass-float">
+                  <div class="audio-monitor">
+                    <span class="audio-icon"><span class="icon" data-icon="mic"></span></span>
+                    <div class="audio-monitor-copy">
+                      <div class="audio-labels">
+                        <span>Mic level</span>
+                        <span class="mono" id="dbLabel">−12 dB</span>
+                      </div>
+                      <div class="level-meter" id="levelMeter" aria-hidden="true">
+                        <i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i>
+                      </div>
+                    </div>
+                  </div>
+
+                  <button class="record-button" id="recordButton" type="button">
+                    <span class="record-dot"></span>
+                    <span id="recordButtonLabel">Start recording</span>
+                    <kbd id="recordTimer">⌘⌥R</kbd>
+                  </button>
+
+                  <div class="record-mini-actions">
+                    <button class="icon-button" type="button" data-toast="System audio on" aria-label="System audio">
+                      <span class="icon" data-icon="volume"></span>
+                    </button>
+                    <button class="icon-button" type="button" data-toast="Cursor capture on" aria-label="Show cursor">
+                      <span class="icon" data-icon="mouse-pointer"></span>
+                    </button>
+                    <button class="icon-button" type="button" data-toast="3-2-1 countdown on" aria-label="Countdown">
+                      <span class="countdown-glyph">3·2·1</span>
+                    </button>
+                  </div>
+                </div>
+              </section>
+
+              <aside class="record-inspector">
+                <section class="inspector-card glass-panel">
+                  <div class="inspector-head">
+                    <div>
+                      <span class="eyebrow">Source</span>
+                      <h3>Capture setup</h3>
+                    </div>
+                    <span class="pill-tiny">Hardware</span>
+                  </div>
+
+                  <label class="field-row">
+                    <span class="field-label">Display</span>
+                    <span class="select-shell">
+                      <span>Built-in Retina Display</span>
+                      <span class="icon" data-icon="chevron-down"></span>
+                    </span>
+                  </label>
+
+                  <div class="summary-chips">
+                    <span>1920×1080</span>
+                    <span>60 fps</span>
+                    <span>H.264</span>
+                  </div>
+
+                  <div class="region-row">
+                    <div>
+                      <strong>Recording area</strong>
+                      <small>Full display</small>
+                    </div>
+                    <button class="button button-glass button-small" type="button" data-toast="Drag to resize the capture frame">
+                      <span class="icon" data-icon="crop"></span>
+                      Resize frame
+                    </button>
+                  </div>
+                </section>
+
+                <section class="inspector-card glass-panel">
+                  <div class="inspector-head">
+                    <div>
+                      <span class="eyebrow">Audio</span>
+                      <h3>Voice and system</h3>
+                    </div>
+                    <span class="pill-tiny">2 on</span>
+                  </div>
+
+                  <div class="toggle-row">
+                    <span class="row-icon is-rose"><span class="icon" data-icon="mic"></span></span>
+                    <div class="row-copy">
+                      <strong>Microphone</strong>
+                      <small>MacBook Pro Microphone</small>
+                    </div>
+                    <button class="toggle is-on" type="button" data-toggle aria-label="Toggle microphone"><span></span></button>
+                  </div>
+
+                  <div class="toggle-row">
+                    <span class="row-icon is-sky"><span class="icon" data-icon="volume"></span></span>
+                    <div class="row-copy">
+                      <strong>System audio</strong>
+                      <small>All app sound</small>
+                    </div>
+                    <button class="toggle is-on" type="button" data-toggle aria-label="Toggle system audio"><span></span></button>
+                  </div>
+
+                  <div class="toggle-row">
+                    <span class="row-icon is-violet"><span class="icon" data-icon="file-audio"></span></span>
+                    <div class="row-copy">
+                      <strong>Separate audio file</strong>
+                      <small>M4A · synced to video</small>
+                    </div>
+                    <button class="toggle" type="button" data-toggle aria-label="Toggle separate audio"><span></span></button>
+                  </div>
+                </section>
+
+                <section class="inspector-card glass-panel">
+                  <div class="inspector-head">
+                    <div>
+                      <span class="eyebrow">Output</span>
+                      <h3>Quality</h3>
+                    </div>
+                    <button class="text-button" type="button" data-toast="Advanced encoder options">
+                      Advanced
+                      <span class="icon" data-icon="chevron-right"></span>
+                    </button>
+                  </div>
+
+                  <div class="option-row">
+                    <span class="field-label">Resolution</span>
+                    <div class="segmented segmented-small">
+                      <button type="button" data-toast="1440p QHD">1440p</button>
+                      <button class="is-active" type="button" data-toast="1080p Full HD">1080p</button>
+                      <button type="button" data-toast="720p HD">720p</button>
+                    </div>
+                  </div>
+
+                  <div class="option-row">
+                    <span class="field-label">Frame rate</span>
+                    <div class="segmented segmented-small">
+                      <button class="is-active" type="button" data-toast="60 fps">60</button>
+                      <button type="button" data-toast="30 fps">30</button>
+                    </div>
+                  </div>
+
+                  <div class="option-row">
+                    <span class="field-label">Compression</span>
+                    <div class="segmented segmented-small segmented-wide">
+                      <button type="button" data-toast="Compact file size">Compact</button>
+                      <button class="is-active" type="button" data-toast="Balanced quality and size">Balanced</button>
+                      <button type="button" data-toast="High bitrate">High</button>
+                    </div>
+                  </div>
+
+                  <div class="estimate-row">
+                    <span>Estimated size</span>
+                    <span class="mono">~6 to 14 MB per minute</span>
+                  </div>
+                </section>
+              </aside>
+            </div>
+          </section>
+
+          <section class="view library-view" data-view-panel="library">
+            <div class="library-layout" id="libraryLayout">
+              <aside class="clip-drawer glass-panel" id="clipDrawer" aria-label="Clip browser">
+                <div class="drawer-header">
+                  <div class="segmented segmented-tabs" id="libraryTabs" role="tablist" aria-label="Library source">
+                    <button class="is-active" type="button" data-library-tab="staged">Staged <span id="stagedCount">3</span></button>
+                    <button type="button" data-library-tab="saved">Saved <span id="savedCount">3</span></button>
+                  </div>
+                  <button class="icon-button" id="collapseDrawer" type="button" aria-label="Collapse clip browser" title="Collapse clip browser">
+                    <span class="icon" data-icon="panel-left-close"></span>
+                  </button>
+                </div>
+
+                <label class="search-field">
+                  <span class="icon" data-icon="search"></span>
+                  <input id="clipSearch" type="search" placeholder="Search clips" autocomplete="off" />
+                </label>
+
+                <div class="clip-list" id="clipList"></div>
+
+                <div class="drawer-footer">
+                  <button class="button button-primary button-full" type="button" data-view-link="record">
+                    <span class="icon" data-icon="plus"></span>
+                    New recording
+                  </button>
+                </div>
+              </aside>
+
+              <div class="library-main">
+                <button class="drawer-reopen glass-float" id="reopenDrawer" type="button" aria-label="Show clip browser">
+                  <span class="icon" data-icon="panel-left-open"></span>
+                  <span>Clips</span>
+                </button>
+
+                <section class="preview-shell glass-panel">
+                  <header class="preview-header">
+                    <div class="preview-heading">
+                      <span class="preview-icon" id="previewIcon"><span class="icon" data-icon="columns"></span></span>
+                      <div class="preview-heading-copy">
+                        <div class="preview-title-line">
+                          <h2 id="previewTitle">Dual Mode Recording</h2>
+                          <span class="clip-status" id="previewStatus">Staged</span>
+                        </div>
+                        <span class="preview-filename" id="previewFilename">rec_dual_20261227_172507.mp4</span>
+                      </div>
+                    </div>
+
+                    <div class="preview-actions">
+                      <div class="split-button" id="splitExport">
+                        <button type="button" data-toast="Export desktop 16:9 video">
+                          <span class="icon" data-icon="monitor"></span>
+                          Export desktop
+                        </button>
+                        <button type="button" data-toast="Export mobile 9:16 video">
+                          <span class="icon" data-icon="smartphone"></span>
+                          Export mobile
+                        </button>
+                      </div>
+                      <button class="button button-primary button-compact" id="exportBothButton" type="button" data-toast="Export desktop, mobile and audio together">
+                        <span class="icon" data-icon="download"></span>
+                        Export both
+                      </button>
+                      <button class="icon-button" type="button" data-toast="More clip actions" aria-label="More clip actions">
+                        <span class="icon" data-icon="more"></span>
+                      </button>
+                    </div>
+                  </header>
+
+                  <div class="preview-canvas" id="previewCanvas">
+                    <div class="player player-desktop" id="desktopPlayer">
+                      <div class="player-head">
+                        <span class="player-label" id="desktopLabel">Desktop output · 16:9 · 1920×1080</span>
+                        <span class="player-meta" id="desktopMeta">Master 3584×2240</span>
+                      </div>
+                      <div class="video-frame">
+                        <span class="video-art desktop-art"><span class="fake-app" data-fake-app="library"></span></span>
+                        <span class="video-shade"></span>
+                        <button class="video-play" type="button" data-toast="Play preview" aria-label="Play preview">
+                          <span class="icon" data-icon="play"></span>
+                        </button>
+                        <div class="video-controls">
+                          <button type="button" data-toast="Play preview" aria-label="Play"><span class="icon" data-icon="play"></span></button>
+                          <span class="mono">0:20</span>
+                          <span class="video-progress"><i></i></span>
+                          <span class="mono">1:19</span>
+                          <button type="button" data-toast="Mute preview" aria-label="Mute"><span class="icon" data-icon="volume"></span></button>
+                          <button type="button" data-toast="Fullscreen preview" aria-label="Fullscreen"><span class="icon" data-icon="maximize"></span></button>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div class="player player-portrait" id="portraitPlayer">
+                      <div class="player-head">
+                        <span class="player-label">Mobile output · 9:16</span>
+                        <span class="follow-badge"><span class="icon" data-icon="mouse-pointer"></span> Follow</span>
+                      </div>
+                      <div class="video-frame">
+                        <span class="video-art portrait-art"><span class="fake-app" data-fake-app="library"></span></span>
+                        <span class="video-shade"></span>
+                        <button class="video-play" type="button" data-toast="Play mobile preview" aria-label="Play mobile preview">
+                          <span class="icon" data-icon="play"></span>
+                        </button>
+                        <div class="video-controls">
+                          <button type="button" data-toast="Play preview" aria-label="Play"><span class="icon" data-icon="play"></span></button>
+                          <span class="mono">0:20</span>
+                          <span class="video-progress"><i></i></span>
+                          <span class="mono">1:19</span>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
+                  <footer class="preview-footer">
+                    <div class="meta-pills" id="previewMetaPills">
+                      <span>3584×2240</span>
+                      <span>60 fps</span>
+                      <span>H.264</span>
+                      <span>50.3 MB</span>
+                    </div>
+                    <div class="preview-footer-actions">
+                      <button class="button button-glass button-small button-muted" type="button" data-toast="Staged recording discarded">
+                        <span class="icon" data-icon="trash"></span>
+                        Discard
+                      </button>
+                      <button class="button button-glass button-small" type="button" data-toast="Revealed in Finder">
+                        <span class="icon" data-icon="folder-open"></span>
+                        Show in Finder
+                      </button>
+                    </div>
+                  </footer>
+                </section>
+              </div>
+            </div>
+          </section>
+        </main>
+      </div>
+    </div>
+
+    <div class="toast" id="toast" role="status" aria-live="polite"></div>
+    <script src="./app.js"></script>
+  </body>
+</html>
