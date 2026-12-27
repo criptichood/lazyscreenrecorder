@@ -100,7 +100,7 @@ const TOOLS: { id: ToolId; label: string; icon: React.ComponentType<{ className?
   { id: "highlighter", label: "Highlighter", icon: Highlighter },
   { id: "text", label: "Text Callout", icon: Type },
   { id: "step_badge", label: "Step Badge (1, 2, 3)", icon: Hash },
-  { id: "redact", label: "Redact (Solid — Default for Secrets)", icon: ShieldAlert },
+  { id: "redact", label: "Redact (Solid - Default for Secrets)", icon: ShieldAlert },
   { id: "pixelate", label: "Pixelate", icon: Grid2x2 },
   { id: "blur", label: "Blur", icon: Droplets },
   { id: "crop", label: "Crop", icon: Crop },

@@ -62,7 +62,7 @@ pub fn presets_for_source(source_w: u32, source_h: u32) -> Vec<QualityPreset> {
             let selectable = avail_w >= w && avail_h >= h;
             let warning = if !selectable {
                 Some(format!(
-                    "Source ({avail_w} × {avail_h}) is smaller than {w} × {h} — would require upscaling"
+                    "Source ({avail_w} × {avail_h}) is smaller than {w} × {h} - would require upscaling"
                 ))
             } else {
                 None

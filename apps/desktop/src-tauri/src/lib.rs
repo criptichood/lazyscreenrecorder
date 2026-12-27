@@ -1441,7 +1441,7 @@ pub(crate) fn refresh_mcp_tray(app: &AppHandle) {
     if let Ok(menu) = menu {
         let _ = tray.set_menu(Some(menu));
     }
-    let _ = tray.set_tooltip(Some(format!("LazyScreenRecorder — {status_text}")));
+    let _ = tray.set_tooltip(Some(format!("LazyScreenRecorder - {status_text}")));
     let _ = tray.set_title(if agent_recording {
         Some("MCP REC")
     } else if !labels.is_empty() {
@@ -2575,7 +2575,7 @@ async fn export_dual_dialog(
     let safe_master = verify_staged_file(&master_path)?;
     let master_len = std::fs::metadata(&safe_master).map(|m| m.len()).unwrap_or(0);
     if master_len == 0 {
-        return Err("Recorded master video is empty (0 bytes) — cannot export.".into());
+        return Err("Recorded master video is empty (0 bytes) - cannot export.".into());
     }
     let safe_audio = match separate_audio_path {
         Some(ref p) => Some(verify_staged_file(p)?),
@@ -2663,7 +2663,7 @@ async fn export_single_variant_dialog(
     let safe_master = verify_staged_file(&master_path)?;
     let master_len = std::fs::metadata(&safe_master).map(|m| m.len()).unwrap_or(0);
     if master_len == 0 {
-        return Err("Recorded master video is empty (0 bytes) — cannot export.".into());
+        return Err("Recorded master video is empty (0 bytes) - cannot export.".into());
     }
 
     let is_mobile = variant == "mobile";

@@ -180,7 +180,7 @@ export function RecordingPillView() {
             title={
               telemetry.mouse_follow_paused
                 ? "Resume 9:16 mouse-follow"
-                : "Lock portrait position — pause mouse-follow while explaining"
+                : "Lock portrait position - pause mouse-follow while explaining"
             }
             className={`flex h-7 w-7 items-center justify-center rounded-full transition ${
               telemetry.mouse_follow_paused

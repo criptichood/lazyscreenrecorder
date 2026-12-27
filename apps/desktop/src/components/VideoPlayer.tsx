@@ -164,7 +164,7 @@ export function VideoPlayer({
       wasFullscreenRef.current = alreadyFullscreen;
       if (!alreadyFullscreen) await win.setFullscreen(true);
     } catch {
-      // Ignore — overlay is still full-window.
+      // Ignore - overlay is still full-window.
     }
   }, []);
 

@@ -257,7 +257,7 @@ function TimelinePanel({
           >
             <div className="flex h-7 items-center gap-1.5 rounded-md border border-dashed border-violet-500/40 px-2 text-[10px] text-violet-600/90 dark:text-violet-200/80">
               <Sparkles className="h-3 w-3 shrink-0" />
-              <span className="truncate">AI silence detection &amp; auto-cuts — coming soon</span>
+              <span className="truncate">AI silence detection &amp; auto-cuts - coming soon</span>
             </div>
           </TrackRow>
         </div>
@@ -339,12 +339,12 @@ export function ReviewWorkspace({
   };
 
   const handleSmartCuts = () => {
-    onToast("Smart Cuts & silence clipping is coming soon — AI cuts will plug into this timeline.");
+    onToast("Smart Cuts & silence clipping is coming soon - AI cuts will plug into this timeline.");
   };
 
   const handleToolClick = (id: EditToolId, label: string) => {
     setActiveTool(id);
-    onToast(`${label} tool is scaffolded — editing actions arrive in the next phase.`);
+    onToast(`${label} tool is scaffolded - editing actions arrive in the next phase.`);
   };
 
   const renderSaveActions = () => {
@@ -782,7 +782,7 @@ export function ReviewWorkspace({
             <div className="flex min-w-0 flex-col gap-1.5">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="text-[11px] font-medium text-[var(--text-muted)]">
-                  {desktopTitle} — {desktopResolution}
+                  {desktopTitle} - {desktopResolution}
                 </span>
                 <span className="font-mono text-[10px] text-[var(--text-muted)]">
                   Master {completed.width}×{completed.height}
@@ -802,7 +802,7 @@ export function ReviewWorkspace({
             <div className="mx-auto flex w-full max-w-[300px] flex-col gap-1.5 xl:mx-0">
               <div className="flex items-center justify-between gap-2">
                 <span className="text-[11px] font-medium text-[var(--text-muted)]">
-                  {mobileTitle} — {mobileResolution}
+                  {mobileTitle} - {mobileResolution}
                 </span>
                 {completed.follow_mouse && (
                   <span className="inline-flex items-center gap-1 rounded-md bg-rose-500/10 px-1.5 py-0.5 text-[9px] font-semibold text-rose-500 dark:text-rose-300">
@@ -829,7 +829,7 @@ export function ReviewWorkspace({
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="text-[11px] font-medium text-[var(--text-muted)]">
                 {completed
-                  ? `Full Recording — ${completed.width}×${completed.height}`
+                  ? `Full Recording - ${completed.width}×${completed.height}`
                   : previewingItem?.filename}
               </span>
               <span className="text-[10px] text-[var(--text-muted)]">

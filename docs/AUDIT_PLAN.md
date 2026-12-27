@@ -1,4 +1,4 @@
-# LazyScreenRecorder — Production Readiness Audit (`docs/AUDIT_PLAN.md`)
+# LazyScreenRecorder - Production Readiness Audit (`docs/AUDIT_PLAN.md`)
 
 **Date:** 2026-12-27  
 **Scope:** Full-stack Rust workspace (`crates/*`), Tauri v2 desktop shell (`apps/desktop/src-tauri`), React 19 / TypeScript UI (`apps/desktop/src`), native macOS Swift helper (`crates/media/native/macos_recorder.swift`), and 3-OS release packaging.

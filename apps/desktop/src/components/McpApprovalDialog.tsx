@@ -189,7 +189,7 @@ export function McpApprovalDialog({ onToast }: McpApprovalDialogProps) {
               type="button"
               disabled={busy}
               onClick={() => void handleResolve(true)}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-emerald-500 disabled:opacity-50"
+              className="inline-flex items-center gap-1.5 rounded-lg bg-rose-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-rose-500 disabled:opacity-50"
             >
               <Check className="h-3.5 w-3.5" />
               {busy ? "Resolving…" : "Approve connection"}

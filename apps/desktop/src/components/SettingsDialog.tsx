@@ -235,7 +235,7 @@ export function SettingsDialog({
     const normalized = shortcuts.map((value) => value.toLowerCase().replace(/\s+/g, ""));
     if (new Set(normalized).size !== normalized.length) {
       setTab("shortcuts");
-      setError("Global shortcuts must be unique — choose a different combination for each action.");
+      setError("Global shortcuts must be unique - choose a different combination for each action.");
       return;
     }
     setSaving(true);

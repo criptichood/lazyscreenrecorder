@@ -126,7 +126,7 @@ Token workflow:
 3. User clicks **Create token**, choosing:
    - token label/name (e.g., "OpenCode on this Mac");
    - allowed scopes/tools (metadata, screenshots, screen recording, audio recording, recording management);
-   - optional expiry (default: expires when app quits/disabled; optional short TTL e.g. 1h/8h/24h);
+   - expiry options: Never (default, revoke manually), 24 hours, 7 days, 90 days, or Session (expires when app quits/disabled);
    - optional expected client app/program (selected or approved on first connection).
 4. App generates a cryptographically random token using OS CSPRNG (at least 256 bits), displays it **once** with a copy button and a ready-to-paste MCP client config snippet.
 5. Token is stored only as a salted/hashed verifier (or in OS Keychain/credential store where available); cleartext is never written to logs, settings JSON, diagnostics, crash reports, or analytics. Token buffers are zeroized after use.
@@ -209,7 +209,7 @@ To reduce the chance another process can interfere with, observe, or alter LazyS
   - `metadata` (status/displays/windows/audio devices);
   - `screenshot`;
   - `record_screen`;
-  - `record_audio` (microphone/system audio — off by default);
+  - `record_audio` (microphone/system audio - off by default);
   - `manage_recordings` (list staged recordings, stop/cancel; export policies separate).
 - Audio capture via MCP requires both the `record_audio` scope and existing macOS Microphone TCC permission; system audio requires explicit setting; default is audio off for agent-started recordings.
 
@@ -310,12 +310,12 @@ Phase 1 excludes direct save/export/file operations. The user saves via the app 
 
 **Settings → MCP** (new tab separate from General/Shortcuts):
 
-- Master switch: `Enable local MCP` — off by default, resets off on app launch in Phase 1.
-- Status row: `Disabled` / `Enabled — waiting for client` / `Connected (token label)` / `Agent recording active`.
+- Master switch: `Enable local MCP` - off by default, resets off on app launch in Phase 1.
+- Status row: `Disabled` / `Enabled - waiting for client` / `Connected (token label)` / `Agent recording active`.
 - **Create token** button opens modal:
   - label;
-  - scope checkboxes (metadata/screenshot/record screen/record audio/manage recordings), with record audio off by default;
-  - expiry option (session default; optional 1h/8h/24h);
+  - scope switches (metadata/screenshot/record screen/record audio/manage recordings), with record audio off by default;
+  - expiry option (Never default; 24 hours, 7 days, 90 days, or Session);
   - generate → show token once + copy button + copyable MCP config snippet (client command `lsr-mcp` / path to bridge; token via env var or private config file; never stored in repo/README);
   - warning: treat token like a password; only the signed local bridge can use it.
 - Token list: label, scopes, created, last used, expiry, revoke/rotate buttons; no plaintext tokens shown after creation.
@@ -328,7 +328,7 @@ Phase 1 excludes direct save/export/file operations. The user saves via the app 
 
 ## 8. Implementation Work Breakdown
 
-### Phase 1A — Design/contract lock (implemented)
+### Phase 1A - Design/contract lock (implemented)
 
 - Finalize this plan and token/scope names.
 - Add settings schema fields (all default-safe, backward-compatible `#[serde(default)]`):
@@ -339,7 +339,7 @@ Phase 1 excludes direct save/export/file operations. The user saves via the app 
 
 Implemented in `crates/mcp`: strict protocol schemas and framing, token generation/hash/zeroize/constant-time verification, private hashed token store, peer approval binding contract, and default-off runtime. See Phase 1A Implementation Snapshot below for the locked values.
 
-### Phase 1B — Capture target capability (implemented)
+### Phase 1B - Capture target capability (implemented)
 
 - Add native ScreenCaptureKit single-window capture to `crates/capture` (macOS) with tests/geometry; keep synthetic backend for CI.
 - Expose reusable service functions for status/displays/windows/capture/recording outside Tauri command closures.
@@ -347,7 +347,7 @@ Implemented in `crates/mcp`: strict protocol schemas and framing, token generati
 
 Implemented with the native `lsr-macos-capture` helper and the `lsr-services` crate. See Phase 1B Implementation Snapshot below for the locked behavior.
 
-### Phase 1C — Local control server + security core (implemented)
+### Phase 1C - Local control server + security core (implemented)
 
 - Implement local socket listener (no network sockets) only when enabled; permissions `0700`/`0600`; stale socket cleanup.
 - Implement framed size-limited JSON-RPC, strict validation, timeouts, rate limits, per-token scope enforcement, audit ring buffer.
@@ -357,7 +357,7 @@ Implemented with the native `lsr-macos-capture` helper and the `lsr-services` cr
 
 Implemented in `crates/mcp/src/{server,audit,peer}.rs`, `crates/services/src/recording.rs`, and the desktop `mcp_control` executor. See Phase 1C Implementation Snapshot below.
 
-### Phase 1D — MCP bridge crate (implemented)
+### Phase 1D - MCP bridge crate (implemented)
 
 - Add `crates/mcp` (`lsr-mcp` binary) using minimal MCP stdio implementation/approved MCP Rust SDK; no network clients/servers.
 - Implement `initialize`, tool list, tool call forwarding, errors for disabled/app-not-running/bad token/denied scopes.
@@ -366,7 +366,7 @@ Implemented in `crates/mcp/src/{server,audit,peer}.rs`, `crates/services/src/rec
 
 Implemented as a dependency-light stdio JSON-RPC bridge in `crates/mcp/src/bridge.rs` with binary `lsr-mcp`; see Phase 1D Implementation Snapshot below.
 
-### Phase 1E — UI and tray (implemented)
+### Phase 1E - UI and tray (implemented)
 
 - Add Settings → MCP tab with all controls above.
 - Add connection approval modal, agent-active tray/status indicator, agent-controlled recording label, quick disable/stop.
@@ -374,7 +374,7 @@ Implemented as a dependency-light stdio JSON-RPC bridge in `crates/mcp/src/bridg
 
 Implemented in `McpSettingsPanel.tsx`, `McpApprovalDialog.tsx`, `RecordingPillView.tsx`, `RecorderPanel.tsx`, `SettingsDialog.tsx`, and the Rust tray/command wiring. See Phase 1E Implementation Snapshot below.
 
-### Phase 1F — Packaging, tests, docs (implemented)
+### Phase 1F - Packaging, tests, docs (implemented)
 
 - Update packaging scripts (`scripts/sign-macos-app.sh`/`package-macos.sh`) to sign `lsr-mcp` and verify signatures/designated requirements.
 - Update README and docs with MCP setup, security boundaries, browser-tab limitation, revocation/kill switch.
@@ -413,11 +413,11 @@ Implemented in `scripts/sign-macos-app.sh`, `scripts/package-macos.sh`, `crates/
 
 These are intentionally deferred and should not be lost; they will be tracked as separate Idea Board pins under LazyScreenRecorder:
 
-- **Browser tab/window focus integration** — optional focus/raise-window helper and pairing guidance for Playwright/Chrome DevTools MCP; still cannot capture background tabs directly.
-- **Capture understanding and AI** — OCR, auto-annotation/redaction, AI editing, transcription/captions over MCP (separate permissions, cost, and data-handling plan).
-- **Local UI automation** — focus/click/type via Accessibility APIs; high-risk, requires explicit per-session approval and separate design.
-- **Controlled export/save and project operations** — agent-triggered save/export only to user-approved folders, GIF/WebP, editable project files; never arbitrary filesystem access.
-- **Remote/cloud MCP access** — explicitly excluded due to network attack surface; if ever pursued, separate design with TLS, device pairing, authentication, audit, and default off.
+- **Browser tab/window focus integration** - optional focus/raise-window helper and pairing guidance for Playwright/Chrome DevTools MCP; still cannot capture background tabs directly.
+- **Capture understanding and AI** - OCR, auto-annotation/redaction, AI editing, transcription/captions over MCP (separate permissions, cost, and data-handling plan).
+- **Local UI automation** - focus/click/type via Accessibility APIs; high-risk, requires explicit per-session approval and separate design.
+- **Controlled export/save and project operations** - agent-triggered save/export only to user-approved folders, GIF/WebP, editable project files; never arbitrary filesystem access.
+- **Remote/cloud MCP access** - explicitly excluded due to network attack surface; if ever pursued, separate design with TLS, device pairing, authentication, audit, and default off.
 
 ---
 
@@ -427,7 +427,7 @@ Unless the user overrides before implementation:
 
 - Master switch + tokens reset/off on every app launch in Phase 1 (maximum safety; no credential persistence across restarts).
 - Unix domain socket + stdio bridge only; no localhost HTTP.
-- Token displayed once, stored hashed; session-scoped by default; optional short TTL.
+- Token displayed once, stored hashed; expiry selectable (Never default, 24 hours, 7 days, 90 days, or Session).
 - Official signed `lsr-mcp` bridge required; first-use user approval binds token to bridge/client identity.
 - Audio capture off by default for agent-started recordings; requires explicit scope + TCC.
 - Screenshots/recordings return staged paths under LazyScreenRecorder staging only; saving/export remains user-driven in Phase 1.
@@ -443,7 +443,7 @@ Locked contract values now live in `crates/mcp` (package `lsr-mcp`, library `lsr
 - **Strict schemas**: IPC envelope, per-tool argument structs, token store, and scope objects reject unknown fields. Tool scope mapping is fixed: `metadata` for status/displays/windows/audio inputs/recording state, `screenshot` for screenshots, `record_screen` for starting recordings, `manage_recordings` for stop/cancel/list staged.
 - **Bounds**: region dimensions must be nonzero and at most 16,384; countdown at most 10 seconds; recording duration 1–1,800 seconds (default 300); microphone device IDs are length/control-character checked.
 - **Token format**: `lsrmcp_` + 64 lowercase hex characters from 32 OS-CSPRNG bytes. Tokens are stored as salted SHA-256 verifiers (16-byte random salt) with constant-time comparison; cleartext tokens are never persisted or logged. Intermediate secret buffers are zeroed.
-- **Token lifecycle**: labels are trimmed to 1–80 non-control characters; at least one scope is required; default scopes are metadata-only and `record_audio` is off even in `standard()`. Session tokens live only in memory and are purged on disable/quit. Persistent tokens require an explicit TTL of 60 seconds to 30 days and are written only as hashed verifiers. Rotation invalidates the old token immediately, clears client approval, and resets last-used metadata. Revoke/revoke-all work while disabled.
+- **Token lifecycle**: labels are trimmed to 1–80 non-control characters; at least one scope is required; default scopes are metadata-only and `record_audio` is off even in `standard()`. Session tokens live only in memory and are purged on disable/quit. Persistent tokens may have a TTL from 60 seconds up to 90 days (UI offers 24 hours, 7 days, 90 days) or no expiry at all (Never, `expires_at: null`), and are written only as hashed verifiers. Rotation invalidates the old token immediately, clears client approval, and resets last-used metadata while preserving the expiry choice. Revoke/revoke-all work while disabled.
 - **Token store**: `~/Library/Application Support/LazyScreenRecorder/mcp_tokens.json` (data directory on other platforms), directory mode `0700`, file mode `0600` on Unix, atomic writes, symlink rejection, permission checks on load, schema version 1, expired/session records purged on load.
 - **Runtime**: `McpRuntime` always starts disabled; enabled state is never written to `settings.json` and resets off on every launch. Disabling purges session tokens and causes token verification to fail closed.
 - **Peer approval binding**: `ApprovedClient` binds a token to bridge path, bridge code identifier, bridge signing requirement, and parent client identity; `evaluate_peer` requires the same user UID and returns `FirstUseApprovalRequired`, `Approved`, or `Mismatch`. Actual socket peer-credential and platform code-signature inspection is implemented in Phase 1C.
@@ -519,11 +519,11 @@ The app control socket path is planned as `~/Library/Application Support/LazyScr
 ## 16. Phase 1E Implementation Snapshot
 
 - **Settings → MCP tab**: `SettingsDialog` now has a third MCP tab rendered by `McpSettingsPanel.tsx` (wider drawer while MCP is active). It polls state/status/approvals/audit/setup plus listens to `mcp-state-changed`, and exposes:
-  - Master **Enable local MCP** switch (off by default, reset off on launch) with status row: Disabled / Enabled — waiting for client / Enabled — waiting for client approval / Connected — token labels / Agent recording active.
+  - Master **Enable local MCP** switch (off by default, reset off on launch) with status row: Disabled / Enabled, waiting for client / Enabled, waiting for client approval / Connected: token labels / Agent recording active (token label). Short-lived feedback uses the app-style neutral toast instead of inline green banners; approval/action accents use the app rose palette.
   - Disable MCP / Stop Agent Sessions and Stop Agent Recording actions plus Refresh and bridge/socket path display.
-  - Create-token form: label, five scope checkboxes (metadata/screenshot/record_screen/record_audio/manage_recordings; audio off by default and metadata not forced), expiry choice (Session default, 1h, 8h, 24h), generated with `create_mcp_token`.
+  - Create-token form: label, five scope switches using `ToggleSwitch` (metadata/screenshot/record_screen/record_audio/manage_recordings; audio off by default and metadata not forced), expiry choice (Never default, 24 hours, 7 days, 90 days, Session), generated with `create_mcp_token`.
   - One-time token reveal card with copy-token and copy-client-config buttons (`copy_text_to_clipboard` via arboard) using the bundled `lsr-mcp` bridge path and `LSR_MCP_TOKEN` env, a note on `LSR_MCP_TOKEN_FILE` 0600 files, and a warning that the token is shown once and treated as a password. Token plaintext lives only in component state until the reveal is closed; it is never placed in localStorage or logs.
-  - Token list with label, session/persistent badge, scopes, created/last-used/expiry timestamps, approved-client summary and bridge path, plus inline-confirmed Rotate / Revoke / Revoke all actions. Rotate/revoke immediately kick matching sessions through existing server behavior.
+  - Token list with label, session/persistent badge (`Persistent` for no-expiry tokens), scopes, created/last-used/expiry timestamps (`Never` shown for no-expiry tokens), approved-client summary and bridge path, plus inline-confirmed Rotate / Revoke / Revoke all actions. The one-time reveal card notes that the token remains manageable from the Tokens list below after closing. Rotate/revoke immediately kick matching sessions through existing server behavior.
   - Bounded audit viewer (newest first) with action/token label/target/outcome, color coding for errors/denials/forbidden/timeouts, and Clear. The last audit snapshot is cached in desktop state after disabling so it remains viewable while MCP is off.
   - Local-only help text (no network port, browser-tab limitation, signed bridge binding, kill switch, reset-off behavior).
 - **Connection approval dialog**: `McpApprovalDialog.tsx` is globally mounted in `AnnotationStudio`, polls `get_mcp_pending_approvals`, listens to `mcp-state-changed`, and opens a centered modal above Settings when a first-use connection appears. It shows the token label, bridge path, signing identifier/designated requirement, parent process name/identifier, PID/UID, and a warning that approval binds the token to that bridge/client. Approve/Deny call `resolve_mcp_approval`; Escape/backdrop dismissal is disabled. When a pending approval exists, the Rust `on_change` callback brings the main window forward (`focus_main_window`), and the dialog also requests `show_main_window` on open.
@@ -549,3 +549,13 @@ The app control socket path is planned as `~/Library/Application Support/LazyScr
   - Installed `/Applications/LazyScreenRecorder.app` launches after the hardened-runtime signing change, with no MCP socket present while disabled.
   - `make test` stays green (workspace tests including core, mcp, services, media, capture; frontend typecheck/tests/build; Tauri `cargo check`).
 - **Final boundaries/limitations**: Phase 1 MCP is complete for macOS local Unix-socket control, but Windows/Linux named-pipe/bridge support remains unimplemented and fails closed; remote/cloud MCP, browser-tab control, local UI automation, AI/OCR features, and agent save/export remain explicitly out of scope for Phase 1. Ad-hoc signed macOS builds (CI without a stable certificate) cannot use MCP because the app cannot prove bridge signing identity; they can still run capture helpers with integrity/identifier-verified bundled code.
+
+---
+
+## 18. Post-Phase 1 UI and Token Lifetime Polish
+
+- **Scope switches**: the MCP token creation form now uses the shared `ToggleSwitch` component for all five scopes (`metadata`, `screenshot`, `record_screen`, `record_audio`, `manage_recordings`) instead of checkboxes, matching Settings → General. Audio remains off by default and at least one scope is still required.
+- **Expiry choices**: token expiry options are now Never (default), 24 hours, 7 days, 90 days, and Session (until app quit or MCP disabled). The backend allows persistent tokens with no expiry (`expires_at: null`) and raises the maximum TTL to 90 days; persistent tokens, including never-expiring ones, remain salted-hash-only on disk and rotate/revoke immediately. Token list badges show Persistent, Expires, or Session and expiry text shows Never when applicable.
+- **UI tone/toasts**: inline green success banners were removed from Settings → MCP. Short-lived feedback now uses a compact neutral dark toast matching the app's existing toast style. Status dots, audit success text, and the approval action use the app rose/neutral palette instead of emerald accents. The reveal card notes that the token stays manageable in the Tokens list below after it is closed.
+- **Writing cleanup**: em dashes were removed from application UI strings, README, docs, and project guidance in favor of plain punctuation.
+- **Tests added**: persistent never-expiring token create/reload/verify/rotate coverage and updated token lifetime bounds tests (`MAX_TTL_SECONDS` extended to 90 days; persistent tokens no longer require a TTL).

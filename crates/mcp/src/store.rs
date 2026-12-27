@@ -175,11 +175,6 @@ impl TokenStore {
             .iter_mut()
             .find(|record| record.id == token_id)
             .ok_or(TokenError::NotFound)?;
-        if !record.session_only && record.expires_at.is_none() {
-            return Err(TokenError::InvalidStore(
-                "persistent token is missing an expiry".into(),
-            ));
-        }
         let ttl = record
             .expires_at
             .map(|expires_at| expires_at.saturating_sub(record.created_at));
@@ -423,11 +418,6 @@ fn validate_stored_token(record: &StoredToken) -> Result<(), TokenError> {
             "malformed token verifier lengths".into(),
         ));
     }
-    if !record.session_only && record.expires_at.is_none() {
-        return Err(TokenError::InvalidStore(
-            "persistent token is missing an expiry".into(),
-        ));
-    }
     Ok(())
 }
 
@@ -583,6 +573,37 @@ mod tests {
             .unwrap();
         assert!(store.verify_token_at(&created.token, now + 1).unwrap().is_some());
         assert!(store.verify_token_at(&fresh.token, now + 1).unwrap().is_some());
+        let _ = fs::remove_dir_all(path.parent().unwrap());
+    }
+
+    #[test]
+    fn persistent_never_expiring_token_survives_reload_and_rotation() {
+        let path = temp_path("never-expiring");
+        let now = 1_000_u64;
+        let mut store = TokenStore::load(path.clone()).unwrap();
+        let created = store
+            .create_token_at(params("Always On", true, None), now)
+            .unwrap();
+        assert!(!created.metadata.session_only);
+        assert!(created.metadata.expires_at.is_none());
+        assert!(store
+            .verify_token_at(&created.token, now + 1_000_000_000)
+            .unwrap()
+            .is_some());
+
+        let mut reloaded = TokenStore::load(path.clone()).unwrap();
+        let auth = reloaded
+            .verify_token_at(&created.token, now + 1_000_000_000)
+            .unwrap()
+            .unwrap();
+        let rotated = reloaded
+            .rotate_token_at(&auth.token_id, now + 1_000_000_001)
+            .unwrap();
+        assert!(rotated.metadata.expires_at.is_none());
+        assert!(reloaded
+            .verify_token_at(&rotated.token, now + 2_000_000_000)
+            .unwrap()
+            .is_some());
         let _ = fs::remove_dir_all(path.parent().unwrap());
     }
 

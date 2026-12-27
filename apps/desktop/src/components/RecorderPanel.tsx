@@ -272,7 +272,7 @@ export function RecorderPanel({
       void refreshOrphans();
       onToast(
         e.payload.is_dual_mode
-          ? "Dual Mode master ready — review & export Desktop + Mobile"
+          ? "Dual Mode master ready - review & export Desktop + Mobile"
           : "Recording ready to save",
       );
     });
@@ -859,7 +859,7 @@ export function RecorderPanel({
               {fps} fps
             </span>
             <span className="rounded-full border border-[var(--border-subtle)] bg-[var(--surface-panel)] px-2.5 py-1 font-mono text-[var(--text-muted)]">
-              {activePreset ? `${activePreset.width}×${activePreset.height}` : "—"}
+              {activePreset ? `${activePreset.width}×${activePreset.height}` : "-"}
             </span>
           </div>
         </div>
@@ -909,7 +909,7 @@ export function RecorderPanel({
                   title={
                     telemetry.mouse_follow_paused
                       ? "Resume 9:16 mouse-follow"
-                      : "Lock portrait position — pause mouse-follow while explaining"
+                      : "Lock portrait position - pause mouse-follow while explaining"
                   }
                   className={`inline-flex items-center gap-1.5 rounded-lg border px-3.5 py-2 text-xs font-medium transition ${
                     telemetry.mouse_follow_paused
@@ -1122,7 +1122,7 @@ export function RecorderPanel({
                 </div>
                 {dualWillUpscaleMobile ? (
                   <div className="text-[11px] text-amber-500">
-                    Note: Selected display height ({dualPortraitCropH}px) is under 1920px — Dual Export will target sharp 720×1280 mobile to avoid blurry upscaling.
+                    Note: Selected display height ({dualPortraitCropH}px) is under 1920px - Dual Export will target sharp 720×1280 mobile to avoid blurry upscaling.
                   </div>
                 ) : (
                   <div className="text-[11px] text-emerald-500">
@@ -1337,7 +1337,7 @@ export function RecorderPanel({
             <div className="flex items-center justify-between">
               <h2 className="text-sm font-semibold">Quality & Output</h2>
               <span className="rounded-md bg-black/5 px-2 py-0.5 font-mono text-[11px] text-[var(--text-muted)] dark:bg-white/10">
-                {activePreset ? `${activePreset.width}×${activePreset.height}` : "—"}
+                {activePreset ? `${activePreset.width}×${activePreset.height}` : "-"}
               </span>
             </div>
 

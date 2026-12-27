@@ -158,7 +158,7 @@ export function OverlayView({ displayId, scaleFactor }: OverlayViewProps) {
       if (targetWin) {
         const winLabel = targetWin.owner_name
           ? targetWin.title
-            ? `${targetWin.owner_name} — ${targetWin.title}`
+            ? `${targetWin.owner_name} - ${targetWin.title}`
             : targetWin.owner_name
           : "Window";
         setSelection(targetWin.local_bounds);

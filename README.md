@@ -64,9 +64,9 @@ A fast local workflow for capturing, annotating, and recording on macOS without 
 ### Screen Recorder
 
 - **Redesigned setup workspace** with a page summary strip and three columns:
-  1. **Source & Framing** — display selection, quality/frame-rate summary, Desktop `16:9`, Portrait `9:16`, Custom Region, Dual Mode (`16:9` + `9:16`), and capture frame controls.
-  2. **Audio & Capture** — microphone picker independent of OS default, live mic test meter, gain, voice limiter, system audio, cursor capture, countdown, hide Studio on start, and separate audio export.
-  3. **Quality & Output** — quality presets with upscaling warnings, `30`/`60 fps`, compression tier (Compact / Balanced / High), estimated file size, encoder preference (Auto / Prefer Hardware GPU / Software CPU), and the primary **Start Recording** action.
+  1. **Source & Framing** - display selection, quality/frame-rate summary, Desktop `16:9`, Portrait `9:16`, Custom Region, Dual Mode (`16:9` + `9:16`), and capture frame controls.
+  2. **Audio & Capture** - microphone picker independent of OS default, live mic test meter, gain, voice limiter, system audio, cursor capture, countdown, hide Studio on start, and separate audio export.
+  3. **Quality & Output** - quality presets with upscaling warnings, `30`/`60 fps`, compression tier (Compact / Balanced / High), estimated file size, encoder preference (Auto / Prefer Hardware GPU / Software CPU), and the primary **Start Recording** action.
 - **Interactive recording frame picker:** drag, move, and resize the capture frame before recording; portrait and Dual Mode maintain their aspect ratio.
 - **Dual Mode:** records one master and lets you position the `9:16` mobile crop. The mobile crop follows the mouse with a dead-zone panning behavior, a live dimmed guide overlay, and a **Lock / Resume 9:16 Position** control on the recording pill.
 - **Native macOS pipeline:** ScreenCaptureKit capture with VideoToolbox H.264 hardware encoding and automatic software fallback.
@@ -86,9 +86,9 @@ A fast local workflow for capturing, annotating, and recording on macOS without 
 
 Settings is a tabbed dialog:
 
-- **General** — filename prefix, default save folder, export scale, export format and compression quality, auto-copy snip to clipboard, hide Studio when recording, separate audio format, encoder preference, and About/version information.
-- **Shortcuts** — configurable global shortcuts with clear descriptions, click-to-record key capture, reset-to-default, conflict validation, and a reference list of Snip editor shortcuts.
-- **MCP** — local-only enable switch (off by default and reset every launch), connection status, scoped token creation with one-time reveal and copyable client config, token rotate/revoke, pending connection approval, kill switch/stop agent actions, and the bounded audit log viewer.
+- **General** - filename prefix, default save folder, export scale, export format and compression quality, auto-copy snip to clipboard, hide Studio when recording, separate audio format, encoder preference, and About/version information.
+- **Shortcuts** - configurable global shortcuts with clear descriptions, click-to-record key capture, reset-to-default, conflict validation, and a reference list of Snip editor shortcuts.
+- **MCP** - local-only enable switch (off by default and reset every launch), connection status, scoped token creation with one-time reveal and copyable client config, token rotate/revoke, pending connection approval, kill switch/stop agent actions, and the bounded audit log viewer.
 
 Default global shortcuts:
 
@@ -110,8 +110,8 @@ Default global shortcuts:
 | Platform | Desktop UI / Build | Capture & Recording |
 | --- | --- | --- |
 | macOS 13+ | Yes | Full implementation: ScreenCaptureKit, VideoToolbox, Swift helper, system audio, multi-mic, Dual Mode, export |
-| Windows | Builds (NSIS/MSI) | Stub only — WGC backend not yet implemented |
-| Linux | Builds (deb/AppImage) | Stub only — XDG Portal/PipeWire backend not yet implemented |
+| Windows | Builds (NSIS/MSI) | Stub only - WGC backend not yet implemented |
+| Linux | Builds (deb/AppImage) | Stub only - XDG Portal/PipeWire backend not yet implemented |
 
 The Rust workspace (`lsr-core`, `lsr-capture`, `lsr-media`, `lsr-cli`) is compiled and tested across macOS, Ubuntu, and Windows in CI.
 
@@ -143,7 +143,7 @@ LazyScreenRecorder can act as a local-only Model Context Protocol server so an e
 ### Setup
 
 1. Open **Settings → MCP** and turn on **Enable local MCP**. The status row shows when the app is waiting for a client, waiting for approval, connected, or running an agent recording.
-2. Click **Create token**, choose a label, allowed scopes (`metadata`, `screenshot`, `record_screen`, `record_audio`, `manage_recordings`), and expiry. `record_audio` is off by default. Copy the token and the generated MCP client config snippet before closing the reveal card — the token is shown only once.
+2. Click **Create token**, choose a label, allowed scope switches (`metadata`, `screenshot`, `record_screen`, `record_audio`, `manage_recordings`), and expiry (`Never` is the default and revokes manually; also `24 hours`, `7 days`, `90 days`, or `Session`). `record_audio` is off by default. Copy the token and the generated MCP client config snippet before closing the reveal card - the token is shown only once; it stays listed under Tokens for later rotate or revoke.
 3. Point your MCP client at the bundled signed stdio bridge. For example, using the preferred private token file:
    - Save the token to a file owned by you with mode `0600`, for example `~/Library/Application Support/LazyScreenRecorder/agent-token`.
    - Add this server entry to your MCP client config:
@@ -174,8 +174,8 @@ Agent-initiated screenshots show a visible toast; agent recording pills display 
 
 - **Settings → MCP → Disable MCP / Stop Agent Sessions** and the tray **Disable MCP / Stop Agent Sessions** action immediately close all connections, remove the Unix socket, cancel pending approvals, stop agent-owned recordings, and purge session tokens.
 - **Rotate** invalidates the old token and closes its sessions; **Revoke** / **Revoke all** close matching sessions and cancel agent work. Revocation/disable/quitting also stops active agent recordings safely (staged files remain recoverable unless the agent explicitly called `cancel_recording`).
-- MCP resets to disabled on every app launch. Session-scoped tokens are memory-only; persistent tokens are stored only as salted SHA-256 verifiers in `~/Library/Application Support/LazyScreenRecorder/mcp_tokens.json` (private directory/file permissions, optional 1h/8h/24h TTL).
-- The **Recent Agent Activity** audit log is a bounded local ring buffer (256 entries) containing timestamps, token label, tool/action, target summary, and outcome — never raw screenshots, audio, or token values. It can be viewed and cleared in Settings → MCP.
+- MCP resets to disabled on every app launch. Session-scoped tokens are memory-only; persistent tokens are stored only as salted SHA-256 verifiers in `~/Library/Application Support/LazyScreenRecorder/mcp_tokens.json` (private directory/file permissions). Persistent tokens can expire after 24 hours, 7 days, or 90 days, or never expire until you revoke them.
+- The **Recent Agent Activity** audit log is a bounded local ring buffer (256 entries) containing timestamps, token label, tool/action, target summary, and outcome - never raw screenshots, audio, or token values. It can be viewed and cleared in Settings → MCP.
 
 ### Security boundaries
 

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import {
   AlertTriangle,
@@ -69,7 +69,7 @@ const SCOPE_OPTIONS: {
   },
 ];
 
-type ExpiryChoice = "session" | "1h" | "8h" | "24h";
+type ExpiryChoice = "session" | "24h" | "7d" | "90d" | "never";
 
 type ConfirmAction =
   | { kind: "rotate"; token: McpTokenMetadata }
@@ -94,9 +94,10 @@ function formatDateTime(epochSecs: number): string {
 
 function expiryToParams(expiry: ExpiryChoice): { persistent: boolean; ttl_seconds: number | null } {
   if (expiry === "session") return { persistent: false, ttl_seconds: null };
-  if (expiry === "1h") return { persistent: true, ttl_seconds: 3600 };
-  if (expiry === "8h") return { persistent: true, ttl_seconds: 8 * 3600 };
-  return { persistent: true, ttl_seconds: 24 * 3600 };
+  if (expiry === "24h") return { persistent: true, ttl_seconds: 24 * 3600 };
+  if (expiry === "7d") return { persistent: true, ttl_seconds: 7 * 24 * 3600 };
+  if (expiry === "90d") return { persistent: true, ttl_seconds: 90 * 24 * 3600 };
+  return { persistent: true, ttl_seconds: null };
 }
 
 function scopeSummary(scopes: McpTokenScopes): string[] {
@@ -114,13 +115,14 @@ export function McpSettingsPanel() {
   const [busy, setBusy] = useState<string | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
+  const [toast, setToast] = useState<string | null>(null);
+  const toastTimerRef = useRef<number | null>(null);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
 
   const [createOpen, setCreateOpen] = useState(false);
   const [label, setLabel] = useState("Local agent");
   const [scopes, setScopes] = useState<McpTokenScopes>(DEFAULT_SCOPES);
-  const [expiry, setExpiry] = useState<ExpiryChoice>("session");
+  const [expiry, setExpiry] = useState<ExpiryChoice>("never");
   const [revealed, setRevealed] = useState<McpCreatedToken | null>(null);
   const [confirm, setConfirm] = useState<ConfirmAction | null>(null);
 
@@ -157,8 +159,15 @@ export function McpSettingsPanel() {
     return () => {
       window.clearInterval(interval);
       unsubscribe();
+      if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
     };
   }, [refresh]);
+
+  const showToast = useCallback((message: string) => {
+    setToast(message);
+    if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = window.setTimeout(() => setToast(null), 2600);
+  }, []);
 
   const enabled = snapshot?.enabled ?? false;
   const tokens = snapshot?.tokens ?? [];
@@ -172,15 +181,15 @@ export function McpSettingsPanel() {
   const connectedLabels = server?.connected_labels ?? [];
   const statusLabel = agentOrigin
     ? agentTokenLabel
-      ? `Agent recording active — ${agentTokenLabel}`
+      ? `Agent recording active (${agentTokenLabel})`
       : "Agent recording active"
     : !enabled
       ? "Disabled"
       : connectedLabels.length > 0
-        ? `Connected — ${connectedLabels.join(", ")}`
+        ? `Connected: ${connectedLabels.join(", ")}`
         : (server?.pending_approvals ?? pending.length) > 0
-          ? "Enabled — waiting for client approval"
-          : "Enabled — waiting for client";
+          ? "Enabled, waiting for client approval"
+          : "Enabled, waiting for client";
 
   const copyText = async (text: string, key: string) => {
     try {
@@ -198,14 +207,13 @@ export function McpSettingsPanel() {
   const handleSetEnabled = async (next: boolean) => {
     setBusy("toggle");
     setError(null);
-    setNotice(null);
     try {
       await invoke("set_mcp_enabled", { enabled: next });
       await refresh(true);
-      setNotice(
+      showToast(
         next
-          ? "Local MCP enabled. Create a token, then approve the first connection from your MCP client."
-          : "Local MCP disabled. Active agent sessions and agent recordings were stopped.",
+          ? "Local MCP enabled. Create a token to connect a client."
+          : "Local MCP disabled. Active agent sessions were stopped.",
       );
     } catch (err) {
       setError(formatError(err, "Could not update local MCP"));
@@ -219,7 +227,7 @@ export function McpSettingsPanel() {
     setError(null);
     try {
       await invoke("stop_recording");
-      setNotice("Agent recording stopped and staged for review.");
+      showToast("Agent recording stopped");
       await refresh(true);
     } catch (err) {
       setError(formatError(err, "Could not stop the agent recording"));
@@ -231,9 +239,8 @@ export function McpSettingsPanel() {
   const openCreateForm = () => {
     setLabel("Local agent");
     setScopes(DEFAULT_SCOPES);
-    setExpiry("session");
+    setExpiry("never");
     setError(null);
-    setNotice(null);
     setCreateOpen(true);
   };
 
@@ -244,7 +251,6 @@ export function McpSettingsPanel() {
     if (createDisabled) return;
     setBusy("create");
     setError(null);
-    setNotice(null);
     const lifetime = expiryToParams(expiry);
     const params: McpCreateTokenParams = {
       label: label.trim(),
@@ -258,7 +264,7 @@ export function McpSettingsPanel() {
       setCreateOpen(false);
       setConfirm(null);
       await refresh(true);
-      setNotice("Token created. Copy it now — it will not be shown again.");
+      showToast("Token created. Copy it now; it will not be shown again.");
     } catch (err) {
       setError(formatError(err, "Could not create token"));
     } finally {
@@ -270,20 +276,19 @@ export function McpSettingsPanel() {
     if (!confirm || busy !== null) return;
     setBusy("confirm");
     setError(null);
-    setNotice(null);
     try {
       if (confirm.kind === "rotate") {
         const created = await invoke<McpCreatedToken>("rotate_mcp_token", {
           tokenId: confirm.token.id,
         });
         setRevealed(created);
-        setNotice("Token rotated. Previous sessions were closed; copy the new token now.");
+        showToast("Token rotated. Copy the new token now.");
       } else if (confirm.kind === "revoke") {
         await invoke("revoke_mcp_token", { tokenId: confirm.token.id });
-        setNotice("Token revoked and matching sessions were closed.");
+        showToast("Token revoked and sessions closed");
       } else {
         const count = await invoke<number>("revoke_all_mcp_tokens");
-        setNotice(`Revoked ${count} token${count === 1 ? "" : "s"}. Active agent sessions were closed.`);
+        showToast(`Revoked ${count} token${count === 1 ? "" : "s"}`);
       }
       setConfirm(null);
       await refresh(true);
@@ -300,7 +305,7 @@ export function McpSettingsPanel() {
     try {
       await invoke("clear_mcp_audit_log");
       await refresh(true);
-      setNotice("Audit log cleared.");
+      showToast("Audit log cleared");
     } catch (err) {
       setError(formatError(err, "Could not clear audit log"));
     } finally {
@@ -332,12 +337,6 @@ export function McpSettingsPanel() {
         <div className="flex items-start gap-2 rounded-xl border border-rose-500/40 bg-rose-500/10 px-3 py-2.5 text-[11px] text-rose-500">
           <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
           <span>{error}</span>
-        </div>
-      )}
-      {notice && (
-        <div className="flex items-start gap-2 rounded-xl border border-emerald-500/35 bg-emerald-500/10 px-3 py-2.5 text-[11px] text-emerald-600 dark:text-emerald-300">
-          <Check className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-          <span>{notice}</span>
         </div>
       )}
       {loadError && (
@@ -393,7 +392,7 @@ export function McpSettingsPanel() {
                   agentOrigin
                     ? "animate-pulse bg-rose-500"
                     : enabled
-                      ? "bg-emerald-500"
+                      ? "bg-rose-500"
                       : "bg-slate-400"
                 }`}
               />
@@ -454,11 +453,12 @@ export function McpSettingsPanel() {
             <div>
               <div className="flex items-center gap-1.5 font-semibold text-amber-600 dark:text-amber-300">
                 <KeyRound className="h-3.5 w-3.5" />
-                Copy this token now — it will not be shown again
+                Copy this token now. It will not be shown again
               </div>
               <div className="mt-1 text-[11px] leading-relaxed text-[var(--text-muted)]">
                 Token label: <strong>{revealed.metadata.label}</strong>. Treat it like a password;
-                it is stored by the app only as a hash.
+                it is stored by the app only as a hash. After closing this card, manage or revoke
+                this token from the Tokens list below.
               </div>
             </div>
             <button
@@ -535,26 +535,22 @@ export function McpSettingsPanel() {
             <div className="font-medium">Allowed scopes</div>
             <div className="space-y-1.5">
               {SCOPE_OPTIONS.map((option) => (
-                <label
+                <div
                   key={option.key}
-                  className="flex cursor-pointer items-start gap-2 rounded-lg border border-[var(--border-subtle)] px-3 py-2"
+                  className="flex items-center justify-between gap-3 rounded-lg border border-[var(--border-subtle)] px-3 py-2"
                 >
-                  <input
-                    type="checkbox"
-                    checked={scopes[option.key]}
-                    onChange={(e) => {
-                      const next = { ...scopes, [option.key]: e.target.checked };
-                      setScopes(next);
-                    }}
-                    className="mt-0.5 h-3.5 w-3.5"
-                  />
                   <span>
                     <span className="block font-medium">{option.label}</span>
                     <span className="block text-[10px] text-[var(--text-muted)]">
                       {option.description}
                     </span>
                   </span>
-                </label>
+                  <ToggleSwitch
+                    ariaLabel={option.label}
+                    checked={scopes[option.key]}
+                    onChange={(checked) => setScopes({ ...scopes, [option.key]: checked })}
+                  />
+                </div>
               ))}
             </div>
           </div>
@@ -566,10 +562,11 @@ export function McpSettingsPanel() {
               onChange={(e) => setExpiry(e.target.value as ExpiryChoice)}
               className="rounded-lg border border-[var(--border-subtle)] bg-transparent px-3 py-2 text-xs"
             >
-              <option value="session">Session (ends on app quit or MCP disable)</option>
-              <option value="1h">1 hour</option>
-              <option value="8h">8 hours</option>
+              <option value="never">Never (revoke manually)</option>
               <option value="24h">24 hours</option>
+              <option value="7d">7 days</option>
+              <option value="90d">90 days</option>
+              <option value="session">Session (ends on app quit or MCP disable)</option>
             </select>
           </label>
 
@@ -636,7 +633,7 @@ export function McpSettingsPanel() {
                   <div className="flex min-w-0 items-center gap-2">
                     <span className="truncate font-semibold">{token.label}</span>
                     <span className="rounded-full border border-[var(--border-subtle)] px-1.5 py-0.5 text-[10px] text-[var(--text-muted)]">
-                      {token.session_only ? "Session" : "Expires"}
+                      {token.session_only ? "Session" : token.expires_at ? "Expires" : "Persistent"}
                     </span>
                   </div>
                   <div className="flex items-center gap-1.5">
@@ -684,7 +681,7 @@ export function McpSettingsPanel() {
                       ? "When app quits or MCP is disabled"
                       : token.expires_at
                         ? formatDateTime(token.expires_at)
-                        : "Unknown"}
+                        : "Never"}
                   </span>
                   <span>
                     Client:{" "}
@@ -774,7 +771,7 @@ export function McpSettingsPanel() {
                     <span
                       className={
                         entry.outcome === "ok"
-                          ? "text-emerald-500"
+                          ? "text-[var(--text-primary)]"
                           : entry.outcome.startsWith("error") ||
                               entry.outcome.includes("denied") ||
                               entry.outcome.includes("forbidden") ||
@@ -796,7 +793,7 @@ export function McpSettingsPanel() {
       <section className="space-y-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-bg)] px-3.5 py-3 text-[11px] leading-relaxed text-[var(--text-muted)]">
         <div>
           MCP is local-only; no network port is opened. LazyScreenRecorder cannot select browser
-          tabs — use browser automation to select a tab, then capture the window, display, or
+          tabs. Use browser automation to select a tab, then capture the window, display, or
           region.
         </div>
         <div>
@@ -806,6 +803,15 @@ export function McpSettingsPanel() {
           removes the local socket. MCP always starts disabled after relaunch.
         </div>
       </section>
+
+      {toast && (
+        <div
+          role="status"
+          className="pointer-events-none fixed bottom-4 left-1/2 z-[200] -translate-x-1/2 rounded-lg bg-slate-950 px-4 py-2 text-xs font-medium text-slate-100 shadow-xl ring-1 ring-white/15"
+        >
+          {toast}
+        </div>
+      )}
     </div>
   );
 }

@@ -14,7 +14,7 @@ pub const TOKEN_HEX_CHARS: usize = TOKEN_BYTES * 2;
 pub const SALT_BYTES: usize = 16;
 pub const MAX_LABEL_CHARS: usize = 80;
 pub const MIN_TTL_SECONDS: u64 = 60;
-pub const MAX_TTL_SECONDS: u64 = 30 * 24 * 60 * 60;
+pub const MAX_TTL_SECONDS: u64 = 90 * 24 * 60 * 60;
 pub const TOKEN_STORE_SCHEMA_VERSION: u32 = 1;
 
 #[derive(Debug, Error)]
@@ -85,11 +85,6 @@ impl CreateTokenParams {
                     "ttl_seconds must be between {MIN_TTL_SECONDS} and {MAX_TTL_SECONDS}"
                 )));
             }
-        }
-        if self.persistent && self.ttl_seconds.is_none() {
-            return Err(TokenError::InvalidLifetime(
-                "persistent tokens require an explicit ttl_seconds".into(),
-            ));
         }
         Ok(Self { label, ..self })
     }
@@ -345,10 +340,7 @@ mod tests {
 
         let mut persistent_no_ttl = base.clone();
         persistent_no_ttl.persistent = true;
-        assert!(matches!(
-            persistent_no_ttl.normalize(),
-            Err(TokenError::InvalidLifetime(_))
-        ));
+        assert!(persistent_no_ttl.normalize().is_ok());
 
         let mut short_ttl = base.clone();
         short_ttl.ttl_seconds = Some(MIN_TTL_SECONDS - 1);
@@ -357,6 +349,10 @@ mod tests {
         let mut long_ttl = base.clone();
         long_ttl.ttl_seconds = Some(MAX_TTL_SECONDS + 1);
         assert!(matches!(long_ttl.normalize(), Err(TokenError::InvalidLifetime(_))));
+
+        let mut ninety_days = base.clone();
+        ninety_days.ttl_seconds = Some(90 * 24 * 60 * 60);
+        assert!(ninety_days.normalize().is_ok());
 
         let mut ok_persistent = base;
         ok_persistent.persistent = true;
