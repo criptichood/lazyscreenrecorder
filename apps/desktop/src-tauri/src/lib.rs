@@ -12,9 +12,9 @@ use lsr_core::settings::{
 };
 use lsr_core::{default_capture_stem, sanitize_filename_stem};
 use lsr_media::{
-    export_dual_outputs, list_audio_inputs as media_list_audio_inputs, probe_baseline_encoders,
-    AudioInputDevice, CompletedRecording, DualExportRequest, DualExportResult, EncoderCapability,
-    OrphanedRecording, RecordingConfig, StagingManager,
+    export_dual_outputs, list_audio_inputs as media_list_audio_inputs, motion_sidecar_path,
+    probe_baseline_encoders, AudioInputDevice, CompletedRecording, DualExportRequest,
+    DualExportResult, EncoderCapability, OrphanedRecording, RecordingConfig, StagingManager,
 };
 use serde::Serialize;
 use tauri::ipc::Response;
@@ -46,6 +46,7 @@ struct AppState {
     #[cfg(target_os = "macos")]
     mic_monitor: Mutex<Option<lsr_media::macos_helper::ActiveMicMonitor>>,
     preview_video_path: Mutex<Option<PathBuf>>,
+    player_video_path: Mutex<Option<PathBuf>>,
     settings: Mutex<AppSettings>,
     hotkey_warning: Mutex<Option<String>>,
 }
@@ -1295,9 +1296,8 @@ async fn quick_save_recording(
     })))
 }
 
-#[tauri::command]
-fn load_preview_video(state: State<'_, AppState>, path: String) -> Result<bool, String> {
-    let target = PathBuf::from(&path);
+fn verify_preview_path(state: &AppState, path: &str) -> Result<PathBuf, String> {
+    let target = PathBuf::from(path);
     if !target.is_file() {
         return Err("Video file no longer exists on disk".into());
     }
@@ -1319,10 +1319,98 @@ fn load_preview_video(state: State<'_, AppState>, path: String) -> Result<bool, 
     if !in_staging && !in_save_dir {
         return Err("Refusing to preview file outside staging or configured save folder".into());
     }
+    Ok(canon)
+}
+
+fn encode_query_value(input: &str) -> String {
+    let mut out = String::with_capacity(input.len());
+    for byte in input.bytes() {
+        match byte {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
+                out.push(byte as char);
+            }
+            _ => out.push_str(&format!("%{byte:02X}")),
+        }
+    }
+    out
+}
+
+fn read_motion_sidecar(video_path: &Path) -> Result<Option<serde_json::Value>, String> {
+    let sidecar = motion_sidecar_path(video_path);
+    if !sidecar.is_file() {
+        return Ok(None);
+    }
+    let text = std::fs::read_to_string(&sidecar)
+        .map_err(|e| format!("Could not read mouse-follow motion data: {e}"))?;
+    let val: serde_json::Value = serde_json::from_str(&text)
+        .map_err(|e| format!("Mouse-follow motion data is invalid: {e}"))?;
+    Ok(Some(val))
+}
+
+#[tauri::command]
+fn load_preview_video(state: State<'_, AppState>, path: String) -> Result<bool, String> {
+    let canon = verify_preview_path(&state, &path)?;
     if let Ok(mut pv) = state.preview_video_path.lock() {
         *pv = Some(canon);
     }
     Ok(true)
+}
+
+#[tauri::command]
+fn get_preview_motion(state: State<'_, AppState>) -> Result<Option<serde_json::Value>, String> {
+    let video_path = state.preview_video_path.lock().ok().and_then(|g| g.clone());
+    match video_path {
+        Some(path) => read_motion_sidecar(&path),
+        None => Ok(None),
+    }
+}
+
+#[tauri::command]
+fn get_player_motion(state: State<'_, AppState>) -> Result<Option<serde_json::Value>, String> {
+    let video_path = state.player_video_path.lock().ok().and_then(|g| g.clone());
+    match video_path {
+        Some(path) => read_motion_sidecar(&path),
+        None => Ok(None),
+    }
+}
+
+#[tauri::command]
+fn open_player_window(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    path: String,
+    title: Option<String>,
+    crop: Option<String>,
+    offset: Option<f64>,
+) -> Result<(), String> {
+    let canon = verify_preview_path(&state, &path)?;
+    if let Ok(mut pv) = state.player_video_path.lock() {
+        *pv = Some(canon);
+    }
+    if let Some(existing) = app.get_webview_window("player") {
+        let _ = existing.close();
+    }
+
+    let window_title = title.unwrap_or_else(|| "Video Preview".into());
+    let crop_mode = if crop.as_deref() == Some("portrait") {
+        "portrait"
+    } else {
+        "none"
+    };
+    let offset_ratio = offset.unwrap_or(0.0).clamp(-1.0, 1.0);
+    let url = WebviewUrl::App(PathBuf::from(format!(
+        "index.html?mode=player&crop={crop_mode}&offset={offset_ratio}&title={}",
+        encode_query_value(&window_title)
+    )));
+
+    WebviewWindowBuilder::new(&app, "player", url)
+        .title(window_title)
+        .inner_size(1180.0, 760.0)
+        .min_inner_size(560.0, 420.0)
+        .resizable(true)
+        .build()
+        .map_err(|e| format!("Could not open player window: {e}"))?;
+    Ok(())
 }
 
 #[tauri::command]
@@ -1867,6 +1955,7 @@ pub fn run() {
         #[cfg(target_os = "macos")]
         mic_monitor: Mutex::new(None),
         preview_video_path: Mutex::new(None),
+        player_video_path: Mutex::new(None),
         settings: Mutex::new(initial_settings.clone()),
         hotkey_warning: Mutex::new(None),
     };
@@ -1878,9 +1967,13 @@ pub fn run() {
             let path = req.uri().path();
 
             // Bounded HTTP Range-streaming video preview (<= 4 MiB per chunk, zero full-file RAM spikes)
-            if path == "/staging-video" {
+            if path == "/staging-video" || path == "/player-video" {
                 const MAX_RANGE_CHUNK: u64 = 4 * 1024 * 1024;
-                let maybe_path = state.preview_video_path.lock().ok().and_then(|g| g.clone());
+                let maybe_path = if path == "/player-video" {
+                    state.player_video_path.lock().ok().and_then(|g| g.clone())
+                } else {
+                    state.preview_video_path.lock().ok().and_then(|g| g.clone())
+                };
                 if let Some(vpath) = maybe_path {
                     if let Ok(mut file) = std::fs::File::open(&vpath) {
                         if let Ok(meta) = file.metadata() {
@@ -2085,6 +2178,9 @@ pub fn run() {
             save_recording_dialog,
             quick_save_recording,
             load_preview_video,
+            get_preview_motion,
+            get_player_motion,
+            open_player_window,
             list_saved_recordings,
             reveal_in_finder,
             show_portrait_guide,

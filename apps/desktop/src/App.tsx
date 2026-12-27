@@ -1,6 +1,7 @@
 import { AnnotationStudio } from "./components/AnnotationStudio";
 import { CountdownView } from "./components/CountdownView";
 import { OverlayView } from "./components/OverlayView";
+import { PlayerWindow } from "./components/PlayerWindow";
 import { PortraitGuideView } from "./components/PortraitGuideView";
 import { RecordingPillView } from "./components/RecordingPillView";
 import { RegionPickerView } from "./components/RegionPickerView";
@@ -27,6 +28,10 @@ export function App() {
   if (mode === "countdown") {
     const val = Number(params.get("value") ?? "3");
     return <CountdownView initialValue={val} />;
+  }
+
+  if (mode === "player") {
+    return <PlayerWindow />;
   }
 
   if (mode === "region-picker") {

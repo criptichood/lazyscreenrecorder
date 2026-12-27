@@ -1,0 +1,348 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import { getCurrentWindow } from "@tauri-apps/api/window";
+import {
+  Maximize2,
+  Minimize2,
+  Pause,
+  PictureInPicture2,
+  Play,
+  Volume2,
+  VolumeX,
+} from "lucide-react";
+
+import {
+  formatPlaybackTime,
+  motionPosAt,
+  portraitVideoStyle,
+  type VideoMotion,
+} from "../videoMotion";
+
+interface VideoPlayerProps {
+  src: string;
+  title?: string;
+  badge?: string;
+  /** Render a 9:16 portrait crop instead of the full frame. */
+  crop?: "none" | "portrait";
+  /** Mouse-follow timeline; falls back to staticCropPos when missing. */
+  motion?: VideoMotion | null;
+  /** Normalized horizontal crop position in [0, 1] for static 9:16 framing. */
+  staticCropPos?: number;
+  initialMuted?: boolean;
+  autoPlay?: boolean;
+  /** Opens the same video in a dedicated player window. */
+  onDetach?: () => void;
+  /** Fill the parent container instead of using a fixed aspect-ratio card. */
+  fill?: boolean;
+  className?: string;
+}
+
+export function VideoPlayer({
+  src,
+  title,
+  badge,
+  crop = "none",
+  motion = null,
+  staticCropPos = 0.5,
+  initialMuted = true,
+  autoPlay = false,
+  onDetach,
+  fill = false,
+  className = "",
+}: VideoPlayerProps) {
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const wrapperRef = useRef<HTMLDivElement>(null);
+  const wasFullscreenRef = useRef(false);
+  const [playing, setPlaying] = useState(false);
+  const [muted, setMuted] = useState(initialMuted);
+  const [current, setCurrent] = useState(0);
+  const [duration, setDuration] = useState(0);
+  const [expanded, setExpanded] = useState(false);
+  const expandedRef = useRef(false);
+  expandedRef.current = expanded;
+
+  const isPortrait = crop === "portrait";
+  const isFillMode = expanded || fill;
+
+  // Keep the 9:16 crop transform in sync with playback/scrubbing at display refresh rate.
+  useEffect(() => {
+    if (!isPortrait) return;
+    let raf = 0;
+    const apply = () => {
+      const video = videoRef.current;
+      if (video) {
+        const nativeW = video.videoWidth || motion?.master_width || 1920;
+        const nativeH = video.videoHeight || motion?.master_height || 1080;
+        const hasMotion = Boolean(motion && motion.keyframes && motion.keyframes.length > 0);
+        const pos = hasMotion
+          ? motionPosAt(motion, video.currentTime)
+          : Math.min(1, Math.max(0, staticCropPos));
+        const style = portraitVideoStyle(nativeW, nativeH, pos);
+        video.style.width = style.width;
+        video.style.height = style.height;
+        video.style.left = style.left;
+        video.style.top = style.top;
+      }
+      raf = requestAnimationFrame(apply);
+    };
+    raf = requestAnimationFrame(apply);
+    return () => cancelAnimationFrame(raf);
+  }, [isPortrait, motion, staticCropPos, src]);
+
+  const setWindowFullscreen = useCallback(async (next: boolean) => {
+    try {
+      await getCurrentWindow().setFullscreen(next);
+    } catch {
+      // The in-app overlay still fills the window if native fullscreen is unavailable.
+    }
+  }, []);
+
+  const enterExpanded = useCallback(async () => {
+    setExpanded(true);
+    try {
+      const win = getCurrentWindow();
+      const alreadyFullscreen = await win.isFullscreen().catch(() => false);
+      wasFullscreenRef.current = alreadyFullscreen;
+      if (!alreadyFullscreen) await win.setFullscreen(true);
+    } catch {
+      // Ignore — overlay is still full-window.
+    }
+  }, []);
+
+  const exitExpanded = useCallback(async () => {
+    setExpanded(false);
+    if (!wasFullscreenRef.current) {
+      await setWindowFullscreen(false);
+    }
+    wasFullscreenRef.current = false;
+  }, [setWindowFullscreen]);
+
+  // Escape closes the fullscreen overlay; leaving the view restores windowed mode.
+  useEffect(() => {
+    if (!expanded) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        void exitExpanded();
+      } else if (event.key === " " && event.target === document.body) {
+        event.preventDefault();
+        const video = videoRef.current;
+        if (!video) return;
+        if (video.paused) void video.play().catch(() => {});
+        else video.pause();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [expanded, exitExpanded]);
+
+  useEffect(() => {
+    return () => {
+      if (wasFullscreenRef.current === false && expandedRef.current) {
+        void setWindowFullscreen(false);
+      }
+    };
+  }, [setWindowFullscreen]);
+
+  useEffect(() => {
+    const video = videoRef.current;
+    if (!video) return;
+    setPlaying(false);
+    setCurrent(0);
+    setDuration(0);
+    if (autoPlay) {
+      void video.play().catch(() => {});
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [src]);
+
+  const togglePlay = () => {
+    const video = videoRef.current;
+    if (!video) return;
+    if (video.paused) {
+      void video.play().catch(() => {});
+    } else {
+      video.pause();
+    }
+  };
+
+  const handleSeek = (value: number) => {
+    const video = videoRef.current;
+    if (!video) return;
+    const next = Math.min(duration || value, Math.max(0, value));
+    video.currentTime = next;
+    setCurrent(next);
+  };
+
+  const wrapperClass = expanded
+    ? "fixed inset-0 z-[200] flex flex-col bg-black text-white"
+    : fill
+      ? `flex h-full min-h-0 w-full flex-col bg-black text-white ${className}`
+      : `flex w-full flex-col overflow-hidden rounded-xl bg-black text-white ring-1 ring-white/10 ${className}`;
+
+  return (
+    <div ref={wrapperRef} className={wrapperClass}>
+      {expanded && (
+        <div className="flex shrink-0 items-center justify-between gap-3 border-b border-white/10 bg-black/90 px-4 py-2.5">
+          <div className="flex min-w-0 items-center gap-2">
+            {badge && (
+              <span className="shrink-0 rounded-md bg-white/10 px-1.5 py-0.5 text-[10px] font-semibold text-white/90">
+                {badge}
+              </span>
+            )}
+            <span className="truncate text-xs font-medium text-white/90">
+              {title ?? "Video Preview"}
+            </span>
+          </div>
+          <div className="flex items-center gap-1.5">
+            {onDetach && (
+              <button
+                type="button"
+                onClick={onDetach}
+                title="Open in separate player window"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-white/15 px-2.5 py-1.5 text-[11px] font-medium text-white/90 hover:bg-white/10"
+              >
+                <PictureInPicture2 className="h-3.5 w-3.5" />
+                Pop out
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => void exitExpanded()}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-white/10 px-2.5 py-1.5 text-[11px] font-medium text-white hover:bg-white/20"
+            >
+              <Minimize2 className="h-3.5 w-3.5" />
+              Exit Fullscreen
+            </button>
+          </div>
+        </div>
+      )}
+
+      <div
+        className={
+          isFillMode
+            ? `relative flex min-h-0 flex-1 items-center justify-center overflow-hidden bg-black ${expanded ? "p-3 sm:p-5" : ""}`
+            : `relative w-full overflow-hidden bg-black ${
+                isPortrait ? "aspect-[9/16]" : "aspect-video"
+              }`
+        }
+      >
+        <div
+          className={
+            isFillMode
+              ? isPortrait
+                ? "relative aspect-[9/16] h-full max-h-full max-w-full overflow-hidden bg-black"
+                : "relative flex h-full min-h-0 w-full items-center justify-center"
+              : "absolute inset-0 overflow-hidden"
+          }
+        >
+          <video
+            ref={videoRef}
+            src={src}
+            playsInline
+            preload="metadata"
+            muted={muted}
+            onClick={togglePlay}
+            onDoubleClick={() => void (expanded ? exitExpanded() : enterExpanded())}
+            onLoadedMetadata={(e) => {
+              setDuration(Number.isFinite(e.currentTarget.duration) ? e.currentTarget.duration : 0);
+              if (autoPlay) void e.currentTarget.play().catch(() => {});
+            }}
+            onDurationChange={(e) => {
+              setDuration(Number.isFinite(e.currentTarget.duration) ? e.currentTarget.duration : 0);
+            }}
+            onTimeUpdate={(e) => setCurrent(e.currentTarget.currentTime)}
+            onPlay={() => setPlaying(true)}
+            onPause={() => setPlaying(false)}
+            onEnded={() => setPlaying(false)}
+            className={
+              isPortrait
+                ? "absolute max-w-none cursor-pointer select-none"
+                : "h-full w-full cursor-pointer object-contain"
+            }
+            style={isPortrait ? { maxWidth: "none" } : undefined}
+          />
+
+          {!playing && (
+            <button
+              type="button"
+              onClick={togglePlay}
+              aria-label="Play video"
+              className="absolute inset-0 flex items-center justify-center bg-black/15 transition hover:bg-black/25"
+            >
+              <span className="flex h-11 w-11 items-center justify-center rounded-full bg-black/70 text-white shadow-lg ring-1 ring-white/25 backdrop-blur">
+                <Play className="ml-0.5 h-5 w-5 fill-current" />
+              </span>
+            </button>
+          )}
+
+          {badge && !expanded && (
+            <span className="pointer-events-none absolute left-2 top-2 rounded-md bg-black/65 px-1.5 py-0.5 text-[10px] font-semibold text-white/90 backdrop-blur">
+              {badge}
+            </span>
+          )}
+        </div>
+      </div>
+
+      <div
+        className={`flex shrink-0 items-center gap-2 border-t border-white/10 bg-black/85 ${
+          expanded ? "px-4 py-2" : "px-2.5 py-1.5"
+        }`}
+      >
+        <button
+          type="button"
+          onClick={togglePlay}
+          aria-label={playing ? "Pause" : "Play"}
+          className="rounded p-1 text-white/90 hover:bg-white/10"
+        >
+          {playing ? <Pause className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}
+        </button>
+        <span className="w-9 text-right font-mono text-[10px] tabular-nums text-white/70">
+          {formatPlaybackTime(current)}
+        </span>
+        <input
+          type="range"
+          min={0}
+          max={duration > 0 ? duration : 0}
+          step={0.05}
+          value={duration > 0 ? Math.min(current, duration) : 0}
+          disabled={duration <= 0}
+          onChange={(e) => handleSeek(Number(e.target.value))}
+          aria-label="Seek"
+          className="h-1 min-w-0 flex-1 cursor-pointer accent-rose-500 disabled:cursor-default disabled:opacity-40"
+        />
+        <span className="w-9 font-mono text-[10px] tabular-nums text-white/70">
+          {formatPlaybackTime(duration)}
+        </span>
+        <button
+          type="button"
+          onClick={() => setMuted((m) => !m)}
+          title={muted ? "Unmute" : "Mute"}
+          aria-label={muted ? "Unmute" : "Mute"}
+          className="rounded p-1 text-white/90 hover:bg-white/10"
+        >
+          {muted ? <VolumeX className="h-3.5 w-3.5" /> : <Volume2 className="h-3.5 w-3.5" />}
+        </button>
+        {!expanded && onDetach && (
+          <button
+            type="button"
+            onClick={onDetach}
+            title="Open in separate player window"
+            aria-label="Open in separate player window"
+            className="rounded p-1 text-white/90 hover:bg-white/10"
+          >
+            <PictureInPicture2 className="h-3.5 w-3.5" />
+          </button>
+        )}
+        <button
+          type="button"
+          onClick={() => void (expanded ? exitExpanded() : enterExpanded())}
+          title={expanded ? "Exit fullscreen" : "Fullscreen"}
+          aria-label={expanded ? "Exit fullscreen" : "Fullscreen"}
+          className="rounded p-1 text-white/90 hover:bg-white/10"
+        >
+          {expanded ? <Minimize2 className="h-3.5 w-3.5" /> : <Maximize2 className="h-3.5 w-3.5" />}
+        </button>
+      </div>
+    </div>
+  );
+}

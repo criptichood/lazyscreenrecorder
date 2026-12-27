@@ -37,8 +37,10 @@ import type {
   Rect,
   VideoCompressionTier,
 } from "../types";
+import type { VideoMotion } from "../videoMotion";
 import { CustomSelect } from "./CustomSelect";
 import { ToggleSwitch } from "./ToggleSwitch";
+import { VideoPlayer } from "./VideoPlayer";
 
 function modeBadgeForFilename(name: string): { label: string; cls: string } {
   if (name.includes("portrait") || name.includes("mobile")) {
@@ -141,6 +143,7 @@ export function RecorderPanel({
   const pendingAutoStartRef = useRef<{ rect: Rect; offsetRatio?: number } | null>(null);
   const [compressionTier, setCompressionTier] = useState<VideoCompressionTier>("balanced");
   const [previewNonce, setPreviewNonce] = useState<number>(0);
+  const [previewMotion, setPreviewMotion] = useState<VideoMotion | null>(null);
 
   const refreshMics = useCallback(async () => {
     try {
@@ -669,6 +672,42 @@ export function RecorderPanel({
       ? `http://lsrframe.localhost/staging-video?t=${previewNonce}`
       : `lsrframe://localhost/staging-video?t=${previewNonce}`;
 
+  // Load the mouse-follow motion timeline for the staged preview so the 9:16 player
+  // animates the crop exactly like the GPU export will.
+  useEffect(() => {
+    let cancelled = false;
+    setPreviewMotion(null);
+    invoke<VideoMotion | null>("get_preview_motion")
+      .then((motion) => {
+        if (!cancelled) setPreviewMotion(motion);
+      })
+      .catch(() => {
+        if (!cancelled) setPreviewMotion(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [previewNonce, completed?.video_path, previewingItem?.path]);
+
+  const openDetachedPlayer = async (
+    crop: "none" | "portrait",
+    title: string,
+    path?: string,
+  ) => {
+    const targetPath = path ?? completed?.video_path ?? previewingItem?.path;
+    if (!targetPath) return;
+    try {
+      await invoke("open_player_window", {
+        path: targetPath,
+        title,
+        crop,
+        offset: mobileOffsetRatio,
+      });
+    } catch (err) {
+      onToast(typeof err === "string" ? err : "Could not open player window");
+    }
+  };
+
   const visiblePresets = presets.filter((p) =>
     framingMode === "portrait9x16" ? p.is_portrait : !p.is_portrait,
   );
@@ -736,36 +775,43 @@ export function RecorderPanel({
               </div>
             </div>
 
-            <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
-              <div className="flex flex-col gap-1.5 md:col-span-2">
+            <div className="grid grid-cols-1 items-start gap-4 md:grid-cols-[minmax(0,1fr)_230px]">
+              <div className="flex min-w-0 flex-col gap-1.5">
                 <span className="text-[11px] font-medium text-[var(--text-muted)]">
                   Desktop Output (16:9 — {activePreset?.width ?? 1920}×{activePreset?.height ?? 1080})
+                  <span className="ml-1.5 opacity-75">· fullscreen or pop out to inspect</span>
                 </span>
-                <video
+                <VideoPlayer
                   src={previewUrl}
-                  controls
-                  muted
-                  className="aspect-video w-full rounded-xl bg-black object-cover ring-1 ring-white/10"
+                  title="Desktop Output (16:9)"
+                  badge="16:9"
+                  crop="none"
+                  initialMuted
+                  onDetach={() =>
+                    void openDetachedPlayer("none", "Desktop Output (16:9)", completed.video_path)
+                  }
                 />
               </div>
 
-              <div className="flex flex-col gap-1.5">
+              <div className="flex min-w-0 flex-col gap-1.5">
                 <span className="text-[11px] font-medium text-[var(--text-muted)]">
                   Mobile Output (9:16 — {completed.height >= 1920 ? "1080×1920 Sharp" : "720×1280"})
                 </span>
-                <div className="mx-auto aspect-[9/16] h-56 overflow-hidden rounded-xl bg-black ring-2 ring-rose-500/70">
-                  <video
-                    src={previewUrl}
-                    controls
-                    muted
-                    style={{
-                      objectPosition: completed.follow_mouse
-                        ? "50% 50%"
-                        : `${Math.round(((mobileOffsetRatio + 1) / 2) * 100)}% 50%`,
-                    }}
-                    className="h-full w-full object-cover"
-                  />
-                </div>
+                <VideoPlayer
+                  src={previewUrl}
+                  title="Mobile Output (9:16)"
+                  badge="9:16"
+                  crop="portrait"
+                  motion={completed.follow_mouse ? previewMotion : null}
+                  staticCropPos={
+                    completed.follow_mouse ? 0.5 : (mobileOffsetRatio + 1) / 2
+                  }
+                  initialMuted
+                  className="ring-2 ring-rose-500/70"
+                  onDetach={() =>
+                    void openDetachedPlayer("portrait", "Mobile Output (9:16)", completed.video_path)
+                  }
+                />
               </div>
             </div>
 
@@ -859,10 +905,15 @@ export function RecorderPanel({
               </div>
             </div>
 
-            <video
+            <VideoPlayer
               src={previewUrl}
-              controls
-              className="max-h-80 w-full rounded-xl bg-black object-contain ring-1 ring-white/10"
+              title="Recording Review"
+              badge={`${completed.width}×${completed.height}`}
+              crop="none"
+              initialMuted={false}
+              onDetach={() =>
+                void openDetachedPlayer("none", "Recording Review", completed.video_path)
+              }
             />
           </div>
         )}
@@ -913,10 +964,14 @@ export function RecorderPanel({
                 </button>
               </div>
             </div>
-            <video
+            <VideoPlayer
               src={previewUrl}
-              controls
-              className="max-h-80 w-full rounded-xl bg-black object-contain ring-1 ring-white/10"
+              title={previewingItem.filename}
+              crop="none"
+              initialMuted={false}
+              onDetach={() =>
+                void openDetachedPlayer("none", previewingItem.filename, previewingItem.path)
+              }
             />
           </div>
         )}
