@@ -1,0 +1,123 @@
+use serde::{Deserialize, Serialize};
+use std::fs;
+use std::path::{Path, PathBuf};
+use thiserror::Error;
+
+#[derive(Debug, Error)]
+pub enum SettingsError {
+    #[error("failed to resolve config directory")]
+    NoConfigDir,
+    #[error("i/o error: {0}")]
+    Io(#[from] std::io::Error),
+    #[error("json error: {0}")]
+    Json(#[from] serde_json::Error),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum EncoderPreference {
+    Auto,
+    PreferHardware,
+    SoftwareOnly,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SeparateAudioFormat {
+    M4a,
+    Wav,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ExportScale {
+    Native2x,
+    Standard1x,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct AppSettings {
+    pub schema_version: u32,
+    pub snip_hotkey: String,
+    pub default_save_dir: Option<String>,
+    pub filename_prefix: String,
+    pub auto_copy_after_snip: bool,
+    pub export_scale: ExportScale,
+    pub countdown_seconds: u8,
+    pub show_cursor: bool,
+    pub highlight_clicks: bool,
+    pub selected_mic_device_id: Option<String>,
+    pub save_separate_audio: bool,
+    pub separate_audio_format: SeparateAudioFormat,
+    pub encoder_preference: EncoderPreference,
+}
+
+impl Default for AppSettings {
+    fn default() -> Self {
+        #[cfg(target_os = "macos")]
+        let default_hotkey = "Cmd+Option+S".to_string();
+        #[cfg(not(target_os = "macos"))]
+        let default_hotkey = "Ctrl+Shift+S".to_string();
+
+        Self {
+            schema_version: 1,
+            snip_hotkey: default_hotkey,
+            default_save_dir: None,
+            filename_prefix: "Snip".to_string(),
+            auto_copy_after_snip: false,
+            export_scale: ExportScale::Native2x,
+            countdown_seconds: 3,
+            show_cursor: true,
+            highlight_clicks: false,
+            selected_mic_device_id: None,
+            save_separate_audio: false,
+            separate_audio_format: SeparateAudioFormat::M4a,
+            encoder_preference: EncoderPreference::Auto,
+        }
+    }
+}
+
+pub fn default_settings_path() -> Result<PathBuf, SettingsError> {
+    let base = dirs::config_dir().ok_or(SettingsError::NoConfigDir)?;
+    Ok(base.join("LazyScreenRecorder").join("settings.json"))
+}
+
+pub fn load_settings_from(path: &Path) -> Result<AppSettings, SettingsError> {
+    if !path.exists() {
+        return Ok(AppSettings::default());
+    }
+    let raw = fs::read_to_string(path)?;
+    let parsed: AppSettings = serde_json::from_str(&raw)?;
+    Ok(parsed)
+}
+
+pub fn save_settings_to(path: &Path, settings: &AppSettings) -> Result<(), SettingsError> {
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    let raw = serde_json::to_string_pretty(settings)?;
+    fs::write(path, raw)?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn settings_roundtrip() {
+        let dir = std::env::temp_dir().join("lsr_settings_test");
+        let path = dir.join("settings.json");
+        let _ = fs::remove_file(&path);
+
+        let mut s = AppSettings::default();
+        s.save_separate_audio = true;
+        s.selected_mic_device_id = Some("BuiltInMicrophoneDevice".into());
+        save_settings_to(&path, &s).unwrap();
+
+        let loaded = load_settings_from(&path).unwrap();
+        assert_eq!(loaded, s);
+        let _ = fs::remove_dir_all(&dir);
+    }
+}

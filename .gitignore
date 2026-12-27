@@ -1,0 +1,27 @@
+# Rust / Cargo
+/target
+**/target
+Cargo.lock
+
+# Node / Frontend
+node_modules/
+dist/
+.pnpm-store/
+
+# Tauri
+apps/desktop/src-tauri/gen/
+
+# OS / Editor
+.DS_Store
+*.swp
+*.swo
+.vscode/
+.idea/
+
+# Local captures & staging artifacts
+*.mp4
+*.m4a
+*.wav
+*.png
+!apps/desktop/src-tauri/icons/*.png
+!apps/desktop/public/*.png

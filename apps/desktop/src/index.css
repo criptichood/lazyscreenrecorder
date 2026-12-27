@@ -1,0 +1,87 @@
+@import "tailwindcss";
+
+:root {
+  color-scheme: light dark;
+
+  --surface-bg-light: #f4f5f7;
+  --surface-bg-dark: #0f1117;
+  --surface-panel-light: #ffffff;
+  --surface-panel-dark: #181b24;
+  --surface-stage-light: #e5e7eb;
+  --surface-stage-dark: #0a0c10;
+  --border-subtle-light: #d8dce3;
+  --border-subtle-dark: #2a2f3d;
+  --text-primary-light: #111827;
+  --text-primary-dark: #f3f4f6;
+  --text-muted-light: #4b5563;
+  --text-muted-dark: #9ca3af;
+  --accent-light: #e11d48;
+  --accent-dark: #fb7185;
+
+  --surface-bg: var(--surface-bg-light);
+  --surface-panel: var(--surface-panel-light);
+  --surface-stage: var(--surface-stage-light);
+  --border-subtle: var(--border-subtle-light);
+  --text-primary: var(--text-primary-light);
+  --text-muted: var(--text-muted-light);
+  --accent: var(--accent-light);
+
+  @media (prefers-color-scheme: dark) {
+    --surface-bg: var(--surface-bg-dark);
+    --surface-panel: var(--surface-panel-dark);
+    --surface-stage: var(--surface-stage-dark);
+    --border-subtle: var(--border-subtle-dark);
+    --text-primary: var(--text-primary-dark);
+    --text-muted: var(--text-muted-dark);
+    --accent: var(--accent-dark);
+  }
+
+  @supports (color: light-dark(white, black)) {
+    --surface-bg: light-dark(var(--surface-bg-light), var(--surface-bg-dark));
+    --surface-panel: light-dark(var(--surface-panel-light), var(--surface-panel-dark));
+    --surface-stage: light-dark(var(--surface-stage-light), var(--surface-stage-dark));
+    --border-subtle: light-dark(var(--border-subtle-light), var(--border-subtle-dark));
+    --text-primary: light-dark(var(--text-primary-light), var(--text-primary-dark));
+    --text-muted: light-dark(var(--text-muted-light), var(--text-muted-dark));
+    --accent: light-dark(var(--accent-light), var(--accent-dark));
+  }
+
+  accent-color: var(--accent);
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  background-color: var(--surface-bg);
+  color: var(--text-primary);
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+button:focus-visible,
+input:focus-visible,
+select:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+dialog:modal {
+  overscroll-behavior: contain;
+  background-color: var(--surface-panel);
+  color: var(--text-primary);
+  border: 1px solid var(--border-subtle);
+  border-radius: 14px;
+  padding: 0;
+  max-width: 540px;
+  width: min(92vw, 540px);
+  box-shadow: 0 24px 64px rgb(0 0 0 / 0.35);
+}
+
+dialog::backdrop {
+  background: rgb(0 0 0 / 0.55);
+  overflow: hidden;
+  overscroll-behavior: contain;
+}

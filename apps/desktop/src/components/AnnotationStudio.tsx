@@ -1,0 +1,1095 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
+import {
+  AlertTriangle,
+  ArrowUpRight,
+  Circle,
+  Copy,
+  Crop,
+  Droplets,
+  FolderOpen,
+  Grid2x2,
+  Highlighter,
+  Hash,
+  Monitor,
+  MousePointer2,
+  Pencil,
+  Redo2,
+  RefreshCw,
+  Save,
+  Scissors,
+  Settings,
+  ShieldAlert,
+  Square,
+  Trash2,
+  Type,
+  Undo2,
+  ZoomIn,
+  ZoomOut,
+} from "lucide-react";
+
+import {
+  applyCropRect,
+  clearAllAnnotations,
+  createInitialHistory,
+  deleteSelectedAnnotation,
+  hitTestAnnotation,
+  hitTestHandle,
+  moveAnnotationBy,
+  nextStepBadgeNumber,
+  normalizeRect,
+  pushAnnotation,
+  redoHistory,
+  resizeAnnotationHandle,
+  undoHistory,
+  updateAnnotation,
+  type ResizeHandleId,
+} from "../annotationReducer";
+import { drawAnnotationsOnCanvas, exportFlattenedPngBytes } from "../renderExport";
+import type {
+  Annotation,
+  AnnotationHistoryState,
+  AppSettings,
+  BootstrapState,
+  CaptureMeta,
+  Point,
+  Rect,
+  ToolId,
+} from "../types";
+import { SettingsDialog } from "./SettingsDialog";
+
+const COLOR_SWATCHES = [
+  "#e11d48", // rose
+  "#f59e0b", // amber
+  "#10b981", // emerald
+  "#3b82f6", // blue
+  "#a855f7", // purple
+  "#ffffff", // white
+  "#0f172a", // slate-900 (ideal for solid redaction)
+];
+
+const TOOLS: { id: ToolId; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
+  { id: "select", label: "Select / Move / Pan (V)", icon: MousePointer2 },
+  { id: "arrow", label: "Arrow", icon: ArrowUpRight },
+  { id: "rect", label: "Rectangle", icon: Square },
+  { id: "ellipse", label: "Ellipse", icon: Circle },
+  { id: "pen", label: "Freehand Pen", icon: Pencil },
+  { id: "highlighter", label: "Highlighter", icon: Highlighter },
+  { id: "text", label: "Text Callout", icon: Type },
+  { id: "step_badge", label: "Step Badge (1, 2, 3)", icon: Hash },
+  { id: "redact", label: "Redact (Solid — Default for Secrets)", icon: ShieldAlert },
+  { id: "pixelate", label: "Pixelate", icon: Grid2x2 },
+  { id: "blur", label: "Blur", icon: Droplets },
+  { id: "crop", label: "Crop", icon: Crop },
+];
+
+const AUTO_SELECT_AFTER_DRAW = new Set<ToolId>([
+  "arrow",
+  "rect",
+  "ellipse",
+  "redact",
+  "pixelate",
+  "blur",
+  "text",
+]);
+
+function formatInvokeError(err: unknown, fallback: string): string {
+  if (typeof err === "string") return err;
+  if (err instanceof Error) return err.message;
+  return fallback;
+}
+
+function handleCursor(handle: ResizeHandleId): string {
+  if (handle === "nw" || handle === "se") return "nwse-resize";
+  if (handle === "ne" || handle === "sw") return "nesw-resize";
+  return "grab";
+}
+
+export function AnnotationStudio() {
+  const [bootstrap, setBootstrap] = useState<BootstrapState | null>(null);
+  const [captureMeta, setCaptureMeta] = useState<CaptureMeta | null>(null);
+  const [sourceImage, setSourceImage] = useState<HTMLImageElement | null>(null);
+  const [history, setHistory] = useState<AnnotationHistoryState>(createInitialHistory);
+  const [activeTool, setActiveTool] = useState<ToolId>("arrow");
+  const [activeColor, setActiveColor] = useState<string>("#e11d48");
+  const [strokeWidth, setStrokeWidth] = useState<number>(4);
+  const [zoom, setZoom] = useState<number>(1);
+  const [pan, setPan] = useState<Point>({ x: 0, y: 0 });
+  const [spacePressed, setSpacePressed] = useState(false);
+  const [isPanning, setIsPanning] = useState(false);
+  const [hoverCursor, setHoverCursor] = useState<string>("crosshair");
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [toast, setToast] = useState<string | null>(null);
+  const [draftAnnotation, setDraftAnnotation] = useState<Annotation | null>(null);
+  const [liveEdit, setLiveEdit] = useState<Annotation | null>(null);
+  const [draftCrop, setDraftCrop] = useState<Rect | null>(null);
+  const [textInput, setTextInput] = useState<{ at: Point; value: string } | null>(null);
+
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const stageRef = useRef<HTMLDivElement | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const dragOriginRef = useRef<Point | null>(null);
+  const panOriginRef = useRef<{ client: Point; startPan: Point } | null>(null);
+  const interactRef = useRef<
+    | { mode: "move"; id: string; startPoint: Point; original: Annotation }
+    | { mode: "resize"; id: string; handle: ResizeHandleId; original: Annotation }
+    | null
+  >(null);
+  const toastTimerRef = useRef<number | null>(null);
+
+  const showToast = useCallback((msg: string) => {
+    setToast(msg);
+    if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = window.setTimeout(() => setToast(null), 3000);
+  }, []);
+
+  const fitToStage = useCallback((imgW: number, imgH: number) => {
+    const stage = stageRef.current;
+    if (!stage || imgW <= 0 || imgH <= 0) return;
+    const pad = 64;
+    const availW = Math.max(200, stage.clientWidth - pad);
+    const availH = Math.max(200, stage.clientHeight - pad);
+    const ratio = Math.min(1, availW / imgW, availH / imgH);
+    setZoom(Math.max(0.15, Math.round(ratio * 100) / 100));
+    setPan({ x: 0, y: 0 });
+  }, []);
+
+  const loadImageFromUrl = useCallback(
+    (url: string, meta: CaptureMeta, revokeAfterLoad = false) => {
+      const img = new Image();
+      img.crossOrigin = "anonymous";
+      img.onload = () => {
+        setSourceImage(img);
+        setCaptureMeta(meta);
+        setHistory(createInitialHistory());
+        setLiveEdit(null);
+        setDraftAnnotation(null);
+        fitToStage(img.naturalWidth, img.naturalHeight);
+        if (revokeAfterLoad) URL.revokeObjectURL(url);
+      };
+      img.src = url;
+    },
+    [fitToStage],
+  );
+
+  const loadActiveCapture = useCallback(
+    async (metaOverride?: CaptureMeta) => {
+      const isWindows = navigator.userAgent.includes("Windows");
+      const url = isWindows
+        ? `http://lsrframe.localhost/active?t=${Date.now()}`
+        : `lsrframe://localhost/active?t=${Date.now()}`;
+      const meta = metaOverride ?? bootstrap?.active_capture ?? {
+        width: 0,
+        height: 0,
+        scale_factor: 1,
+        display_id: 0,
+      };
+      loadImageFromUrl(url, meta, false);
+    },
+    [bootstrap?.active_capture, loadImageFromUrl],
+  );
+
+  const refreshBootstrap = useCallback(async () => {
+    try {
+      const data = await invoke<BootstrapState>("get_bootstrap_state");
+      setBootstrap(data);
+      if (data.active_capture) {
+        await loadActiveCapture(data.active_capture);
+      }
+    } catch (err) {
+      showToast(formatInvokeError(err, "Failed to load application state"));
+    }
+  }, [loadActiveCapture, showToast]);
+
+  useEffect(() => {
+    void refreshBootstrap();
+  }, [refreshBootstrap]);
+
+  useEffect(() => {
+    let unlisten: (() => void) | null = null;
+    listen<CaptureMeta>("snip-ready", (event) => {
+      void loadActiveCapture(event.payload);
+      showToast("Snip captured — ready to annotate");
+    }).then((fn) => {
+      unlisten = fn;
+    });
+    return () => {
+      if (unlisten) unlisten();
+    };
+  }, [loadActiveCapture, showToast]);
+
+  // Redraw canvas whenever image, annotations, live edit, draft, or crop changes
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas || !sourceImage) return;
+    canvas.width = sourceImage.naturalWidth;
+    canvas.height = sourceImage.naturalHeight;
+    const ctx = canvas.getContext("2d", { colorSpace: "srgb" });
+    if (!ctx) return;
+
+    const baseList = history.present.annotations.map((a) =>
+      liveEdit && a.id === liveEdit.id ? liveEdit : a,
+    );
+    const list = draftAnnotation ? [...baseList, draftAnnotation] : baseList;
+    drawAnnotationsOnCanvas(ctx, sourceImage, list, history.selectedId);
+
+    const activeCrop = draftCrop ?? history.present.cropRect;
+    if (activeCrop) {
+      ctx.save();
+      ctx.fillStyle = "rgba(0, 0, 0, 0.45)";
+      ctx.fillRect(0, 0, canvas.width, activeCrop.y);
+      ctx.fillRect(0, activeCrop.y + activeCrop.height, canvas.width, canvas.height - (activeCrop.y + activeCrop.height));
+      ctx.fillRect(0, activeCrop.y, activeCrop.x, activeCrop.height);
+      ctx.fillRect(activeCrop.x + activeCrop.width, activeCrop.y, canvas.width - (activeCrop.x + activeCrop.width), activeCrop.height);
+      ctx.strokeStyle = "#f43f5e";
+      ctx.lineWidth = 3;
+      ctx.setLineDash([8, 6]);
+      ctx.strokeRect(activeCrop.x, activeCrop.y, activeCrop.width, activeCrop.height);
+      ctx.restore();
+    }
+  }, [sourceImage, history, liveEdit, draftAnnotation, draftCrop]);
+
+  const handleCopyToClipboard = useCallback(async () => {
+    if (!sourceImage) return;
+    try {
+      const scale = bootstrap?.settings.export_scale ?? "native2x";
+      const bytes = await exportFlattenedPngBytes(
+        sourceImage,
+        history.present,
+        captureMeta?.scale_factor ?? 1,
+        scale,
+      );
+      await invoke("copy_png_to_clipboard", { pngBytes: Array.from(bytes) });
+      showToast("Copied flattened PNG to clipboard");
+    } catch (err) {
+      showToast(formatInvokeError(err, "Clipboard copy failed"));
+    }
+  }, [bootstrap?.settings.export_scale, captureMeta?.scale_factor, history.present, showToast, sourceImage]);
+
+  const handleSaveAs = useCallback(async () => {
+    if (!sourceImage) return;
+    try {
+      const scale = bootstrap?.settings.export_scale ?? "native2x";
+      const bytes = await exportFlattenedPngBytes(
+        sourceImage,
+        history.present,
+        captureMeta?.scale_factor ?? 1,
+        scale,
+      );
+      const savedPath = await invoke<string | null>("save_png_dialog", {
+        pngBytes: Array.from(bytes),
+        prefix: bootstrap?.settings.filename_prefix ?? "Snip",
+      });
+      if (savedPath) {
+        showToast(`Saved to ${savedPath}`);
+      }
+    } catch (err) {
+      showToast(formatInvokeError(err, "Save failed"));
+    }
+  }, [bootstrap?.settings.export_scale, bootstrap?.settings.filename_prefix, captureMeta?.scale_factor, history.present, showToast, sourceImage]);
+
+  // Focus-aware keyboard shortcuts + Spacebar pan hold
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      const isEditingText =
+        target?.tagName === "INPUT" ||
+        target?.tagName === "TEXTAREA" ||
+        target?.isContentEditable;
+
+      if (isEditingText) return;
+
+      if (e.code === "Space" && !e.repeat) {
+        e.preventDefault();
+        setSpacePressed(true);
+        return;
+      }
+
+      const mod = e.metaKey || e.ctrlKey;
+      if (mod && e.key.toLowerCase() === "z" && !e.shiftKey) {
+        e.preventDefault();
+        setHistory((h) => undoHistory(h));
+      } else if (mod && e.key.toLowerCase() === "z" && e.shiftKey) {
+        e.preventDefault();
+        setHistory((h) => redoHistory(h));
+      } else if (mod && e.key.toLowerCase() === "c") {
+        e.preventDefault();
+        void handleCopyToClipboard();
+      } else if (mod && e.key.toLowerCase() === "s") {
+        e.preventDefault();
+        void handleSaveAs();
+      } else if (e.key === "Backspace" || e.key === "Delete") {
+        setHistory((h) => deleteSelectedAnnotation(h));
+      } else if (e.key.toLowerCase() === "v" && !mod) {
+        setActiveTool("select");
+      } else if (e.key === "0" && mod && sourceImage) {
+        e.preventDefault();
+        fitToStage(sourceImage.naturalWidth, sourceImage.naturalHeight);
+      }
+    };
+
+    const onKeyUp = (e: KeyboardEvent) => {
+      if (e.code === "Space") {
+        setSpacePressed(false);
+      }
+    };
+
+    window.addEventListener("keydown", onKeyDown);
+    window.addEventListener("keyup", onKeyUp);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("keyup", onKeyUp);
+    };
+  }, [fitToStage, handleCopyToClipboard, handleSaveAs, sourceImage]);
+
+  // Native non-passive wheel listener for smooth mouse-wheel / trackpad zoom
+  useEffect(() => {
+    const stage = stageRef.current;
+    if (!stage) return;
+    const onWheel = (e: WheelEvent) => {
+      if (!sourceImage) return;
+      e.preventDefault();
+      // Zoom smoothly on mouse wheel / pinch
+      const factor = e.deltaY < 0 ? 1.1 : 1 / 1.1;
+      setZoom((z) => {
+        const next = Math.max(0.15, Math.min(5, z * factor));
+        return Math.round(next * 100) / 100;
+      });
+    };
+    stage.addEventListener("wheel", onWheel, { passive: false });
+    return () => stage.removeEventListener("wheel", onWheel);
+  }, [sourceImage]);
+
+  const toCanvasPoint = (e: React.PointerEvent<HTMLCanvasElement>): Point => {
+    const canvas = canvasRef.current!;
+    const rect = canvas.getBoundingClientRect();
+    return {
+      x: Math.round(((e.clientX - rect.left) / rect.width) * canvas.width),
+      y: Math.round(((e.clientY - rect.top) / rect.height) * canvas.height),
+    };
+  };
+
+  const beginPan = (e: React.PointerEvent<HTMLElement>) => {
+    e.currentTarget.setPointerCapture(e.pointerId);
+    panOriginRef.current = {
+      client: { x: e.clientX, y: e.clientY },
+      startPan: pan,
+    };
+    setIsPanning(true);
+  };
+
+  const handleStagePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!sourceImage) return;
+    // Middle mouse button, Spacebar+drag, or Select tool on empty stage background pans
+    if (e.button === 1 || spacePressed || (activeTool === "select" && e.target === stageRef.current)) {
+      e.preventDefault();
+      beginPan(e);
+    }
+  };
+
+  const handleStagePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!panOriginRef.current) return;
+    const dx = e.clientX - panOriginRef.current.client.x;
+    const dy = e.clientY - panOriginRef.current.client.y;
+    setPan({
+      x: Math.round(panOriginRef.current.startPan.x + dx),
+      y: Math.round(panOriginRef.current.startPan.y + dy),
+    });
+  };
+
+  const handleStagePointerUp = () => {
+    if (panOriginRef.current) {
+      panOriginRef.current = null;
+      setIsPanning(false);
+    }
+  };
+
+  const handleCanvasPointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (!sourceImage) return;
+
+    // Middle click or Spacebar+click always pans the canvas
+    if (e.button === 1 || spacePressed) {
+      e.preventDefault();
+      beginPan(e);
+      return;
+    }
+
+    if (e.button !== 0) return;
+    const p = toCanvasPoint(e);
+    const hitRadius = Math.max(12, Math.round(14 / zoom));
+
+    if (activeTool === "select") {
+      // 1. Check resize handles on currently selected annotation first
+      if (history.selectedId) {
+        const selected = history.present.annotations.find((a) => a.id === history.selectedId);
+        if (selected) {
+          const handle = hitTestHandle(selected, p.x, p.y, hitRadius);
+          if (handle) {
+            e.currentTarget.setPointerCapture(e.pointerId);
+            interactRef.current = { mode: "resize", id: selected.id, handle, original: selected };
+            setLiveEdit(selected);
+            return;
+          }
+        }
+      }
+
+      // 2. Check if clicking any annotation to select & drag-move
+      const hit = [...history.present.annotations]
+        .reverse()
+        .find((a) => hitTestAnnotation(a, p.x, p.y, hitRadius));
+
+      if (hit) {
+        setHistory((h) => ({ ...h, selectedId: hit.id }));
+        e.currentTarget.setPointerCapture(e.pointerId);
+        interactRef.current = { mode: "move", id: hit.id, startPoint: p, original: hit };
+        setLiveEdit(hit);
+        return;
+      }
+
+      // 3. Clicked empty canvas in Select mode -> deselect and pan smoothly!
+      setHistory((h) => ({ ...h, selectedId: null }));
+      beginPan(e);
+      return;
+    }
+
+    if (activeTool === "step_badge") {
+      const step = nextStepBadgeNumber(history.present.annotations);
+      setHistory((h) =>
+        pushAnnotation(h, {
+          id: crypto.randomUUID(),
+          kind: "step_badge",
+          color: activeColor,
+          strokeWidth,
+          at: p,
+          step,
+          radius: Math.max(16, strokeWidth * 4),
+        }),
+      );
+      return;
+    }
+
+    if (activeTool === "text") {
+      setTextInput({ at: p, value: "" });
+      return;
+    }
+
+    e.currentTarget.setPointerCapture(e.pointerId);
+    dragOriginRef.current = p;
+
+    if (activeTool === "pen" || activeTool === "highlighter") {
+      setDraftAnnotation({
+        id: crypto.randomUUID(),
+        kind: activeTool,
+        color: activeColor,
+        strokeWidth,
+        points: [p],
+      });
+    }
+  };
+
+  const handleCanvasPointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (!sourceImage) return;
+
+    if (panOriginRef.current) {
+      const dx = e.clientX - panOriginRef.current.client.x;
+      const dy = e.clientY - panOriginRef.current.client.y;
+      setPan({
+        x: Math.round(panOriginRef.current.startPan.x + dx),
+        y: Math.round(panOriginRef.current.startPan.y + dy),
+      });
+      return;
+    }
+
+    const p = toCanvasPoint(e);
+
+    if (interactRef.current) {
+      if (interactRef.current.mode === "move") {
+        const dx = p.x - interactRef.current.startPoint.x;
+        const dy = p.y - interactRef.current.startPoint.y;
+        setLiveEdit(moveAnnotationBy(interactRef.current.original, dx, dy));
+      } else {
+        setLiveEdit(resizeAnnotationHandle(interactRef.current.original, interactRef.current.handle, p));
+      }
+      return;
+    }
+
+    const origin = dragOriginRef.current;
+    if (origin) {
+      if (activeTool === "crop") {
+        setDraftCrop(normalizeRect(origin.x, origin.y, p.x, p.y));
+        return;
+      }
+
+      if (activeTool === "pen" || activeTool === "highlighter") {
+        setDraftAnnotation((prev) =>
+          prev && (prev.kind === "pen" || prev.kind === "highlighter")
+            ? { ...prev, points: [...prev.points, p] }
+            : prev,
+        );
+        return;
+      }
+
+      const id = draftAnnotation?.id ?? crypto.randomUUID();
+      const rect = normalizeRect(origin.x, origin.y, p.x, p.y);
+
+      switch (activeTool) {
+        case "arrow":
+          setDraftAnnotation({ id, kind: "arrow", color: activeColor, strokeWidth, from: origin, to: p });
+          break;
+        case "rect":
+          setDraftAnnotation({ id, kind: "rect", color: activeColor, strokeWidth, rect });
+          break;
+        case "ellipse":
+          setDraftAnnotation({ id, kind: "ellipse", color: activeColor, strokeWidth, rect });
+          break;
+        case "redact":
+          setDraftAnnotation({ id, kind: "redact", color: "#0f172a", strokeWidth, rect });
+          break;
+        case "pixelate":
+          setDraftAnnotation({ id, kind: "pixelate", color: activeColor, strokeWidth, rect, blockSize: 16 });
+          break;
+        case "blur":
+          setDraftAnnotation({ id, kind: "blur", color: activeColor, strokeWidth, rect, radius: 14 });
+          break;
+      }
+      return;
+    }
+
+    // Hover cursor feedback in Select mode
+    if (spacePressed) {
+      setHoverCursor("grab");
+      return;
+    }
+    if (activeTool === "select") {
+      const hitRadius = Math.max(12, Math.round(14 / zoom));
+      if (history.selectedId) {
+        const selected = history.present.annotations.find((a) => a.id === history.selectedId);
+        if (selected) {
+          const handle = hitTestHandle(selected, p.x, p.y, hitRadius);
+          if (handle) {
+            setHoverCursor(handleCursor(handle));
+            return;
+          }
+        }
+      }
+      const hit = [...history.present.annotations]
+        .reverse()
+        .find((a) => hitTestAnnotation(a, p.x, p.y, hitRadius));
+      setHoverCursor(hit ? "move" : "grab");
+    } else {
+      setHoverCursor("crosshair");
+    }
+  };
+
+  const handleCanvasPointerUp = () => {
+    if (panOriginRef.current) {
+      panOriginRef.current = null;
+      setIsPanning(false);
+      return;
+    }
+    if (interactRef.current && liveEdit) {
+      const id = interactRef.current.id;
+      const committed = liveEdit;
+      interactRef.current = null;
+      setLiveEdit(null);
+      setHistory((h) => updateAnnotation(h, id, () => committed));
+      return;
+    }
+    interactRef.current = null;
+    setLiveEdit(null);
+
+    if (draftCrop) {
+      if (draftCrop.width >= 10 && draftCrop.height >= 10) {
+        setHistory((h) => applyCropRect(h, draftCrop));
+        setActiveTool("select");
+      }
+      setDraftCrop(null);
+    }
+    if (draftAnnotation) {
+      const placedTool = activeTool;
+      setHistory((h) => pushAnnotation(h, draftAnnotation));
+      setDraftAnnotation(null);
+      // Automatically switch to Select/Move after placing shapes/arrows/redactions so user can drag or resize immediately
+      if (AUTO_SELECT_AFTER_DRAW.has(placedTool)) {
+        setActiveTool("select");
+      }
+    }
+    dragOriginRef.current = null;
+  };
+
+  const commitTextInput = () => {
+    if (textInput && textInput.value.trim()) {
+      setHistory((h) =>
+        pushAnnotation(h, {
+          id: crypto.randomUUID(),
+          kind: "text",
+          color: activeColor,
+          strokeWidth,
+          at: textInput.at,
+          text: textInput.value.trim(),
+          fontSize: Math.max(18, strokeWidth * 5),
+        }),
+      );
+      setActiveTool("select");
+    }
+    setTextInput(null);
+  };
+
+  const handleColorPick = (hex: string) => {
+    setActiveColor(hex);
+    if (history.selectedId) {
+      const id = history.selectedId;
+      setHistory((h) => updateAnnotation(h, id, (ann) => ({ ...ann, color: hex })));
+    }
+  };
+
+  const handleStrokeChange = (nextWidth: number) => {
+    setStrokeWidth(nextWidth);
+    if (history.selectedId) {
+      const id = history.selectedId;
+      setHistory((h) => updateAnnotation(h, id, (ann) => ({ ...ann, strokeWidth: nextWidth })));
+    }
+  };
+
+  const handleOpenLocalImage = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const url = URL.createObjectURL(file);
+    loadImageFromUrl(url, { width: 0, height: 0, scale_factor: 1, display_id: 0 }, true);
+    e.target.value = "";
+  };
+
+  const handleStartRegionSnip = async () => {
+    try {
+      await invoke("start_region_snip");
+    } catch (err) {
+      showToast(formatInvokeError(err, "Region snip failed"));
+    }
+  };
+
+  const handleFullscreenSnip = async () => {
+    try {
+      await invoke("capture_fullscreen_snip", { displayId: null });
+    } catch (err) {
+      showToast(formatInvokeError(err, "Fullscreen snip failed"));
+    }
+  };
+
+  const handleSaveSettings = async (next: AppSettings) => {
+    const saved = await invoke<AppSettings>("save_settings", { settings: next });
+    setBootstrap((b) => (b ? { ...b, settings: saved } : b));
+    showToast("Settings saved");
+  };
+
+  const needsScreenPermission = bootstrap && !bootstrap.permissions.screen_recording;
+  const effectiveCursor = isPanning ? "grabbing" : spacePressed ? "grab" : hoverCursor;
+
+  return (
+    <div className="flex h-screen w-screen flex-col overflow-hidden bg-[var(--surface-bg)]">
+      {/* Top Action Bar */}
+      <header className="flex items-center justify-between gap-3 border-b border-[var(--border-subtle)] bg-[var(--surface-panel)] px-4 py-2.5">
+        <div className="flex items-center gap-2.5">
+          <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-slate-900 text-rose-500">
+            <span className="h-2.5 w-2.5 rounded-full bg-rose-500" />
+          </div>
+          <span className="text-sm font-semibold tracking-tight">LazyScreenRecorder</span>
+          <span className="rounded-md border border-[var(--border-subtle)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--text-muted)]">
+            Studio
+          </span>
+        </div>
+
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={handleStartRegionSnip}
+            className="inline-flex items-center gap-1.5 rounded-lg bg-rose-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-rose-500"
+          >
+            <Scissors className="h-3.5 w-3.5" />
+            New Snip
+          </button>
+          <button
+            type="button"
+            onClick={handleFullscreenSnip}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] px-2.5 py-1.5 text-xs font-medium hover:bg-black/5 dark:hover:bg-white/5"
+          >
+            <Monitor className="h-3.5 w-3.5" />
+            Full Screen
+          </button>
+          <button
+            type="button"
+            onClick={() => fileInputRef.current?.click()}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] px-2.5 py-1.5 text-xs font-medium hover:bg-black/5 dark:hover:bg-white/5"
+          >
+            <FolderOpen className="h-3.5 w-3.5" />
+            Open Image
+          </button>
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept="image/png,image/jpeg,image/webp"
+            onChange={handleOpenLocalImage}
+            className="hidden"
+          />
+
+          <div className="mx-1 h-5 w-px bg-[var(--border-subtle)]" />
+
+          <button
+            type="button"
+            disabled={!sourceImage}
+            onClick={handleCopyToClipboard}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] px-2.5 py-1.5 text-xs font-medium hover:bg-black/5 disabled:opacity-40 dark:hover:bg-white/5"
+          >
+            <Copy className="h-3.5 w-3.5" />
+            Copy
+          </button>
+          <button
+            type="button"
+            disabled={!sourceImage}
+            onClick={handleSaveAs}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] px-2.5 py-1.5 text-xs font-medium hover:bg-black/5 disabled:opacity-40 dark:hover:bg-white/5"
+          >
+            <Save className="h-3.5 w-3.5" />
+            Save As
+          </button>
+          <button
+            type="button"
+            onClick={() => setSettingsOpen(true)}
+            aria-label="Open Settings"
+            className="rounded-lg border border-[var(--border-subtle)] p-1.5 hover:bg-black/5 dark:hover:bg-white/5"
+          >
+            <Settings className="h-4 w-4" />
+          </button>
+        </div>
+      </header>
+
+      {/* Permissions Onboarding Banner */}
+      {needsScreenPermission && (
+        <div className="flex items-center justify-between gap-3 border-b border-amber-500/30 bg-amber-500/10 px-4 py-2 text-xs">
+          <div className="flex items-center gap-2">
+            <AlertTriangle className="h-4 w-4 shrink-0 text-amber-500" />
+            <span>
+              <strong>Screen Recording permission required:</strong> {bootstrap.permissions.note}
+            </span>
+          </div>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => void invoke("open_permission_settings", { kind: "screen" })}
+              className="rounded-md bg-amber-600 px-2.5 py-1 font-medium text-white hover:bg-amber-500"
+            >
+              Open System Settings
+            </button>
+            <button
+              type="button"
+              onClick={() => void refreshBootstrap()}
+              className="inline-flex items-center gap-1 rounded-md border border-amber-500/40 px-2 py-1 font-medium hover:bg-amber-500/15"
+            >
+              <RefreshCw className="h-3 w-3" />
+              Re-check
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Hotkey Conflict Banner */}
+      {bootstrap?.hotkey_warning && (
+        <div className="flex items-center justify-between border-b border-rose-500/30 bg-rose-500/10 px-4 py-1.5 text-xs text-rose-600 dark:text-rose-300">
+          <span>{bootstrap.hotkey_warning}</span>
+          <button
+            type="button"
+            onClick={() => setSettingsOpen(true)}
+            className="underline hover:opacity-80"
+          >
+            Remap in Settings
+          </button>
+        </div>
+      )}
+
+      {/* Main Studio Body */}
+      <div className="flex min-h-0 flex-1">
+        {/* Left Annotation Tool Rail */}
+        <aside className="flex w-14 flex-col items-center gap-1 border-r border-[var(--border-subtle)] bg-[var(--surface-panel)] py-3">
+          {TOOLS.map(({ id, label, icon: Icon }) => {
+            const active = activeTool === id;
+            return (
+              <button
+                key={id}
+                type="button"
+                title={label}
+                aria-label={label}
+                aria-pressed={active}
+                onClick={() => setActiveTool(id)}
+                className={`flex h-9 w-9 items-center justify-center rounded-lg transition ${
+                  active
+                    ? "bg-rose-600 text-white shadow-sm"
+                    : "text-[var(--text-muted)] hover:bg-black/5 hover:text-[var(--text-primary)] dark:hover:bg-white/10"
+                }`}
+              >
+                <Icon className="h-4 w-4" />
+              </button>
+            );
+          })}
+
+          <div className="my-2 h-px w-7 bg-[var(--border-subtle)]" />
+
+          <button
+            type="button"
+            title="Undo (Cmd+Z)"
+            aria-label="Undo"
+            disabled={history.past.length === 0}
+            onClick={() => setHistory((h) => undoHistory(h))}
+            className="flex h-9 w-9 items-center justify-center rounded-lg text-[var(--text-muted)] hover:bg-black/5 disabled:opacity-30 dark:hover:bg-white/10"
+          >
+            <Undo2 className="h-4 w-4" />
+          </button>
+          <button
+            type="button"
+            title="Redo (Cmd+Shift+Z)"
+            aria-label="Redo"
+            disabled={history.future.length === 0}
+            onClick={() => setHistory((h) => redoHistory(h))}
+            className="flex h-9 w-9 items-center justify-center rounded-lg text-[var(--text-muted)] hover:bg-black/5 disabled:opacity-30 dark:hover:bg-white/10"
+          >
+            <Redo2 className="h-4 w-4" />
+          </button>
+          <button
+            type="button"
+            title="Clear Annotations"
+            aria-label="Clear Annotations"
+            disabled={history.present.annotations.length === 0 && !history.present.cropRect}
+            onClick={() => setHistory((h) => clearAllAnnotations(h))}
+            className="flex h-9 w-9 items-center justify-center rounded-lg text-[var(--text-muted)] hover:bg-black/5 disabled:opacity-30 dark:hover:bg-white/10"
+          >
+            <Trash2 className="h-4 w-4" />
+          </button>
+        </aside>
+
+        {/* Center Spacious Canvas Stage (Wheel Zoom + Smooth Pan) */}
+        <main
+          ref={stageRef}
+          onPointerDown={handleStagePointerDown}
+          onPointerMove={handleStagePointerMove}
+          onPointerUp={handleStagePointerUp}
+          style={{ cursor: sourceImage ? (isPanning ? "grabbing" : spacePressed || activeTool === "select" ? "grab" : "default") : "default" }}
+          className="relative flex min-w-0 flex-1 select-none items-center justify-center overflow-hidden bg-[var(--surface-stage)] p-8"
+        >
+          {sourceImage ? (
+            <div
+              className="relative inline-block shadow-2xl ring-1 ring-black/20"
+              style={{
+                transform: `translate3d(${pan.x}px, ${pan.y}px, 0)`,
+              }}
+            >
+              <canvas
+                ref={canvasRef}
+                onPointerDown={handleCanvasPointerDown}
+                onPointerMove={handleCanvasPointerMove}
+                onPointerUp={handleCanvasPointerUp}
+                style={{
+                  width: Math.round(sourceImage.naturalWidth * zoom),
+                  height: Math.round(sourceImage.naturalHeight * zoom),
+                  cursor: effectiveCursor,
+                }}
+              />
+
+              {textInput && (
+                <input
+                  type="text"
+                  autoFocus
+                  placeholder="Type callout, Enter to place…"
+                  value={textInput.value}
+                  onChange={(e) => setTextInput({ ...textInput, value: e.target.value })}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") commitTextInput();
+                    if (e.key === "Escape") setTextInput(null);
+                  }}
+                  onBlur={commitTextInput}
+                  style={{
+                    left: textInput.at.x * zoom,
+                    top: textInput.at.y * zoom,
+                  }}
+                  className="absolute z-10 min-w-44 rounded-md border border-rose-500 bg-slate-950/95 px-2.5 py-1 text-sm text-white shadow-lg"
+                />
+              )}
+            </div>
+          ) : (
+            <div className="flex max-w-md flex-col items-center gap-4 rounded-2xl border border-dashed border-[var(--border-subtle)] bg-[var(--surface-panel)] p-10 text-center shadow-sm">
+              <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-rose-600/15 text-rose-500">
+                <Scissors className="h-6 w-6" />
+              </div>
+              <div className="space-y-1">
+                <h2 className="text-base font-semibold">Ready for your next snip</h2>
+                <p className="text-xs leading-relaxed text-[var(--text-muted)]">
+                  Press{" "}
+                  <kbd className="rounded border border-[var(--border-subtle)] px-1.5 py-0.5 font-mono text-[11px]">
+                    {bootstrap?.settings.snip_hotkey ?? "Cmd+Option+S"}
+                  </kbd>{" "}
+                  anywhere, click <strong>New Snip</strong>, or open an existing image to start annotating.
+                </p>
+              </div>
+              <div className="flex items-center gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={handleStartRegionSnip}
+                  className="rounded-lg bg-rose-600 px-4 py-2 text-xs font-medium text-white hover:bg-rose-500"
+                >
+                  Snip Region
+                </button>
+                <button
+                  type="button"
+                  onClick={() => fileInputRef.current?.click()}
+                  className="rounded-lg border border-[var(--border-subtle)] px-4 py-2 text-xs font-medium hover:bg-black/5 dark:hover:bg-white/5"
+                >
+                  Open Image
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* Bottom-right Zoom & Pan Pill */}
+          {sourceImage && (
+            <div className="fixed bottom-4 right-64 flex items-center gap-1 rounded-lg bg-slate-950/90 px-2 py-1 text-xs text-slate-200 shadow-lg ring-1 ring-white/15">
+              <button
+                type="button"
+                aria-label="Zoom out"
+                onClick={() => setZoom((z) => Math.max(0.15, Math.round((z - 0.15) * 100) / 100))}
+                className="rounded p-1 hover:bg-white/10"
+              >
+                <ZoomOut className="h-3.5 w-3.5" />
+              </button>
+              <span className="w-11 text-center font-mono text-[11px]">{Math.round(zoom * 100)}%</span>
+              <button
+                type="button"
+                aria-label="Zoom in"
+                onClick={() => setZoom((z) => Math.min(5, Math.round((z + 0.15) * 100) / 100))}
+                className="rounded p-1 hover:bg-white/10"
+              >
+                <ZoomIn className="h-3.5 w-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => fitToStage(sourceImage.naturalWidth, sourceImage.naturalHeight)}
+                className="ml-1 rounded px-1.5 py-0.5 text-[11px] hover:bg-white/10"
+              >
+                Fit
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setZoom(1);
+                  setPan({ x: 0, y: 0 });
+                }}
+                className="rounded px-1.5 py-0.5 text-[11px] hover:bg-white/10"
+              >
+                100%
+              </button>
+            </div>
+          )}
+        </main>
+
+        {/* Right Properties Inspector */}
+        <aside className="flex w-56 flex-col gap-5 border-l border-[var(--border-subtle)] bg-[var(--surface-panel)] p-4 text-xs">
+          <div className="space-y-2">
+            <div className="font-semibold uppercase tracking-wider text-[10px] text-[var(--text-muted)]">
+              Color
+            </div>
+            <div className="flex flex-wrap gap-2">
+              {COLOR_SWATCHES.map((hex) => (
+                <button
+                  key={hex}
+                  type="button"
+                  aria-label={`Color ${hex}`}
+                  onClick={() => handleColorPick(hex)}
+                  style={{ backgroundColor: hex }}
+                  className={`h-6 w-6 rounded-full border border-black/20 transition ${
+                    activeColor === hex ? "scale-110 ring-2 ring-rose-500 ring-offset-2 ring-offset-[var(--surface-panel)]" : ""
+                  }`}
+                />
+              ))}
+            </div>
+          </div>
+
+          <div className="space-y-2">
+            <div className="flex items-center justify-between">
+              <span className="font-semibold uppercase tracking-wider text-[10px] text-[var(--text-muted)]">
+                Stroke / Size
+              </span>
+              <span className="font-mono">{strokeWidth}px</span>
+            </div>
+            <input
+              type="range"
+              min={2}
+              max={14}
+              value={strokeWidth}
+              onChange={(e) => handleStrokeChange(Number(e.target.value))}
+              className="w-full"
+            />
+          </div>
+
+          <div className="space-y-1.5 border-t border-[var(--border-subtle)] pt-4">
+            <div className="font-semibold uppercase tracking-wider text-[10px] text-[var(--text-muted)]">
+              Capture Info
+            </div>
+            {sourceImage ? (
+              <div className="space-y-1 font-mono text-[11px] text-[var(--text-muted)]">
+                <div>
+                  Size: {sourceImage.naturalWidth} × {sourceImage.naturalHeight} px
+                </div>
+                <div>Scale: {captureMeta?.scale_factor ?? 1}×</div>
+                <div>Items: {history.present.annotations.length}</div>
+                {history.present.cropRect && (
+                  <div className="flex items-center justify-between pt-1">
+                    <span>
+                      Crop: {history.present.cropRect.width}×{history.present.cropRect.height}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setHistory((h) => applyCropRect(h, null))}
+                      className="text-rose-500 underline"
+                    >
+                      Reset
+                    </button>
+                  </div>
+                )}
+              </div>
+            ) : (
+              <div className="text-[var(--text-muted)]">No capture loaded</div>
+            )}
+          </div>
+
+          <div className="space-y-1 border-t border-[var(--border-subtle)] pt-3 text-[11px] text-[var(--text-muted)]">
+            <div>Scroll wheel: Zoom</div>
+            <div>Space + drag / Select empty: Pan</div>
+            <div>Drag handles: Resize selected</div>
+          </div>
+
+          <div className="mt-auto space-y-1 border-t border-[var(--border-subtle)] pt-3 text-[11px] text-[var(--text-muted)]">
+            <div className="font-medium text-[var(--text-primary)]">Hardware Pipeline</div>
+            <div>{bootstrap?.encoders[0]?.display_name ?? "Probing…"}</div>
+            <div>Displays detected: {bootstrap?.displays.length ?? 0}</div>
+          </div>
+        </aside>
+      </div>
+
+      {/* 3s Auto-Dismiss Toast */}
+      {toast && (
+        <div
+          role="status"
+          className="fixed bottom-4 left-1/2 z-50 -translate-x-1/2 rounded-lg bg-slate-950 px-4 py-2 text-xs font-medium text-slate-100 shadow-xl ring-1 ring-white/15"
+        >
+          {toast}
+        </div>
+      )}
+
+      {bootstrap && (
+        <SettingsDialog
+          open={settingsOpen}
+          settings={bootstrap.settings}
+          onClose={() => setSettingsOpen(false)}
+          onSave={handleSaveSettings}
+        />
+      )}
+    </div>
+  );
+}
