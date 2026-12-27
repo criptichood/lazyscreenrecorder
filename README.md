@@ -24,7 +24,7 @@ Built with Rust, Tauri v2, React 19, TypeScript, and a ScreenCaptureKit / VideoT
 - **macOS 13+** is the working, feature-complete target: Snip capture and annotation, Screen Recorder, Dual-Mode recording, audio export, review/export workspace, Settings, global shortcuts, and Quick Actions are implemented.
 - **Windows and Linux desktop builds** compile in CI, but their native capture/recording backends are still stubs. They return “not yet implemented” errors for display capture and recording. The headless CLI `--synthetic` mode works for permission-free CI/testing.
 - **No AI features are implemented.** The “AI Cuts / Smart Cuts” controls visible in the Review Workspace timeline are non-functional UI placeholders. There is no AI model, API integration, transcript analysis, or automatic editing in the app.
-- **Local MCP control is implemented and off by default.** Settings → MCP lets you enable it, create/rotate/revoke scoped tokens, approve local clients, and view/clear the audit log. MCP uses only a local Unix socket (no network port) and the bundled signed `lsr-mcp` bridge, resets off on every launch, and marks agent-controlled recordings visibly; see `docs/MCP_PLAN.md` for the security model and setup contract. Windows/Linux MCP transport remains unimplemented and fails closed.
+- **Local MCP control is implemented on macOS and off by default.** Settings → MCP lets you enable it, create/rotate/revoke scoped tokens, approve local clients, and view/clear the audit log. MCP uses only a local Unix socket (no network port) and the bundled signed `lsr-mcp` bridge, resets off on every launch, and marks agent-controlled recordings visibly; see [Local MCP Control](#local-mcp-control-macos-opt-in) and `docs/MCP_PLAN.md`. Windows/Linux MCP transport remains unimplemented and fails closed, and ad-hoc signed macOS builds cannot use MCP because peer signature verification requires a stable signing certificate.
 - **Releases are tag-driven.** The Build & Release workflow only creates a GitHub Release when a `v*` tag is pushed (for example `v0.3.2`). A normal commit push runs CI but does **not** run the release packaging workflow. Manual `workflow_dispatch` runs produce downloadable build artifacts without publishing a release.
 
 ---
@@ -88,6 +88,7 @@ Settings is a tabbed dialog:
 
 - **General** — filename prefix, default save folder, export scale, export format and compression quality, auto-copy snip to clipboard, hide Studio when recording, separate audio format, encoder preference, and About/version information.
 - **Shortcuts** — configurable global shortcuts with clear descriptions, click-to-record key capture, reset-to-default, conflict validation, and a reference list of Snip editor shortcuts.
+- **MCP** — local-only enable switch (off by default and reset every launch), connection status, scoped token creation with one-time reveal and copyable client config, token rotate/revoke, pending connection approval, kill switch/stop agent actions, and the bounded audit log viewer.
 
 Default global shortcuts:
 
@@ -100,7 +101,7 @@ Default global shortcuts:
 - Shortcut changes are registered immediately after **Save Settings**; conflicts are reported in a warning banner with a direct link back to Settings → Shortcuts.
 - **Quick Record Region** switches to the Screen Recorder workspace, opens the region frame picker, and starts the countdown/recording flow for the selected area.
 - **Quick Actions Menu** opens a compact centered popup with: Snip a Region, Capture Full Screen, Quick Record Region, Open LazyScreenRecorder, and Settings.
-- The **menu bar tray** includes New Region Snip, Full Screen Snip, Quick Record Region, Quick Actions Menu, Open LazyScreenRecorder, and Quit.
+- The **menu bar tray** includes New Region Snip, Full Screen Snip, Quick Record Region, Quick Actions Menu, Open LazyScreenRecorder, Quit, plus live MCP status/actions when MCP is enabled: disable MCP / stop agent sessions, stop agent recording, and open MCP Settings.
 
 ---
 
@@ -132,6 +133,58 @@ The Rust workspace (`lsr-core`, `lsr-capture`, `lsr-media`, `lsr-cli`) is compil
 > ```
 >
 > Click **Open System Settings** in the app banner, enable **Screen & System Audio Recording** (and **Microphone** when prompted), then quit and reopen the app.
+
+---
+
+## Local MCP Control (macOS, opt-in)
+
+LazyScreenRecorder can act as a local-only Model Context Protocol server so an explicitly approved MCP client (coding agent, QA assistant, demo workflow) can inspect displays/windows and take staged screenshots or recordings. **No internet, LAN, TCP, or localhost HTTP port is opened.** The app starts with MCP disabled after every launch and opens a user-only Unix socket only while you have enabled it.
+
+### Setup
+
+1. Open **Settings → MCP** and turn on **Enable local MCP**. The status row shows when the app is waiting for a client, waiting for approval, connected, or running an agent recording.
+2. Click **Create token**, choose a label, allowed scopes (`metadata`, `screenshot`, `record_screen`, `record_audio`, `manage_recordings`), and expiry. `record_audio` is off by default. Copy the token and the generated MCP client config snippet before closing the reveal card — the token is shown only once.
+3. Point your MCP client at the bundled signed stdio bridge. For example, using the preferred private token file:
+   - Save the token to a file owned by you with mode `0600`, for example `~/Library/Application Support/LazyScreenRecorder/agent-token`.
+   - Add this server entry to your MCP client config:
+
+```json
+{
+  "mcpServers": {
+    "lazyscreenrecorder": {
+      "command": "/Applications/LazyScreenRecorder.app/Contents/MacOS/lsr-mcp",
+      "env": {
+        "LSR_MCP_TOKEN_FILE": "/Users/<you>/Library/Application Support/LazyScreenRecorder/agent-token"
+      }
+    }
+  }
+}
+```
+
+   You can alternatively set `LSR_MCP_TOKEN` in the client environment (as in the generated snippet); keep that config private and never commit or paste the token into untrusted chats. The bridge rejects group/world-readable, symlinked, non-owner, oversized, or malformed token files and never accepts tokens in argv.
+4. Start your MCP client (or reconnect the server). On first use of a token, LazyScreenRecorder brings up an approval dialog showing the token label, bridge path, signing identifier/designated requirement, parent MCP client process, and PID/UID. Approve only if you started that client. Approval binds the token to that bridge and parent client; if either changes, connections are rejected until you rotate the token and re-approve.
+5. Available tools are filtered by the token scopes and enforced again on the app side:
+   - `get_status`, `list_displays`, `list_windows`, `list_audio_inputs`, `get_recording_state`
+   - `take_screenshot` (display, window via native ScreenCaptureKit, or region; returns image content plus a staged PNG path)
+   - `start_recording`, `stop_recording`, `cancel_recording`, `list_staged_recordings` (agent-owned recordings only; user recordings cannot be hijacked)
+
+Agent-initiated screenshots show a visible toast; agent recording pills display an **Agent** badge (and the Recorder banner says **Agent controlled**). The user can stop an agent recording from the pill, tray, or Settings → MCP. MCP never selects browser tabs; use browser automation to select a tab, then capture its window/display/region. MCP does not save/export files to user-chosen folders; results stay in LazyScreenRecorder staging and the user saves via the app UI.
+
+### Revocation and kill switch
+
+- **Settings → MCP → Disable MCP / Stop Agent Sessions** and the tray **Disable MCP / Stop Agent Sessions** action immediately close all connections, remove the Unix socket, cancel pending approvals, stop agent-owned recordings, and purge session tokens.
+- **Rotate** invalidates the old token and closes its sessions; **Revoke** / **Revoke all** close matching sessions and cancel agent work. Revocation/disable/quitting also stops active agent recordings safely (staged files remain recoverable unless the agent explicitly called `cancel_recording`).
+- MCP resets to disabled on every app launch. Session-scoped tokens are memory-only; persistent tokens are stored only as salted SHA-256 verifiers in `~/Library/Application Support/LazyScreenRecorder/mcp_tokens.json` (private directory/file permissions, optional 1h/8h/24h TTL).
+- The **Recent Agent Activity** audit log is a bounded local ring buffer (256 entries) containing timestamps, token label, tool/action, target summary, and outcome — never raw screenshots, audio, or token values. It can be viewed and cleared in Settings → MCP.
+
+### Security boundaries
+
+- Transport is a Unix domain socket at `~/Library/Application Support/LazyScreenRecorder/mcp.sock` (`0700` directory, `0600` socket) plus stdio between the MCP client and the bundled bridge. Stale sockets are cleaned on startup/disable/quit. No network listener or network-capable dependency is added for MCP.
+- The app verifies the connecting process is the same user, is the bundled `lsr-mcp` executable, has a valid macOS code signature, uses signing identifier `lsr-mcp`, and is signed by the same certificate as the app (parent client identity is recorded for approval binding). Unsigned, modified, or unexpected bridge binaries are rejected; Windows/Linux and ad-hoc signed builds fail closed for MCP.
+- The bridge reads only `LSR_MCP_TOKEN_FILE` (preferred) or `LSR_MCP_TOKEN`; it never logs or passes the token in argv. The app processes strict, size-limited JSON-RPC frames with per-token scopes, rate limits, timeouts, bounded connections, and one active recording at a time.
+- MCP cannot access arbitrary filesystem paths, launch processes, open network connections, or control browser tabs. Every staged file path is canonicalized and restricted to LazyScreenRecorder's staging directory.
+
+Troubleshooting: if the bridge prints “MCP is disabled in LazyScreenRecorder.” enable local MCP in Settings → MCP. “LazyScreenRecorder is not running or local MCP is disabled.” means the app is closed/socket is unavailable. If approval is pending, bring the app to the front and approve or deny the dialog.
 
 ---
 
@@ -172,7 +225,7 @@ Build outputs:
 - macOS app bundle: `apps/desktop/src-tauri/target/release/bundle/macos/LazyScreenRecorder.app`
 - macOS DMG: `dist/LazyScreenRecorder-<version>-<arch>.dmg`
 
-The macOS packaging script compiles `crates/media/native/macos_recorder.swift` and `crates/capture/native/macos_capture.swift` into the app bundle’s `Contents/MacOS/lsr-macos-recorder` and `Contents/MacOS/lsr-macos-capture`, and builds the `lsr-mcp` bridge into `Contents/MacOS/lsr-mcp`, before signing the whole bundle. At runtime the app prefers those bundled helpers; development capture runs can fall back to compiling/caching them under `~/Library/Caches/LazyScreenRecorder/bin/`. The MCP bridge is not yet user-configurable because the Settings UI and setup docs arrive in later MCP phases.
+The macOS packaging script compiles `crates/media/native/macos_recorder.swift` and `crates/capture/native/macos_capture.swift` into the app bundle’s `Contents/MacOS/lsr-macos-recorder` and `Contents/MacOS/lsr-macos-capture`, and builds the `lsr-mcp` bridge into `Contents/MacOS/lsr-mcp`, before signing. `scripts/sign-macos-app.sh` signs each nested executable with its expected identifier under hardened runtime, signs the app bundle, then verifies the deep-strict signature, identifiers, runtime flag, absence of debug/library-validation entitlements, and matching signing certificate/designated requirement across the app and nested helpers/bridge. Release builds execute only these verified bundled helpers and fail if one is missing or invalid; debug/development builds may still compile and cache helpers under `~/Library/Caches/LazyScreenRecorder/bin/`. `scripts/package-macos.sh` can optionally notarize and staple the DMG when `NOTARY_PROFILE` or `APPLE_ID` + `APPLE_TEAM_ID` + `APPLE_APP_PASSWORD` are provided (skipped for ad-hoc signing or when unset).
 
 On macOS, local builds are signed by `scripts/sign-macos-app.sh` with the local `LazyScreenRecorder Local` identity created by `scripts/ensure-dev-signing.sh`; its keychain password is stored in `~/Library/Caches/LazyScreenRecorder/signing-keychain.pass`. Override with `DEV_SIGN_IDENTITY="Your Identity"`, or pass `SIGN_IDENTITY=-` to sign ad-hoc (as CI does).
 
@@ -219,7 +272,7 @@ Pushing that tag triggers `.github/workflows/build.yml`, builds all platform ins
 
 - Windows/Linux capture, recording, and dual export backends are not implemented yet (UI and build scaffolding exist).
 - No AI functionality, Smart Cuts, transcription, or automatic editing is implemented; timeline edit controls are placeholders.
-- No MCP server/client integration is implemented.
+- MCP is macOS-only and local-only; Windows/Linux MCP transport is not implemented. MCP cannot select browser tabs, and it does not expose direct save/export or arbitrary file operations. CI macOS DMGs are ad-hoc signed, so MCP peer verification fails closed on those builds (a stable signing certificate is required); helper execution still verifies bundled signatures.
 - CI macOS DMGs are ad-hoc signed and not notarized, so macOS TCC permissions must be re-granted after installing a new CI build unless the workflow is configured with a stable signing identity.
 - Auto-update is not implemented.
 - `IMPLEMENTATION_PLAN.md` and `docs/AUDIT_PLAN.md` are historical planning/audit documents and may be stale; trust the current source and configuration.

@@ -23,7 +23,7 @@ use crate::{
     RecordingPhase, RecordingTelemetry, StagingManager,
 };
 
-#[cfg(target_os = "macos")]
+#[cfg(all(target_os = "macos", debug_assertions))]
 const SWIFT_SOURCE: &str = include_str!("../native/macos_recorder.swift");
 
 /// Persistent log for the most recent recorder helper session (stderr + session config).
@@ -35,20 +35,42 @@ pub fn recorder_log_path() -> PathBuf {
         .join("recorder_last.log")
 }
 
-/// Ensure the native macOS ScreenCaptureKit + VideoToolbox helper binary is compiled and cached.
+/// Ensure the native macOS ScreenCaptureKit + VideoToolbox helper binary is available.
 #[cfg(target_os = "macos")]
 pub fn ensure_helper_binary() -> Result<PathBuf, MediaError> {
-    // 1. Check alongside current executable (bundled inside LazyScreenRecorder.app/Contents/MacOS/)
     if let Ok(exe) = std::env::current_exe() {
         if let Some(dir) = exe.parent() {
             let bundled = dir.join("lsr-macos-recorder");
             if bundled.is_file() {
+                lsr_core::macos_code_sign::verify_bundled_executable(
+                    &bundled,
+                    "lsr-macos-recorder",
+                )
+                .map_err(|message| {
+                    MediaError::Encoder(format!(
+                        "The bundled macOS recorder helper is invalid: {message}"
+                    ))
+                })?;
                 return Ok(bundled);
             }
         }
     }
 
-    // 2. Compile & cache in ~/Library/Caches/LazyScreenRecorder/bin/ (FNV-1a content hash + atomic rename)
+    #[cfg(debug_assertions)]
+    {
+        return compile_dev_helper();
+    }
+
+    #[cfg(not(debug_assertions))]
+    {
+        Err(MediaError::Encoder(
+            "The bundled macOS recorder helper is missing. Reinstall LazyScreenRecorder.".into(),
+        ))
+    }
+}
+
+#[cfg(all(target_os = "macos", debug_assertions))]
+fn compile_dev_helper() -> Result<PathBuf, MediaError> {
     let cache_base = dirs::cache_dir()
         .unwrap_or_else(std::env::temp_dir)
         .join("LazyScreenRecorder")
@@ -102,8 +124,7 @@ pub fn ensure_helper_binary() -> Result<PathBuf, MediaError> {
         )));
     }
 
-    // Atomic publish into cache (if another thread won the race, discard our temp binary)
-    if let Err(_) = std::fs::rename(&tmp_bin_path, &bin_path) {
+    if std::fs::rename(&tmp_bin_path, &bin_path).is_err() {
         let _ = std::fs::remove_file(&tmp_bin_path);
         if !bin_path.is_file() {
             return Err(MediaError::Encoder(

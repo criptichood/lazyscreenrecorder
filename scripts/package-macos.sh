@@ -68,3 +68,21 @@ DMG="$OUT_DIR/LazyScreenRecorder-${VERSION}-${ARCH_LABEL}.dmg"
 rm -f "$DMG"
 hdiutil create -volname "LazyScreenRecorder" -srcfolder "$STAGING" -ov -format UDZO "$DMG"
 echo "Created $DMG"
+
+if [[ "${SIGN_IDENTITY:-}" != "-" ]] && { [[ -n "${NOTARY_PROFILE:-}" ]] || { [[ -n "${APPLE_ID:-}" ]] && [[ -n "${APPLE_TEAM_ID:-}" ]] && [[ -n "${APPLE_APP_PASSWORD:-}" ]]; }; }; then
+  echo "Submitting $DMG for notarization..."
+  if [[ -n "${NOTARY_PROFILE:-}" ]]; then
+    xcrun notarytool submit "$DMG" --keychain-profile "$NOTARY_PROFILE" --wait
+  else
+    xcrun notarytool submit "$DMG" \
+      --apple-id "$APPLE_ID" \
+      --team-id "$APPLE_TEAM_ID" \
+      --password "$APPLE_APP_PASSWORD" \
+      --wait
+  fi
+  xcrun stapler staple "$DMG"
+  xcrun stapler validate "$DMG"
+  echo "Notarized and stapled $DMG"
+else
+  echo "Skipping notarization (set NOTARY_PROFILE or APPLE_ID/APPLE_TEAM_ID/APPLE_APP_PASSWORD to enable)."
+fi

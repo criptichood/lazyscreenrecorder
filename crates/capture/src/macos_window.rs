@@ -6,6 +6,7 @@ use serde::Deserialize;
 
 use crate::{CaptureError, CaptureFrame};
 
+#[cfg(debug_assertions)]
 const SWIFT_SOURCE: &str = include_str!("../native/macos_capture.swift");
 static WINDOW_CAPTURE_SEQ: AtomicU64 = AtomicU64::new(1);
 
@@ -16,6 +17,7 @@ struct WindowCaptureMetadata {
     scale_factor: f64,
 }
 
+#[cfg(debug_assertions)]
 fn source_hash(source: &str) -> u64 {
     let mut hash: u64 = 0xcbf29ce484222325;
     for &byte in source.as_bytes() {
@@ -30,11 +32,36 @@ fn ensure_helper_binary() -> Result<PathBuf, CaptureError> {
         if let Some(dir) = exe.parent() {
             let bundled = dir.join("lsr-macos-capture");
             if bundled.is_file() {
+                lsr_core::macos_code_sign::verify_bundled_executable(
+                    &bundled,
+                    "lsr-macos-capture",
+                )
+                .map_err(|message| {
+                    CaptureError::Backend(format!(
+                        "The bundled macOS window capture helper is invalid: {message}"
+                    ))
+                })?;
                 return Ok(bundled);
             }
         }
     }
 
+    #[cfg(debug_assertions)]
+    {
+        return compile_dev_helper();
+    }
+
+    #[cfg(not(debug_assertions))]
+    {
+        Err(CaptureError::Backend(
+            "The bundled macOS window capture helper is missing. Reinstall LazyScreenRecorder."
+                .into(),
+        ))
+    }
+}
+
+#[cfg(debug_assertions)]
+fn compile_dev_helper() -> Result<PathBuf, CaptureError> {
     let cache_base = dirs::cache_dir()
         .unwrap_or_else(std::env::temp_dir)
         .join("LazyScreenRecorder")

@@ -1,4 +1,6 @@
 pub mod geometry;
+#[cfg(target_os = "macos")]
+pub mod macos_code_sign;
 pub mod presets;
 pub mod settings;
 
