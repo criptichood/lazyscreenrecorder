@@ -1,6 +1,6 @@
 # LazyScreenRecorder MCP Plan
 
-Status: **Planned, not implemented.** LazyScreenRecorder currently has no MCP server, MCP client integration, or agent control endpoint. The README statements that no MCP functionality is implemented remain accurate until Phase 1 ships.
+Status: **Phase 1A implemented; Phases 1B–1F planned.** The security/protocol core exists in `crates/mcp` and the app runtime holds a default-off token runtime, but LazyScreenRecorder still has no MCP server, bridge binary, UI, or agent control endpoint. The README statements that no MCP functionality is implemented remain accurate until Phase 1 ships.
 
 This document is the implementation and security contract for adding **opt-in local MCP control** to LazyScreenRecorder, plus the boundary for later MCP-related features.
 
@@ -328,7 +328,7 @@ Phase 1 excludes direct save/export/file operations. The user saves via the app 
 
 ## 8. Implementation Work Breakdown
 
-### Phase 1A — Design/contract lock
+### Phase 1A — Design/contract lock (implemented)
 
 - Finalize this plan and token/scope names.
 - Add settings schema fields (all default-safe, backward-compatible `#[serde(default)]`):
@@ -336,6 +336,8 @@ Phase 1 excludes direct save/export/file operations. The user saves via the app 
   - MCP token metadata storage separate from general settings (hashed verifier + labels/scopes/expiry/approval binding) with secure storage/permissions.
 - Define IPC framing/schema version and MCP tool JSON schemas.
 - Document bridge/client installation and threat boundaries.
+
+Implemented in `crates/mcp`: strict protocol schemas and framing, token generation/hash/zeroize/constant-time verification, private hashed token store, peer approval binding contract, and default-off runtime. See Phase 1A Implementation Snapshot below for the locked values.
 
 ### Phase 1B — Capture target capability
 
@@ -420,3 +422,35 @@ Unless the user overrides before implementation:
 - Audio capture off by default for agent-started recordings; requires explicit scope + TCC.
 - Screenshots/recordings return staged paths under LazyScreenRecorder staging only; saving/export remains user-driven in Phase 1.
 - MCP implementation starts only after this plan is accepted; Windows/Linux capture remains stub-only consistent with platform support.
+
+---
+
+## 12. Phase 1A Implementation Snapshot
+
+Locked contract values now live in `crates/mcp` (package `lsr-mcp`, library `lsr_mcp`):
+
+- **Protocol**: `IPC_PROTOCOL_VERSION = 1`; frames are 4-byte big-endian length prefix + JSON payload; maximum message size 256 KiB; request IDs are 1–128 ASCII characters from `[A-Za-z0-9._:-]`.
+- **Strict schemas**: IPC envelope, per-tool argument structs, token store, and scope objects reject unknown fields. Tool scope mapping is fixed: `metadata` for status/displays/windows/audio inputs/recording state, `screenshot` for screenshots, `record_screen` for starting recordings, `manage_recordings` for stop/cancel/list staged.
+- **Bounds**: region dimensions must be nonzero and at most 16,384; countdown at most 10 seconds; recording duration 1–1,800 seconds (default 300); microphone device IDs are length/control-character checked.
+- **Token format**: `lsrmcp_` + 64 lowercase hex characters from 32 OS-CSPRNG bytes. Tokens are stored as salted SHA-256 verifiers (16-byte random salt) with constant-time comparison; cleartext tokens are never persisted or logged. Intermediate secret buffers are zeroed.
+- **Token lifecycle**: labels are trimmed to 1–80 non-control characters; at least one scope is required; default scopes are metadata-only and `record_audio` is off even in `standard()`. Session tokens live only in memory and are purged on disable/quit. Persistent tokens require an explicit TTL of 60 seconds to 30 days and are written only as hashed verifiers. Rotation invalidates the old token immediately, clears client approval, and resets last-used metadata. Revoke/revoke-all work while disabled.
+- **Token store**: `~/Library/Application Support/LazyScreenRecorder/mcp_tokens.json` (data directory on other platforms), directory mode `0700`, file mode `0600` on Unix, atomic writes, symlink rejection, permission checks on load, schema version 1, expired/session records purged on load.
+- **Runtime**: `McpRuntime` always starts disabled; enabled state is never written to `settings.json` and resets off on every launch. Disabling purges session tokens and causes token verification to fail closed.
+- **Peer approval binding**: `ApprovedClient` binds a token to bridge path, bridge code identifier, bridge signing requirement, and parent client identity; `evaluate_peer` requires the same user UID and returns `FirstUseApprovalRequired`, `Approved`, or `Mismatch`. Actual socket peer-credential and platform code-signature inspection is implemented in Phase 1C.
+- **Desktop commands added for Phase 1E wiring**: `get_mcp_state`, `set_mcp_enabled`, `create_mcp_token`, `rotate_mcp_token`, `revoke_mcp_token`, `revoke_all_mcp_tokens`. No UI calls them yet; enabling currently opens no socket because the local server arrives in Phase 1C.
+- **Client configuration target contract (not yet shipped)**: MCP clients will launch the bundled signed bridge at `/Applications/LazyScreenRecorder.app/Contents/MacOS/lsr-mcp` over stdio and supply the token through `LSR_MCP_TOKEN_FILE` (preferred, private file) or `LSR_MCP_TOKEN`, never through argv. Client config files holding tokens must be `0600` where supported. Example intended config:
+
+```json
+{
+  "mcpServers": {
+    "lazyscreenrecorder": {
+      "command": "/Applications/LazyScreenRecorder.app/Contents/MacOS/lsr-mcp",
+      "env": {
+        "LSR_MCP_TOKEN_FILE": "/Users/<you>/Library/Application Support/LazyScreenRecorder/agent-token"
+      }
+    }
+  }
+}
+```
+
+The app control socket path is planned as `~/Library/Application Support/LazyScreenRecorder/mcp.sock` (mode `0600`, directory `0700`). Until Phases 1B–1F ship, do not configure clients against this path; there is no bridge or socket yet.

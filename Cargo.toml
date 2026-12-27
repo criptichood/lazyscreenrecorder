@@ -4,6 +4,7 @@ members = [
     "crates/core",
     "crates/capture",
     "crates/media",
+    "crates/mcp",
     "crates/cli",
 ]
 exclude = [
@@ -23,3 +24,5 @@ png = "0.17"
 chrono = { version = "0.4", features = ["clock"] }
 dirs = "6"
 clap = { version = "4", features = ["derive"] }
+getrandom = "0.3"
+sha2 = "0.11"

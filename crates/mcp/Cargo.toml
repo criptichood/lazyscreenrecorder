@@ -1,0 +1,16 @@
+[package]
+name = "lsr-mcp"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+name = "lsr_mcp"
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+dirs.workspace = true
+getrandom.workspace = true
+sha2.workspace = true

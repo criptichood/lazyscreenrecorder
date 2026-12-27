@@ -49,6 +49,7 @@ struct AppState {
     player_video_path: Mutex<Option<PathBuf>>,
     settings: Mutex<AppSettings>,
     hotkey_warning: Mutex<Option<String>>,
+    mcp: Mutex<lsr_mcp::McpRuntime>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -1097,6 +1098,52 @@ async fn save_settings(
         *guard = warning;
     }
     Ok(settings)
+}
+
+#[tauri::command]
+fn get_mcp_state(state: State<'_, AppState>) -> Result<lsr_mcp::McpStateSnapshot, String> {
+    let runtime = state.mcp.lock().map_err(|e| e.to_string())?;
+    Ok(runtime.snapshot())
+}
+
+#[tauri::command]
+fn set_mcp_enabled(
+    state: State<'_, AppState>,
+    enabled: bool,
+) -> Result<lsr_mcp::McpStateSnapshot, String> {
+    let mut runtime = state.mcp.lock().map_err(|e| e.to_string())?;
+    runtime.set_enabled(enabled).map_err(|e| e.to_string())?;
+    Ok(runtime.snapshot())
+}
+
+#[tauri::command]
+fn create_mcp_token(
+    state: State<'_, AppState>,
+    params: lsr_mcp::CreateTokenParams,
+) -> Result<lsr_mcp::CreatedToken, String> {
+    let mut runtime = state.mcp.lock().map_err(|e| e.to_string())?;
+    runtime.create_token(params).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn rotate_mcp_token(
+    state: State<'_, AppState>,
+    token_id: String,
+) -> Result<lsr_mcp::CreatedToken, String> {
+    let mut runtime = state.mcp.lock().map_err(|e| e.to_string())?;
+    runtime.rotate_token(&token_id).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn revoke_mcp_token(state: State<'_, AppState>, token_id: String) -> Result<bool, String> {
+    let mut runtime = state.mcp.lock().map_err(|e| e.to_string())?;
+    runtime.revoke_token(&token_id).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn revoke_all_mcp_tokens(state: State<'_, AppState>) -> Result<usize, String> {
+    let mut runtime = state.mcp.lock().map_err(|e| e.to_string())?;
+    runtime.revoke_all().map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -2340,6 +2387,7 @@ pub fn run() {
         player_video_path: Mutex::new(None),
         settings: Mutex::new(initial_settings.clone()),
         hotkey_warning: Mutex::new(None),
+        mcp: Mutex::new(lsr_mcp::McpRuntime::load_or_memory()),
     };
 
     tauri::Builder::default()
@@ -2583,6 +2631,12 @@ pub fn run() {
             pick_save_directory,
             open_external_url,
             save_settings,
+            get_mcp_state,
+            set_mcp_enabled,
+            create_mcp_token,
+            rotate_mcp_token,
+            revoke_mcp_token,
+            revoke_all_mcp_tokens,
             get_hotkey_warning,
             close_quick_menu,
             run_quick_action,
