@@ -1,6 +1,6 @@
 # LazyScreenRecorder MCP Plan
 
-Status: **Phase 1A implemented; Phases 1B–1F planned.** The security/protocol core exists in `crates/mcp` and the app runtime holds a default-off token runtime, but LazyScreenRecorder still has no MCP server, bridge binary, UI, or agent control endpoint. The README statements that no MCP functionality is implemented remain accurate until Phase 1 ships.
+Status: **Phases 1A and 1B implemented; Phases 1C–1F planned.** The security/protocol core exists in `crates/mcp`, native ScreenCaptureKit window capture and shared capture/recording services exist in `crates/capture` and `crates/services`, and the app runtime holds a default-off token runtime, but LazyScreenRecorder still has no MCP server, bridge binary, UI, or agent control endpoint. The README statements that no MCP functionality is implemented remain accurate until Phase 1 ships.
 
 This document is the implementation and security contract for adding **opt-in local MCP control** to LazyScreenRecorder, plus the boundary for later MCP-related features.
 
@@ -339,11 +339,13 @@ Phase 1 excludes direct save/export/file operations. The user saves via the app 
 
 Implemented in `crates/mcp`: strict protocol schemas and framing, token generation/hash/zeroize/constant-time verification, private hashed token store, peer approval binding contract, and default-off runtime. See Phase 1A Implementation Snapshot below for the locked values.
 
-### Phase 1B — Capture target capability
+### Phase 1B — Capture target capability (implemented)
 
 - Add native ScreenCaptureKit single-window capture to `crates/capture` (macOS) with tests/geometry; keep synthetic backend for CI.
 - Expose reusable service functions for status/displays/windows/capture/recording outside Tauri command closures.
 - Ensure all file-taking paths use existing `verify_staged_file`-style canonicalization.
+
+Implemented with the native `lsr-macos-capture` helper and the `lsr-services` crate. See Phase 1B Implementation Snapshot below for the locked behavior.
 
 ### Phase 1C — Local control server + security core
 
@@ -453,4 +455,21 @@ Locked contract values now live in `crates/mcp` (package `lsr-mcp`, library `lsr
 }
 ```
 
-The app control socket path is planned as `~/Library/Application Support/LazyScreenRecorder/mcp.sock` (mode `0600`, directory `0700`). Until Phases 1B–1F ship, do not configure clients against this path; there is no bridge or socket yet.
+The app control socket path is planned as `~/Library/Application Support/LazyScreenRecorder/mcp.sock` (mode `0600`, directory `0700`). Until Phases 1C–1F ship, do not configure clients against this path; there is no bridge or socket yet.
+
+---
+
+## 13. Phase 1B Implementation Snapshot
+
+- **Native window capture**: `crates/capture/native/macos_capture.swift` implements `capture-window --window-id <id> --output <png>` with `SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: false)` to locate the target by `SCWindow.windowID`, then `SCContentFilter(desktopIndependentWindow:)` so occluded or offscreen window content is captured directly rather than approximated by a display crop. macOS 14+ uses `SCScreenshotManager.captureImage(contentFilter:configuration:)`; macOS 13 falls back to a one-frame `SCStream`. Scale comes from `SCContentFilter.pointPixelScale` (falling back to the intersecting display's pixel/logical ratio or `NSScreen.main`), with `ignoreShadowsSingleWindow`, `ignoreGlobalClipSingleWindow`, SDR dynamic range where available, cursor and audio disabled, and BGRA pixel format with ITU-R 709 color space configured.
+- **Window capture errors**: the helper never writes partial files; Rust maps exit code `3` → `WindowNotFound`, `4` → `PermissionDenied`, `6` → `ProtectedContent`, and all other failures → a generic user-facing `Backend` message. Detailed helper stderr is appended to `~/Library/Caches/LazyScreenRecorder/recorder_last.log`. Window image dimensions must match the helper's reported metadata before a `CaptureFrame` is accepted.
+- **Helper packaging**: `lsr-macos-capture` is compiled and bundled beside `lsr-macos-recorder` in `LazyScreenRecorder.app/Contents/MacOS/` by both `make build-app` and `scripts/package-macos.sh`, then covered by the app signature. Development runs compile/cache it under `~/Library/Caches/LazyScreenRecorder/bin/` keyed by app version plus a content hash of the embedded Swift source. The helper writes temporary captures inside `~/Library/Caches/LazyScreenRecorder/window_capture` and removes them after reading.
+- **Cross-platform capture contract**: `CaptureBackend::capture_window(window_id)` now exists with a default `WindowCaptureUnsupported` error for Windows/Linux stubs. The synthetic backend captures window `101` deterministically by cropping the synthetic display frame, so CI tests need no permissions. `MacOsBackend::capture_window` checks screen recording permission and resolves the window through `list_windows` before invoking the helper.
+- **CLI**: `lazyscreenrecorder-cli capture-window --window-id <id> --output <png> [--scale-1x]` exercises the same `CaptureBackend` path and works with `--synthetic`.
+- **Shared services crate**: new workspace crate `crates/services` (package `lsr-services`) provides:
+  - `CaptureService`: backend status/permissions, display/window listing, display/window/target capture, region capture with `clamp_region_to_display` (clamps partial overlaps; rejects empty regions and regions with no display intersection), and `CaptureTarget` tagged JSON support.
+  - `RecordingService`: shared behind an `Arc` around the existing macOS `ActiveMacOsRecording`; exposes start (with callbacks), stop, pause, resume, mic mute, mouse-follow pause, shutdown, current telemetry/is-active, staged recording listing, staged discard, and `verify_staged_file`. Start holds the state lock through recording creation and re-checks `AlreadyRecording`, so concurrent starts cannot spawn two helpers.
+  - `service_status(&CaptureService, &RecordingService) -> ServiceStatus`: app version, backend name, permissions, recording active flag, and optional recording phase.
+- **Desktop integration**: `AppState` now owns `CaptureService` and `RecordingService` instead of a raw backend and macOS `active_recording` mutex; Tauri command closures delegate to them. Recording failure callbacks still clear state through `RecordingService`, and quit shutdown stops any active recording. A `get_service_status` command exposes the shared status snapshot for later MCP/UI use.
+- **Staged-file policy**: `StagingManager::verify_staged_file` owns canonicalization and the “must be a file under staging” check. Desktop `verify_staged_file`, staged discard, and `RecordingService` file operations all route through it, covering save dialogs, quick save, dual/single export, discard, and later MCP file-taking paths. Preview/reveal keep their separate staging-or-configured-folder guards.
+- **Still not shipped**: no local socket/server, no `lsr-mcp` bridge binary, no MCP settings UI, and no agent recording control. Window recording remains display-based (`RecordingConfig` carries a display target and crop); only screenshots have full ScreenCaptureKit window targeting. Phases 1C–1F remain planned.

@@ -85,8 +85,22 @@ impl StagingManager {
         Ok(out)
     }
 
+    pub fn verify_staged_file(&self, path: impl AsRef<Path>) -> Result<PathBuf, MediaError> {
+        let canon_dir = fs::canonicalize(&self.dir).map_err(|err| {
+            MediaError::InvalidPath(format!("Failed to resolve staging directory: {err}"))
+        })?;
+        let canon_file = fs::canonicalize(path.as_ref()).map_err(|err| {
+            MediaError::InvalidPath(format!("Staged file not found: {err}"))
+        })?;
+        if !canon_file.starts_with(&canon_dir) || !canon_file.is_file() {
+            return Err(MediaError::InvalidPath(
+                "Refusing to read file outside LazyScreenRecorder staging directory".into(),
+            ));
+        }
+        Ok(canon_file)
+    }
+
     pub fn remove_staged_file(&self, path: &Path) -> Result<(), MediaError> {
-        // Ensure we only ever delete inside our own staging directory
         let canon_dir = fs::canonicalize(&self.dir)?;
         let canon_file = fs::canonicalize(path)?;
         if !canon_file.starts_with(&canon_dir) {
@@ -144,6 +158,9 @@ mod tests {
         // Deleting outside staging must fail
         let outside = std::env::temp_dir().join("lsr_outside_guard_test.txt");
         fs::write(&outside, b"safe").unwrap();
+        let verified_inside = mgr.verify_staged_file(&vid).unwrap();
+        assert!(verified_inside.starts_with(fs::canonicalize(&tmp).unwrap()));
+        assert!(mgr.verify_staged_file(&outside).is_err());
         assert!(mgr.remove_staged_file(&outside).is_err());
         let _ = fs::remove_file(&outside);
 

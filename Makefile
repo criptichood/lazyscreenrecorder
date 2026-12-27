@@ -15,12 +15,16 @@ DEV_SIGN_IDENTITY ?= LazyScreenRecorder Local
 # Build a real standalone macOS .app bundle (fast local test without DMG overhead)
 build-app:
 	cd apps/desktop && npx tauri build --bundles app
-	@echo "Compiling bundled macOS ScreenCaptureKit/VideoToolbox helper..."
+	@echo "Compiling bundled macOS ScreenCaptureKit helpers..."
 	@mkdir -p apps/desktop/src-tauri/target/release/bundle/macos/LazyScreenRecorder.app/Contents/MacOS
 	swiftc -O -target "$$(uname -m)-apple-macos13.0" crates/media/native/macos_recorder.swift \
 		-o apps/desktop/src-tauri/target/release/bundle/macos/LazyScreenRecorder.app/Contents/MacOS/lsr-macos-recorder \
 		-framework AVFoundation -framework CoreGraphics -framework CoreMedia \
 		-framework CoreVideo -framework ScreenCaptureKit -framework VideoToolbox
+	swiftc -O -target "$$(uname -m)-apple-macos13.0" crates/capture/native/macos_capture.swift \
+		-o apps/desktop/src-tauri/target/release/bundle/macos/LazyScreenRecorder.app/Contents/MacOS/lsr-macos-capture \
+		-framework AppKit -framework CoreGraphics -framework CoreImage \
+		-framework ImageIO -framework ScreenCaptureKit -framework UniformTypeIdentifiers
 	DEV_SIGN_IDENTITY="$(DEV_SIGN_IDENTITY)" ./scripts/sign-macos-app.sh apps/desktop/src-tauri/target/release/bundle/macos/LazyScreenRecorder.app
 
 # Build a distributable macOS DMG installer into dist/

@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Mutex;
 
-use lsr_capture::{default_backend, CaptureBackend, CaptureFrame, PermissionStatus};
+use lsr_capture::{CaptureFrame, PermissionStatus};
 use lsr_core::geometry::{dual_mode_portrait_crop, DisplayInfo, Rect, WindowInfo};
 use lsr_core::presets::{presets_for_source, QualityPreset};
 use lsr_core::settings::{
@@ -16,6 +16,7 @@ use lsr_media::{
     probe_baseline_encoders, AudioInputDevice, CompletedRecording, DualExportRequest,
     DualExportResult, EncoderCapability, OrphanedRecording, RecordingConfig, StagingManager,
 };
+use lsr_services::{service_status, CaptureService, RecordingService, ServiceStatus};
 use serde::Serialize;
 use tauri::ipc::Response;
 use tauri::menu::{Menu, MenuItem};
@@ -34,15 +35,14 @@ fn next_capture_id() -> String {
 }
 
 struct AppState {
-    backend: Box<dyn CaptureBackend>,
+    capture: CaptureService,
     frozen_displays: Mutex<HashMap<u32, CaptureFrame>>,
     frozen_pngs: Mutex<HashMap<u32, Vec<u8>>>,
     frozen_windows: Mutex<Vec<WindowInfo>>,
     active_capture_id: Mutex<Option<String>>,
     capture_metas: Mutex<VecDeque<CaptureMeta>>,
     capture_pngs: Mutex<HashMap<String, Vec<u8>>>,
-    #[cfg(target_os = "macos")]
-    active_recording: Mutex<Option<lsr_media::macos_helper::ActiveMacOsRecording>>,
+    recording: RecordingService,
     #[cfg(target_os = "macos")]
     mic_monitor: Mutex<Option<lsr_media::macos_helper::ActiveMicMonitor>>,
     preview_video_path: Mutex<Option<PathBuf>>,
@@ -159,7 +159,7 @@ fn close_quick_menu_window(app: &AppHandle) {
 fn show_quick_menu(app: &AppHandle) -> Result<(), String> {
     close_quick_menu_window(app);
     let state = app.state::<AppState>();
-    let displays = state.backend.list_displays().unwrap_or_default();
+    let displays = state.capture.list_displays().unwrap_or_default();
     let primary = displays
         .iter()
         .find(|d| d.is_primary)
@@ -195,7 +195,7 @@ fn show_quick_menu(app: &AppHandle) -> Result<(), String> {
 
 fn trigger_quick_record(app: &AppHandle) -> Result<(), String> {
     let state = app.state::<AppState>();
-    let perms = state.backend.permissions();
+    let perms = state.capture.permissions();
     if !perms.screen_recording {
         #[cfg(target_os = "macos")]
         {
@@ -209,11 +209,7 @@ fn trigger_quick_record(app: &AppHandle) -> Result<(), String> {
 
     #[cfg(target_os = "macos")]
     {
-        let recording_active = state
-            .active_recording
-            .lock()
-            .map(|guard| guard.is_some())
-            .unwrap_or(false);
+        let recording_active = state.recording.is_active();
         if recording_active {
             let _ = app.emit("app-toast", "A recording is already in progress.");
             return Ok(());
@@ -414,7 +410,7 @@ fn open_pill_window(app: &AppHandle, anchor_x: f64, anchor_y: f64) {
 
 fn trigger_region_snip(app: &AppHandle) -> Result<(), String> {
     let state = app.state::<AppState>();
-    let perms = state.backend.permissions();
+    let perms = state.capture.permissions();
     if !perms.screen_recording {
         #[cfg(target_os = "macos")]
         {
@@ -427,7 +423,7 @@ fn trigger_region_snip(app: &AppHandle) -> Result<(), String> {
     }
 
     let displays = state
-        .backend
+        .capture
         .list_displays()
         .map_err(|e| e.to_string())?;
 
@@ -441,12 +437,12 @@ fn trigger_region_snip(app: &AppHandle) -> Result<(), String> {
     // Wait long enough for macOS WindowServer compositor to fully remove the Studio window
     std::thread::sleep(std::time::Duration::from_millis(320));
 
-    let windows = state.backend.list_windows().unwrap_or_default();
+    let windows = state.capture.list_windows().unwrap_or_default();
 
     let mut frozen = HashMap::new();
     let mut frozen_pngs = HashMap::new();
     for d in &displays {
-        match state.backend.capture_display(d.id) {
+        match state.capture.capture_display(d.id) {
             Ok(frame) => {
                 let png = frame.to_png_bytes().map_err(|e| e.to_string())?;
                 frozen_pngs.insert(d.id, png);
@@ -507,8 +503,8 @@ fn trigger_region_snip(app: &AppHandle) -> Result<(), String> {
 
 #[tauri::command]
 fn get_bootstrap_state(state: State<'_, AppState>) -> Result<BootstrapState, String> {
-    let permissions = state.backend.permissions();
-    let displays = state.backend.list_displays().unwrap_or_default();
+    let permissions = state.capture.permissions();
+    let displays = state.capture.list_displays().unwrap_or_default();
     let settings = state
         .settings
         .lock()
@@ -551,7 +547,12 @@ fn get_bootstrap_state(state: State<'_, AppState>) -> Result<BootstrapState, Str
 
 #[tauri::command]
 fn get_permissions(state: State<'_, AppState>) -> PermissionStatus {
-    state.backend.permissions()
+    state.capture.permissions()
+}
+
+#[tauri::command]
+fn get_service_status(state: State<'_, AppState>) -> ServiceStatus {
+    service_status(&state.capture, &state.recording)
 }
 
 #[tauri::command]
@@ -637,7 +638,7 @@ fn commit_region_snip(
     height: u32,
     label: Option<String>,
 ) -> Result<CaptureMeta, String> {
-    let displays = state.backend.list_displays().map_err(|e| e.to_string())?;
+    let displays = state.capture.list_displays().map_err(|e| e.to_string())?;
     let display = displays
         .into_iter()
         .find(|d| d.id == display_id)
@@ -691,7 +692,7 @@ fn capture_fullscreen_snip(
     state: State<'_, AppState>,
     display_id: Option<u32>,
 ) -> Result<CaptureMeta, String> {
-    let perms = state.backend.permissions();
+    let perms = state.capture.permissions();
     if !perms.screen_recording {
         #[cfg(target_os = "macos")]
         {
@@ -700,7 +701,7 @@ fn capture_fullscreen_snip(
         return Err("Screen Recording permission is not active yet.".into());
     }
 
-    let displays = state.backend.list_displays().map_err(|e| e.to_string())?;
+    let displays = state.capture.list_displays().map_err(|e| e.to_string())?;
     let target = display_id
         .or_else(|| displays.iter().find(|d| d.is_primary).map(|d| d.id))
         .or_else(|| displays.first().map(|d| d.id))
@@ -713,7 +714,7 @@ fn capture_fullscreen_snip(
     std::thread::sleep(std::time::Duration::from_millis(320));
 
     let frame = state
-        .backend
+        .capture
         .capture_display(target)
         .map_err(|e| e.to_string())?;
 
@@ -1156,7 +1157,7 @@ fn get_presets_for_display(
     state: State<'_, AppState>,
     display_id: u32,
 ) -> Result<Vec<QualityPreset>, String> {
-    let displays = state.backend.list_displays().map_err(|e| e.to_string())?;
+    let displays = state.capture.list_displays().map_err(|e| e.to_string())?;
     let d = displays
         .into_iter()
         .find(|d| d.id == display_id)
@@ -1165,15 +1166,18 @@ fn get_presets_for_display(
 }
 
 #[tauri::command]
-fn list_orphaned_recordings() -> Result<Vec<OrphanedRecording>, String> {
-    let mgr = StagingManager::default_dir().map_err(|e| e.to_string())?;
-    mgr.list_orphaned_recordings().map_err(|e| e.to_string())
+fn list_orphaned_recordings(state: State<'_, AppState>) -> Result<Vec<OrphanedRecording>, String> {
+    state
+        .recording
+        .list_staged_recordings()
+        .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
-fn discard_staged_recording(path: String) -> Result<(), String> {
-    let mgr = StagingManager::default_dir().map_err(|e| e.to_string())?;
-    mgr.remove_staged_recording(Path::new(&path))
+fn discard_staged_recording(state: State<'_, AppState>, path: String) -> Result<(), String> {
+    state
+        .recording
+        .discard_staged_recording(&path)
         .map_err(|e| e.to_string())
 }
 
@@ -1183,7 +1187,7 @@ fn start_recording(
     state: State<'_, AppState>,
     config: RecordingConfig,
 ) -> Result<(), String> {
-    let perms = state.backend.permissions();
+    let perms = state.capture.permissions();
     if !perms.screen_recording {
         #[cfg(target_os = "macos")]
         {
@@ -1200,39 +1204,27 @@ fn start_recording(
                 m.stop();
             }
         }
-        let mut guard = state.active_recording.lock().map_err(|e| e.to_string())?;
-        if guard.is_some() {
-            return Err("A recording is already in progress.".into());
-        }
-        let staging = StagingManager::default_dir().map_err(|e| e.to_string())?;
         let app_for_events = app.clone();
         let app_for_errors = app.clone();
         let app_for_follow = app.clone();
-        let rec = lsr_media::macos_helper::ActiveMacOsRecording::start(
-            &config,
-            &staging,
-            move |telemetry| {
-                let _ = app_for_events.emit("recording-telemetry", &telemetry);
-            },
-            move |err_msg| {
-                // Clear active_recording handle immediately so UI & macOS state stay in sync
-                let st = app_for_errors.state::<AppState>();
-                if let Ok(mut g) = st.active_recording.lock() {
-                    let _ = g.take();
-                }
-                close_pill_window(&app_for_errors);
-                close_guide_window(&app_for_errors);
-                focus_main_window(&app_for_errors);
-                let _ = app_for_errors.emit("recording-failed", &err_msg);
-            },
-            move |offset_ratio| {
-                // Live-updates the capture-excluded 9:16 guide box to follow the cursor.
-                let _ = app_for_follow.emit("guide-follow-offset", offset_ratio);
-            },
-        )
-        .map_err(|e| e.to_string())?;
-        *guard = Some(rec);
-        drop(guard);
+        state
+            .recording
+            .start(
+                &config,
+                move |telemetry| {
+                    let _ = app_for_events.emit("recording-telemetry", &telemetry);
+                },
+                move |err_msg| {
+                    close_pill_window(&app_for_errors);
+                    close_guide_window(&app_for_errors);
+                    focus_main_window(&app_for_errors);
+                    let _ = app_for_errors.emit("recording-failed", &err_msg);
+                },
+                move |offset_ratio| {
+                    let _ = app_for_follow.emit("guide-follow-offset", offset_ratio);
+                },
+            )
+            .map_err(|e| e.to_string())?;
 
         // Minimize (not hide!) main Studio window during recording so the user can always
         // click the Dock icon or pill button to bring the app back up at any time.
@@ -1252,7 +1244,7 @@ fn start_recording(
         let pill_w = 352.0;
         let pill_h = 46.0;
         let (pill_x, pill_y) = state
-            .backend
+            .capture
             .list_displays()
             .ok()
             .and_then(|list| list.into_iter().find(|d| d.id == config.display_id))
@@ -1314,17 +1306,8 @@ fn pause_recording(state: State<'_, AppState>) -> Result<(), String> {
                 m.stop();
             }
         }
-        let mut guard = state.active_recording.lock().map_err(|e| e.to_string())?;
-        let rec = guard
-            .as_mut()
-            .ok_or_else(|| "No active recording".to_string())?;
-        rec.pause().map_err(|e| e.to_string())
     }
-    #[cfg(not(target_os = "macos"))]
-    {
-        let _ = state;
-        Err("Not supported on this OS yet".into())
-    }
+    state.recording.pause().map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -1337,52 +1320,24 @@ fn resume_recording(state: State<'_, AppState>) -> Result<(), String> {
                 m.stop();
             }
         }
-        let mut guard = state.active_recording.lock().map_err(|e| e.to_string())?;
-        let rec = guard
-            .as_mut()
-            .ok_or_else(|| "No active recording".to_string())?;
-        rec.resume().map_err(|e| e.to_string())
     }
-    #[cfg(not(target_os = "macos"))]
-    {
-        let _ = state;
-        Err("Not supported on this OS yet".into())
-    }
+    state.recording.resume().map_err(|e| e.to_string())
 }
 
 #[tauri::command]
 fn set_mic_muted(state: State<'_, AppState>, muted: bool) -> Result<(), String> {
-    #[cfg(target_os = "macos")]
-    {
-        let mut guard = state.active_recording.lock().map_err(|e| e.to_string())?;
-        let rec = guard
-            .as_mut()
-            .ok_or_else(|| "No active recording".to_string())?;
-        rec.set_mic_muted(muted).map_err(|e| e.to_string())
-    }
-    #[cfg(not(target_os = "macos"))]
-    {
-        let _ = (state, muted);
-        Ok(())
-    }
+    state
+        .recording
+        .set_mic_muted(muted)
+        .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
 fn set_mouse_follow_paused(state: State<'_, AppState>, paused: bool) -> Result<(), String> {
-    #[cfg(target_os = "macos")]
-    {
-        let mut guard = state.active_recording.lock().map_err(|e| e.to_string())?;
-        let rec = guard
-            .as_mut()
-            .ok_or_else(|| "No active recording".to_string())?;
-        rec.set_mouse_follow_paused(paused)
-            .map_err(|e| e.to_string())
-    }
-    #[cfg(not(target_os = "macos"))]
-    {
-        let _ = (state, paused);
-        Ok(())
-    }
+    state
+        .recording
+        .set_mouse_follow_paused(paused)
+        .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -1395,10 +1350,8 @@ fn start_mic_monitor(
     #[cfg(target_os = "macos")]
     {
         // Do not overlap with an active recording
-        if let Ok(rec) = state.active_recording.lock() {
-            if rec.is_some() {
-                return Ok(());
-            }
+        if state.recording.is_active() {
+            return Ok(());
         }
         let mut guard = state.mic_monitor.lock().map_err(|e| e.to_string())?;
         if let Some(old) = guard.take() {
@@ -1472,14 +1425,12 @@ async fn stop_recording(
 ) -> Result<CompletedRecording, String> {
     #[cfg(target_os = "macos")]
     {
-        let rec = {
-            let mut guard = state.active_recording.lock().map_err(|e| e.to_string())?;
-            guard
-                .take()
-                .ok_or_else(|| "No active recording".to_string())?
-        };
+        if !state.recording.is_active() {
+            return Err("No active recording".into());
+        }
         let _ = app.emit("recording-finalizing", ());
-        let stop_res = tauri::async_runtime::spawn_blocking(move || rec.stop())
+        let recorder = state.recording.clone();
+        let stop_res = tauri::async_runtime::spawn_blocking(move || recorder.stop())
             .await
             .map_err(|e| format!("Stop task failed: {e}"));
 
@@ -1514,14 +1465,7 @@ async fn stop_recording(
 
 fn verify_staged_file(path_str: &str) -> Result<PathBuf, String> {
     let mgr = StagingManager::default_dir().map_err(|e| e.to_string())?;
-    let canon_dir = std::fs::canonicalize(mgr.dir())
-        .map_err(|e| format!("Failed to resolve staging directory: {e}"))?;
-    let canon_file = std::fs::canonicalize(Path::new(path_str))
-        .map_err(|e| format!("Staged file not found: {e}"))?;
-    if !canon_file.starts_with(&canon_dir) || !canon_file.is_file() {
-        return Err("Refusing to read file outside LazyScreenRecorder staging directory".into());
-    }
-    Ok(canon_file)
+    mgr.verify_staged_file(path_str).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -1927,7 +1871,7 @@ fn show_portrait_guide(
     offset_ratio: f64,
     outer_rect: Option<Rect>,
 ) -> Result<(), String> {
-    let displays = state.backend.list_displays().map_err(|e| e.to_string())?;
+    let displays = state.capture.list_displays().map_err(|e| e.to_string())?;
     let d = displays
         .into_iter()
         .find(|d| d.id == display_id)
@@ -2003,7 +1947,7 @@ fn show_recording_frame(
     rect: Option<Rect>,
     label: String,
 ) -> Result<(), String> {
-    let displays = state.backend.list_displays().map_err(|e| e.to_string())?;
+    let displays = state.capture.list_displays().map_err(|e| e.to_string())?;
     let d = displays
         .into_iter()
         .find(|d| d.id == display_id)
@@ -2062,7 +2006,7 @@ fn show_countdown_overlay(
         let _ = app.emit("countdown-tick", value);
         return Ok(());
     }
-    let displays = state.backend.list_displays().map_err(|e| e.to_string())?;
+    let displays = state.capture.list_displays().map_err(|e| e.to_string())?;
     let d = displays
         .iter()
         .find(|d| d.id == display_id)
@@ -2109,11 +2053,11 @@ fn open_region_picker(
     auto_start: Option<bool>,
     offset_ratio: Option<f64>,
 ) -> Result<(), String> {
-    let perms = state.backend.permissions();
+    let perms = state.capture.permissions();
     if !perms.screen_recording {
         return Err("Screen Recording permission is required to pick a recording region.".into());
     }
-    let displays = state.backend.list_displays().map_err(|e| e.to_string())?;
+    let displays = state.capture.list_displays().map_err(|e| e.to_string())?;
     let d = displays
         .iter()
         .find(|d| d.id == display_id)
@@ -2129,7 +2073,7 @@ fn open_region_picker(
     std::thread::sleep(std::time::Duration::from_millis(320));
 
     let frame = state
-        .backend
+        .capture
         .capture_display(d.id)
         .map_err(|e| e.to_string())?;
     let png = frame.to_png_bytes().map_err(|e| e.to_string())?;
@@ -2372,15 +2316,14 @@ pub fn run() {
         .unwrap_or_default();
 
     let state = AppState {
-        backend: default_backend(),
+        capture: CaptureService::default_backend(),
         frozen_displays: Mutex::new(HashMap::new()),
         frozen_pngs: Mutex::new(HashMap::new()),
         frozen_windows: Mutex::new(Vec::new()),
         active_capture_id: Mutex::new(None),
         capture_metas: Mutex::new(VecDeque::new()),
         capture_pngs: Mutex::new(HashMap::new()),
-        #[cfg(target_os = "macos")]
-        active_recording: Mutex::new(None),
+        recording: RecordingService::new(),
         #[cfg(target_os = "macos")]
         mic_monitor: Mutex::new(None),
         preview_video_path: Mutex::new(None),
@@ -2612,6 +2555,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             get_bootstrap_state,
             get_permissions,
+            get_service_status,
             open_permission_settings,
             start_region_snip,
             get_overlay_windows,
@@ -2689,10 +2633,7 @@ pub fn run() {
                             m.stop();
                         }
                     }
-                    let maybe_rec = state.active_recording.lock().ok().and_then(|mut g| g.take());
-                    if let Some(rec) = maybe_rec {
-                        let _ = rec.stop();
-                    }
+                    state.recording.shutdown();
                 }
                 let _ = app_handle;
             }

@@ -4,6 +4,9 @@ pub mod synthetic;
 #[cfg(target_os = "macos")]
 pub mod macos;
 
+#[cfg(target_os = "macos")]
+mod macos_window;
+
 #[cfg(target_os = "windows")]
 pub mod windows;
 
@@ -22,6 +25,12 @@ pub enum CaptureError {
     PermissionDenied,
     #[error("display {0} not found")]
     DisplayNotFound(u32),
+    #[error("window {0} not found")]
+    WindowNotFound(u32),
+    #[error("window {0} is protected by macOS and cannot be captured")]
+    ProtectedContent(u32),
+    #[error("window capture is not supported on this platform")]
+    WindowCaptureUnsupported,
     #[error("invalid capture region: {0}")]
     InvalidRegion(String),
     #[error("capture backend failed: {0}")]
@@ -49,6 +58,10 @@ pub trait CaptureBackend: Send + Sync {
         Ok(Vec::new())
     }
     fn capture_display(&self, display_id: u32) -> Result<CaptureFrame, CaptureError>;
+
+    fn capture_window(&self, _window_id: u32) -> Result<CaptureFrame, CaptureError> {
+        Err(CaptureError::WindowCaptureUnsupported)
+    }
 
     fn capture_region(
         &self,

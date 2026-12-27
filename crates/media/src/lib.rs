@@ -21,6 +21,8 @@ pub enum MediaError {
     NotRecording,
     #[error("encoder/recorder failed: {0}")]
     Encoder(String),
+    #[error("{0}")]
+    InvalidPath(String),
     #[error("i/o error: {0}")]
     Io(#[from] std::io::Error),
     #[error("json error: {0}")]

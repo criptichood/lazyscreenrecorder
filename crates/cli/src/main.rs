@@ -33,6 +33,19 @@ enum Commands {
         #[arg(long)]
         scale_1x: bool,
     },
+    /// Capture a single window to a PNG file using its window ID.
+    #[command(name = "capture-window")]
+    CaptureWindow {
+        /// Window ID to capture (from list_windows).
+        #[arg(long)]
+        window_id: u32,
+        /// Output PNG path.
+        #[arg(short, long)]
+        output: PathBuf,
+        /// Downscale Retina 2x capture to 1x logical size.
+        #[arg(long)]
+        scale_1x: bool,
+    },
 }
 
 #[derive(Serialize)]
@@ -104,6 +117,32 @@ fn main() {
                 "scale_factor": frame.scale_factor,
                 "bytes": png.len(),
                 "selectable_presets": presets.iter().filter(|p| p.selectable).map(|p| &p.label).collect::<Vec<_>>(),
+            });
+            println!("{}", serde_json::to_string_pretty(&out_json).unwrap());
+        }
+        Commands::CaptureWindow {
+            window_id,
+            output,
+            scale_1x,
+        } => {
+            let mut frame = backend
+                .capture_window(window_id)
+                .expect("failed to capture window");
+            if scale_1x {
+                frame = frame.downscale_to_1x();
+            }
+
+            let png = frame.to_png_bytes().expect("failed to encode PNG");
+            std::fs::write(&output, &png).expect("failed to write PNG");
+
+            let out_json = serde_json::json!({
+                "output": output.display().to_string(),
+                "window_id": window_id,
+                "display_id": frame.display_id,
+                "width": frame.width,
+                "height": frame.height,
+                "scale_factor": frame.scale_factor,
+                "bytes": png.len(),
             });
             println!("{}", serde_json::to_string_pretty(&out_json).unwrap());
         }

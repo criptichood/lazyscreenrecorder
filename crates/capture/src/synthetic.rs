@@ -84,6 +84,22 @@ impl CaptureBackend for SyntheticBackend {
         }])
     }
 
+    fn capture_window(&self, window_id: u32) -> Result<CaptureFrame, CaptureError> {
+        let window = self
+            .list_windows()?
+            .into_iter()
+            .find(|window| window.id == window_id)
+            .ok_or(CaptureError::WindowNotFound(window_id))?;
+        let display = self
+            .displays
+            .iter()
+            .find(|display| display.id == window.display_id)
+            .ok_or(CaptureError::DisplayNotFound(window.display_id))?;
+        let frame = self.capture_display(display.id)?;
+        let physical = display.logical_region_to_physical(window.local_bounds);
+        frame.crop(physical)
+    }
+
     fn capture_display(&self, display_id: u32) -> Result<CaptureFrame, CaptureError> {
         let display = self
             .displays
@@ -159,5 +175,15 @@ mod tests {
         let downscaled = decoded.downscale_to_1x();
         assert_eq!(downscaled.width, 100);
         assert_eq!(downscaled.height, 50);
+
+        let window = backend.capture_window(101).unwrap();
+        assert_eq!(window.display_id, 1);
+        assert_eq!(window.width, 800);
+        assert_eq!(window.height, 520);
+        assert_eq!(window.rgba.len(), 800 * 520 * 4);
+        assert!(matches!(
+            backend.capture_window(999),
+            Err(CaptureError::WindowNotFound(999))
+        ));
     }
 }

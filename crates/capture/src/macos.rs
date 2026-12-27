@@ -306,4 +306,16 @@ impl CaptureBackend for MacOsBackend {
 
         CaptureFrame::from_png_bytes(&bytes, display_id, display.scale_factor)
     }
+
+    fn capture_window(&self, window_id: u32) -> Result<CaptureFrame, CaptureError> {
+        if !unsafe { CGPreflightScreenCaptureAccess() } {
+            return Err(CaptureError::PermissionDenied);
+        }
+        let window = self
+            .list_windows()?
+            .into_iter()
+            .find(|window| window.id == window_id)
+            .ok_or(CaptureError::WindowNotFound(window_id))?;
+        crate::macos_window::capture_window(window_id, window.display_id)
+    }
 }

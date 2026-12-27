@@ -1,0 +1,12 @@
+[package]
+name = "lsr-services"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+lsr-core = { path = "../core" }
+lsr-capture = { path = "../capture" }
+lsr-media = { path = "../media" }
+serde.workspace = true
+thiserror.workspace = true

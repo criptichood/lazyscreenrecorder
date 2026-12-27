@@ -36,12 +36,16 @@ APP="$APP_DIR/LazyScreenRecorder.app"
 echo "Building LazyScreenRecorder.app (${TARGET:-host target})..."
 (cd "$ROOT/apps/desktop" && CI=true npx tauri build "${BUILD_ARGS[@]}")
 
-echo "Compiling bundled macOS ScreenCaptureKit/VideoToolbox helper..."
+echo "Compiling bundled macOS ScreenCaptureKit helpers..."
 mkdir -p "$APP/Contents/MacOS"
 swiftc -O "${SWIFT_TARGET_ARGS[@]}" "$ROOT/crates/media/native/macos_recorder.swift" \
   -o "$APP/Contents/MacOS/lsr-macos-recorder" \
   -framework AVFoundation -framework CoreGraphics -framework CoreMedia \
   -framework CoreVideo -framework ScreenCaptureKit -framework VideoToolbox
+swiftc -O "${SWIFT_TARGET_ARGS[@]}" "$ROOT/crates/capture/native/macos_capture.swift" \
+  -o "$APP/Contents/MacOS/lsr-macos-capture" \
+  -framework AppKit -framework CoreGraphics -framework CoreImage \
+  -framework ImageIO -framework ScreenCaptureKit -framework UniformTypeIdentifiers
 
 "$ROOT/scripts/sign-macos-app.sh" "$APP"
 

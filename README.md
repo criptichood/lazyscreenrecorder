@@ -172,7 +172,7 @@ Build outputs:
 - macOS app bundle: `apps/desktop/src-tauri/target/release/bundle/macos/LazyScreenRecorder.app`
 - macOS DMG: `dist/LazyScreenRecorder-<version>-<arch>.dmg`
 
-The macOS packaging script compiles `crates/media/native/macos_recorder.swift` into the app bundle’s `Contents/MacOS/lsr-macos-recorder` before signing. At runtime the app prefers that bundled helper; development runs can fall back to compiling/caching it under `~/Library/Caches/LazyScreenRecorder/bin/`.
+The macOS packaging script compiles `crates/media/native/macos_recorder.swift` and `crates/capture/native/macos_capture.swift` into the app bundle’s `Contents/MacOS/lsr-macos-recorder` and `Contents/MacOS/lsr-macos-capture` before signing. At runtime the app prefers those bundled helpers; development runs can fall back to compiling/caching them under `~/Library/Caches/LazyScreenRecorder/bin/`.
 
 On macOS, local builds are signed by `scripts/sign-macos-app.sh` with the local `LazyScreenRecorder Local` identity created by `scripts/ensure-dev-signing.sh`; its keychain password is stored in `~/Library/Caches/LazyScreenRecorder/signing-keychain.pass`. Override with `DEV_SIGN_IDENTITY="Your Identity"`, or pass `SIGN_IDENTITY=-` to sign ad-hoc (as CI does).
 
