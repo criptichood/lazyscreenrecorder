@@ -15,6 +15,8 @@ import {
   Grid2x2,
   Highlighter,
   Hash,
+  Home,
+  Library,
   Monitor,
   MousePointer2,
   Pencil,
@@ -71,15 +73,38 @@ import type {
   BootstrapState,
   CaptureLibraryState,
   CaptureMeta,
+  CompletedRecording,
   ImageExportFormat,
   Point,
   Rect,
   ToolId,
 } from "../types";
 import { ErrorBoundary } from "./ErrorBoundary";
+import { HomeWorkspace } from "./HomeWorkspace";
+import { LibraryWorkspace, type LibraryTarget } from "./LibraryWorkspace";
 import { McpApprovalDialog } from "./McpApprovalDialog";
 import { RecorderPanel } from "./RecorderPanel";
 import { SettingsDialog, type SettingsTab } from "./SettingsDialog";
+
+type WorkspaceView = "home" | "snip" | "record" | "library";
+
+const VIEW_META: Record<WorkspaceView, { label: string; subtitle: string }> = {
+  home: { label: "Home", subtitle: "Overview and quick actions" },
+  snip: { label: "Snip", subtitle: "Capture, annotate, and save an image" },
+  record: { label: "Record", subtitle: "Screen, framing, and audio setup" },
+  library: { label: "Library", subtitle: "Review, save, and export recordings" },
+};
+
+const NAV_ITEMS: Array<{
+  id: WorkspaceView;
+  label: string;
+  icon: React.ComponentType<{ className?: string }>;
+}> = [
+  { id: "home", label: "Home", icon: Home },
+  { id: "snip", label: "Snip", icon: Scissors },
+  { id: "record", label: "Record", icon: Video },
+  { id: "library", label: "Library", icon: Library },
+];
 
 const COLOR_SWATCHES = [
   "#e11d48", // rose
@@ -166,7 +191,9 @@ function fileNameFromPath(path: string): string {
 }
 
 export function AnnotationStudio() {
-  const [workspaceMode, setWorkspaceMode] = useState<"studio" | "recorder">("studio");
+  const [activeView, setActiveView] = useState<WorkspaceView>("home");
+  const [libraryTarget, setLibraryTarget] = useState<LibraryTarget | null>(null);
+  const [recordOptionsRequest, setRecordOptionsRequest] = useState(0);
   const [bootstrap, setBootstrap] = useState<BootstrapState | null>(null);
   const [captureMeta, setCaptureMeta] = useState<CaptureMeta | null>(null);
   const [recentCaptures, setRecentCaptures] = useState<CaptureMeta[]>([]);
@@ -208,6 +235,7 @@ export function AnnotationStudio() {
   const zoomRef = useRef<number>(zoom);
   const panRef = useRef<Point>(pan);
   const dropHandlerRef = useRef<(paths: string[]) => void>(() => {});
+  const pendingFitIdRef = useRef<string | null>(null);
   const dragOriginRef = useRef<Point | null>(null);
   const cropInteractRef = useRef<
     | { mode: "draw"; start: Point }
@@ -237,6 +265,25 @@ export function AnnotationStudio() {
     return () => {
       if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
     };
+  }, []);
+
+  const openLibraryItem = useCallback((path: string) => {
+    setLibraryTarget((prev) => ({ path, nonce: (prev?.nonce ?? 0) + 1 }));
+    setActiveView("library");
+  }, []);
+
+  const handleRecordingCompleted = useCallback((completed: CompletedRecording) => {
+    setLibraryTarget((prev) => ({
+      path: completed.video_path,
+      completed,
+      nonce: (prev?.nonce ?? 0) + 1,
+    }));
+    setActiveView("library");
+  }, []);
+
+  const openNewRecording = useCallback(() => {
+    setActiveView("record");
+    setRecordOptionsRequest((n) => n + 1);
   }, []);
 
   const fitToStage = useCallback((imgW: number, imgH: number) => {
@@ -277,7 +324,12 @@ export function AnnotationStudio() {
         setDraftCrop(null);
         setTextInput(null);
         cropInteractRef.current = null;
-        fitToStage(img.naturalWidth, img.naturalHeight);
+        if (stageRef.current) {
+          pendingFitIdRef.current = null;
+          fitToStage(img.naturalWidth, img.naturalHeight);
+        } else {
+          pendingFitIdRef.current = meta.id;
+        }
         if (revokeAfterLoad) URL.revokeObjectURL(url);
       };
       img.src = url;
@@ -331,7 +383,7 @@ export function AnnotationStudio() {
 
   useEffect(() => {
     const unlistenSnip = subscribeTauriEvent<CaptureMeta>("snip-ready", (event) => {
-      setWorkspaceMode("studio");
+      setActiveView("snip");
       selectCapture(event.payload);
       showToast(`Captured: ${event.payload.label}`);
     });
@@ -341,7 +393,7 @@ export function AnnotationStudio() {
     });
 
     const unlistenQuickRecord = subscribeTauriEvent("quick-record-request", () => {
-      setWorkspaceMode("recorder");
+      setActiveView("record");
       setQuickRecordRequest((n) => n + 1);
     });
 
@@ -371,6 +423,7 @@ export function AnnotationStudio() {
       if (!first) return;
       try {
         const meta = await invoke<CaptureMeta>("load_image_file", { path: first });
+        setActiveView("snip");
         selectCapture(meta);
         showToast(`Opened ${meta.label}`);
       } catch (err) {
@@ -437,6 +490,13 @@ export function AnnotationStudio() {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [savePrompt, savingImage]);
 
+  useEffect(() => {
+    if (activeView !== "snip" || !sourceImage || !stageRef.current) return;
+    if (!pendingFitIdRef.current) return;
+    pendingFitIdRef.current = null;
+    fitToStage(sourceImage.naturalWidth, sourceImage.naturalHeight);
+  }, [activeView, sourceImage, fitToStage]);
+
   // Track stage viewport dimensions so the HiDPI canvas always matches native screen pixels
   useEffect(() => {
     const stage = stageRef.current;
@@ -454,7 +514,7 @@ export function AnnotationStudio() {
       ro.disconnect();
       window.removeEventListener("resize", sync);
     };
-  }, [workspaceMode]);
+  }, [activeView]);
 
   // Redraw viewport-resolution HiDPI stage canvas whenever image, zoom, pan, or annotations change
   useEffect(() => {
@@ -490,7 +550,7 @@ export function AnnotationStudio() {
       activeCrop,
       showCropHandles: activeTool === "crop" || draftCrop !== null,
     });
-  }, [workspaceMode, sourceImage, stageSize, zoom, pan, history, liveEdit, draftAnnotation, draftCrop, activeTool]);
+  }, [activeView, sourceImage, stageSize, zoom, pan, history, liveEdit, draftAnnotation, draftCrop, activeTool]);
 
   const handleCopyToClipboard = useCallback(async () => {
     if (!sourceImage) return;
@@ -686,6 +746,7 @@ export function AnnotationStudio() {
 
       if (isEditingText) return;
       if (savePrompt || settingsOpen) return;
+      if (activeView !== "snip") return;
 
       if (e.code === "Space" && !e.repeat) {
         e.preventDefault();
@@ -746,7 +807,7 @@ export function AnnotationStudio() {
       window.removeEventListener("keyup", onKeyUp);
       window.removeEventListener("blur", onBlur);
     };
-  }, [activeTool, cancelCrop, commitCrop, draftCrop, fitToStage, handleCopyToClipboard, handleSave, handleSaveAs, savePrompt, settingsOpen, sourceImage]);
+  }, [activeTool, activeView, cancelCrop, commitCrop, draftCrop, fitToStage, handleCopyToClipboard, handleSave, handleSaveAs, savePrompt, settingsOpen, sourceImage]);
 
   // Native non-passive wheel listener for cursor-anchored smooth zoom (pins exact point under cursor)
   useEffect(() => {
@@ -780,7 +841,7 @@ export function AnnotationStudio() {
     };
     stage.addEventListener("wheel", onWheel, { passive: false });
     return () => stage.removeEventListener("wheel", onWheel);
-  }, [sourceImage, workspaceMode]);
+  }, [sourceImage, activeView]);
 
   const toCanvasPoint = (e: React.PointerEvent<HTMLCanvasElement>): Point => {
     const canvas = canvasRef.current!;
@@ -1148,6 +1209,7 @@ export function AnnotationStudio() {
       const path = await invoke<string | null>("pick_image_file");
       if (!path) return;
       const meta = await invoke<CaptureMeta>("load_image_file", { path });
+      setActiveView("snip");
       selectCapture(meta);
       showToast(`Opened ${meta.label}`);
     } catch (err) {
@@ -1191,16 +1253,16 @@ export function AnnotationStudio() {
   const editingSelected = selectedAnnotation !== null;
   const targetToolKind: ToolId = selectedAnnotation ? selectedAnnotation.kind : activeTool;
   const showColorPicker =
-    workspaceMode === "studio" &&
+    activeView === "snip" &&
     sourceImage !== null &&
     COLORABLE_TOOLS.has(targetToolKind);
   const showStrokePicker =
-    workspaceMode === "studio" &&
+    activeView === "snip" &&
     sourceImage !== null &&
     STROKABLE_TOOLS.has(targetToolKind);
   const cropEditable = draftCrop ?? (activeTool === "crop" ? history.present.cropRect : null);
   const showContextualBar =
-    workspaceMode === "studio" &&
+    activeView === "snip" &&
     sourceImage !== null &&
     (showColorPicker ||
       showStrokePicker ||
@@ -1213,121 +1275,52 @@ export function AnnotationStudio() {
   const activeToolLabel = TOOLS.find((t) => t.id === targetToolKind)?.label.split(" (")[0] ?? "Tool";
 
   return (
-    <div className="flex h-screen w-screen flex-col overflow-hidden bg-[var(--surface-bg)]">
-      {/* Top Action Bar */}
-      <header className="flex items-center justify-between gap-3 border-b border-[var(--border-subtle)] bg-[var(--surface-panel)] px-4 py-2.5">
-        <div className="flex items-center gap-2.5">
-          <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-slate-900 text-rose-500">
+    <div className="flex h-screen w-screen overflow-hidden bg-[var(--surface-bg)]">
+      <aside className="flex w-16 shrink-0 flex-col border-r border-[var(--border-subtle)] bg-[var(--surface-panel)] md:w-52">
+        <div className="flex h-14 items-center gap-2.5 px-3">
+          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-slate-900 text-rose-500">
             <span className="h-2.5 w-2.5 rounded-full bg-rose-500" />
           </div>
-          <span className="text-sm font-semibold tracking-tight">LazyScreenRecorder</span>
-          <div className="ml-2 inline-flex rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-bg)] p-0.5 text-xs">
-            <button
-              type="button"
-              onClick={() => setWorkspaceMode("studio")}
-              className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 font-medium transition ${
-                workspaceMode === "studio"
-                  ? "bg-[var(--surface-panel)] text-[var(--text-primary)] shadow-xs"
-                  : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
-              }`}
-            >
-              <Scissors className="h-3.5 w-3.5" />
-              Snip
-            </button>
-            <button
-              type="button"
-              onClick={() => setWorkspaceMode("recorder")}
-              className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 font-medium transition ${
-                workspaceMode === "recorder"
-                  ? "bg-rose-600 text-white shadow-xs"
-                  : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
-              }`}
-            >
-              <Video className="h-3.5 w-3.5" />
-              Screen Recorder
-            </button>
-          </div>
+          <span className="hidden truncate text-sm font-semibold tracking-tight md:block">
+            LazyScreenRecorder
+          </span>
         </div>
 
-        <div className="flex items-center gap-2">
-          {workspaceMode === "studio" && (
-            <>
+        <nav className="flex flex-1 flex-col gap-1 p-2">
+          {NAV_ITEMS.map(({ id, label, icon: Icon }) => {
+            const active = activeView === id;
+            return (
               <button
+                key={id}
                 type="button"
-                onClick={handleStartRegionSnip}
-                title="Select a region of the screen to capture"
-                className="inline-flex items-center gap-1.5 rounded-lg bg-rose-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-rose-500"
+                title={label}
+                aria-label={label}
+                aria-current={active ? "page" : undefined}
+                onClick={() => setActiveView(id)}
+                className={`flex items-center justify-center gap-2.5 rounded-lg px-2.5 py-2 text-left transition md:justify-start ${
+                  active
+                    ? "bg-rose-600/10 font-semibold text-rose-500"
+                    : "text-[var(--text-muted)] hover:bg-black/5 hover:text-[var(--text-primary)] dark:hover:bg-white/5"
+                }`}
               >
-                <Scissors className="h-3.5 w-3.5" />
-                New Snip
+                <Icon className="h-4 w-4 shrink-0" />
+                <span className="hidden text-xs md:inline">{label}</span>
               </button>
-              <button
-                type="button"
-                onClick={handleFullscreenSnip}
-                title="Immediately capture the entire primary display"
-                className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] px-2.5 py-1.5 text-xs font-medium hover:bg-black/5 dark:hover:bg-white/5"
-              >
-                <Monitor className="h-3.5 w-3.5" />
-                Capture Full Screen
-              </button>
-              <button
-                type="button"
-                onClick={() => void handleOpenImage()}
-                title="Open an image file from disk"
-                className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] px-2.5 py-1.5 text-xs font-medium hover:bg-black/5 dark:hover:bg-white/5"
-              >
-                <FolderOpen className="h-3.5 w-3.5" />
-                Open Image
-              </button>
+            );
+          })}
+        </nav>
+      </aside>
 
-              {sourceImage && (
-                <>
-                  <div className="mx-1 h-5 w-px bg-[var(--border-subtle)]" />
-                  <button
-                    type="button"
-                    onClick={handleCopyToClipboard}
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] px-2.5 py-1.5 text-xs font-medium hover:bg-black/5 dark:hover:bg-white/5"
-                  >
-                    <Copy className="h-3.5 w-3.5" />
-                    Copy
-                  </button>
-                  <button
-                    type="button"
-                    disabled={savingImage}
-                    onClick={handleSave}
-                    title={
-                      (captureMeta?.source_path ||
-                      (captureMeta && sourcePathsByIdRef.current.get(captureMeta.id)))
-                        ? "Save changes back to the original file"
-                        : "Save this image to disk"
-                    }
-                    className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--text-primary)] px-2.5 py-1.5 text-xs font-medium text-[var(--surface-panel)] hover:opacity-90 disabled:opacity-50"
-                  >
-                    <Save className="h-3.5 w-3.5" />
-                    Save
-                  </button>
-                  <button
-                    type="button"
-                    onClick={handleSaveAs}
-                    title="Save as a new image file"
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] px-2.5 py-1.5 text-xs font-medium hover:bg-black/5 dark:hover:bg-white/5"
-                  >
-                    <Download className="h-3.5 w-3.5" />
-                    Save As
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => void handleDeleteCapture()}
-                    title="Delete this image"
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] px-2.5 py-1.5 text-xs font-medium text-rose-500 hover:bg-rose-500/10"
-                  >
-                    <Trash2 className="h-3.5 w-3.5" />
-                    Delete
-                  </button>
-                </>
-              )}
-            </>
-          )}
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+        <header className="flex h-12 shrink-0 items-center justify-between gap-3 border-b border-[var(--border-subtle)] bg-[var(--surface-panel)] px-4">
+          <div className="min-w-0">
+            <div className="truncate text-sm font-semibold tracking-tight">
+              {VIEW_META[activeView].label}
+            </div>
+            <div className="hidden truncate text-[10px] text-[var(--text-muted)] sm:block">
+              {VIEW_META[activeView].subtitle}
+            </div>
+          </div>
           <button
             type="button"
             onClick={() => {
@@ -1335,78 +1328,203 @@ export function AnnotationStudio() {
               setSettingsOpen(true);
             }}
             aria-label="Open Settings"
-            className="rounded-lg border border-[var(--border-subtle)] p-1.5 hover:bg-black/5 dark:hover:bg-white/5"
+            className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] px-2.5 py-1.5 text-xs font-medium hover:bg-black/5 dark:hover:bg-white/5"
           >
-            <Settings className="h-4 w-4" />
+            <Settings className="h-3.5 w-3.5" />
+            <span className="hidden sm:inline">Settings</span>
           </button>
-        </div>
-      </header>
+        </header>
 
-      {/* Permissions Onboarding Banner */}
-      {needsScreenPermission && (
-        <div className="flex items-center justify-between gap-3 border-b border-amber-500/30 bg-amber-500/10 px-4 py-2 text-xs">
-          <div className="flex items-center gap-2">
-            <AlertTriangle className="h-4 w-4 shrink-0 text-amber-500" />
-            <span>
-              <strong>Screen Recording permission required:</strong> {bootstrap.permissions.note}
-            </span>
+        {needsScreenPermission && (
+          <div className="flex items-center justify-between gap-3 border-b border-amber-500/30 bg-amber-500/10 px-4 py-2 text-xs">
+            <div className="flex items-center gap-2">
+              <AlertTriangle className="h-4 w-4 shrink-0 text-amber-500" />
+              <span>
+                <strong>Screen Recording permission required:</strong> {bootstrap.permissions.note}
+              </span>
+            </div>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => void invoke("open_permission_settings", { kind: "screen" })}
+                className="rounded-md bg-amber-600 px-2.5 py-1 font-medium text-white hover:bg-amber-500"
+              >
+                Open System Settings
+              </button>
+              <button
+                type="button"
+                onClick={() => void refreshBootstrap()}
+                className="inline-flex items-center gap-1 rounded-md border border-amber-500/40 px-2 py-1 font-medium hover:bg-amber-500/15"
+              >
+                <RefreshCw className="h-3 w-3" />
+                Re-check
+              </button>
+            </div>
           </div>
-          <div className="flex items-center gap-2">
+        )}
+
+        {bootstrap?.hotkey_warning && (
+          <div className="flex items-center justify-between border-b border-rose-500/30 bg-rose-500/10 px-4 py-1.5 text-xs text-rose-600 dark:text-rose-300">
+            <span>{bootstrap.hotkey_warning}</span>
             <button
               type="button"
-              onClick={() => void invoke("open_permission_settings", { kind: "screen" })}
-              className="rounded-md bg-amber-600 px-2.5 py-1 font-medium text-white hover:bg-amber-500"
+              onClick={() => {
+                setSettingsTab("shortcuts");
+                setSettingsOpen(true);
+              }}
+              className="underline hover:opacity-80"
             >
-              Open System Settings
-            </button>
-            <button
-              type="button"
-              onClick={() => void refreshBootstrap()}
-              className="inline-flex items-center gap-1 rounded-md border border-amber-500/40 px-2 py-1 font-medium hover:bg-amber-500/15"
-            >
-              <RefreshCw className="h-3 w-3" />
-              Re-check
+              Remap in Settings
             </button>
           </div>
-        </div>
-      )}
+        )}
 
-      {/* Hotkey Conflict Banner */}
-      {bootstrap?.hotkey_warning && (
-        <div className="flex items-center justify-between border-b border-rose-500/30 bg-rose-500/10 px-4 py-1.5 text-xs text-rose-600 dark:text-rose-300">
-          <span>{bootstrap.hotkey_warning}</span>
-          <button
-            type="button"
-            onClick={() => {
-              setSettingsTab("shortcuts");
-              setSettingsOpen(true);
-            }}
-            className="underline hover:opacity-80"
-          >
-            Remap in Settings
-          </button>
-        </div>
-      )}
+        {bootstrap && (
+          <div className={activeView === "home" ? "flex min-h-0 flex-1" : "hidden"}>
+            <HomeWorkspace
+              active={activeView === "home"}
+              bootstrap={bootstrap}
+              recentCaptures={recentCaptures}
+              onNewSnip={() => void handleStartRegionSnip()}
+              onFullscreenSnip={() => void handleFullscreenSnip()}
+              onOpenImage={() => void handleOpenImage()}
+              onOpenCapture={(meta) => {
+                setActiveView("snip");
+                selectCapture(meta);
+              }}
+              onOpenLibraryItem={openLibraryItem}
+              onNewRecording={() => setActiveView("record")}
+              onOpenMcpSettings={() => {
+                setSettingsTab("mcp");
+                setSettingsOpen(true);
+              }}
+              onOpenGeneralSettings={() => {
+                setSettingsTab("general");
+                setSettingsOpen(true);
+              }}
+            />
+          </div>
+        )}
 
-      {/* Main Workspace Body: Keep RecorderPanel mounted so active recording/review state survives tab switches */}
-      {bootstrap && (
-        <div className={workspaceMode === "recorder" ? "flex min-h-0 flex-1" : "hidden"}>
-          <ErrorBoundary>
-            <RecorderPanel
-              visible={workspaceMode === "recorder"}
+        {bootstrap && (
+          <div className={activeView === "library" ? "flex min-h-0 flex-1" : "hidden"}>
+            <LibraryWorkspace
+              active={activeView === "library"}
+              settings={bootstrap.settings}
               displays={bootstrap.displays}
               encoders={bootstrap.encoders}
-              settings={bootstrap.settings}
-              onUpdateSettings={handleSaveSettings}
+              target={libraryTarget}
               onToast={showToast}
-              quickRecordRequest={quickRecordRequest}
-              onQuickRecordConsumed={() => setQuickRecordRequest(0)}
+              onNewRecording={openNewRecording}
             />
-          </ErrorBoundary>
+          </div>
+        )}
+
+        {bootstrap && (
+          <div className={activeView === "record" ? "flex min-h-0 flex-1" : "hidden"}>
+            <ErrorBoundary>
+              <RecorderPanel
+                visible={activeView === "record"}
+                displays={bootstrap.displays}
+                encoders={bootstrap.encoders}
+                settings={bootstrap.settings}
+                onUpdateSettings={handleSaveSettings}
+                onToast={showToast}
+                quickRecordRequest={quickRecordRequest}
+                onQuickRecordConsumed={() => setQuickRecordRequest(0)}
+                openOptionsRequest={recordOptionsRequest}
+                onRecordingCompleted={handleRecordingCompleted}
+              />
+            </ErrorBoundary>
+          </div>
+        )}
+
+        {activeView === "home" && !bootstrap && (
+          <div className="flex min-h-0 flex-1 items-center justify-center text-xs text-[var(--text-muted)]">
+            Loading workspace...
+          </div>
+        )}
+
+        {activeView === "snip" && (
+      <>
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] bg-[var(--surface-bg)] px-4 py-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => void handleStartRegionSnip()}
+            title="Select a region of the screen to capture"
+            className="inline-flex items-center gap-1.5 rounded-lg bg-rose-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-rose-500"
+          >
+            <Scissors className="h-3.5 w-3.5" />
+            New Snip
+          </button>
+          <button
+            type="button"
+            onClick={() => void handleFullscreenSnip()}
+            title="Immediately capture the entire primary display"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-panel)] px-2.5 py-1.5 text-xs font-medium hover:bg-black/5 dark:hover:bg-white/5"
+          >
+            <Monitor className="h-3.5 w-3.5" />
+            Capture Full Screen
+          </button>
+          <button
+            type="button"
+            onClick={() => void handleOpenImage()}
+            title="Open an image file from disk"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-panel)] px-2.5 py-1.5 text-xs font-medium hover:bg-black/5 dark:hover:bg-white/5"
+          >
+            <FolderOpen className="h-3.5 w-3.5" />
+            Open Image
+          </button>
         </div>
-      )}
-      {workspaceMode === "studio" && (
+        {sourceImage && (
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => void handleCopyToClipboard()}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-panel)] px-2.5 py-1.5 text-xs font-medium hover:bg-black/5 dark:hover:bg-white/5"
+            >
+              <Copy className="h-3.5 w-3.5" />
+              Copy
+            </button>
+            <button
+              type="button"
+              disabled={savingImage}
+              onClick={handleSave}
+              title={
+                (captureMeta?.source_path ||
+                (captureMeta && sourcePathsByIdRef.current.get(captureMeta.id)))
+                  ? "Save changes back to the original file"
+                  : "Save this image to disk"
+              }
+              className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--text-primary)] px-2.5 py-1.5 text-xs font-medium text-[var(--surface-panel)] hover:opacity-90 disabled:opacity-50"
+            >
+              <Save className="h-3.5 w-3.5" />
+              Save
+            </button>
+            <button
+              type="button"
+              onClick={handleSaveAs}
+              title="Save as a new image file"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-panel)] px-2.5 py-1.5 text-xs font-medium hover:bg-black/5 dark:hover:bg-white/5"
+            >
+              <Download className="h-3.5 w-3.5" />
+              Save As
+            </button>
+            <button
+              type="button"
+              onClick={() => void handleDeleteCapture()}
+              title="Delete this image"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-panel)] px-2.5 py-1.5 text-xs font-medium text-rose-500 hover:bg-rose-500/10"
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+              Delete
+            </button>
+          </div>
+        )}
+      </div>
       <div className="flex min-h-0 flex-1">
+
         {/* Left Annotation Tool Rail */}
         <aside className="flex w-14 flex-col items-center gap-1 border-r border-[var(--border-subtle)] bg-[var(--surface-panel)] py-3">
           {TOOLS.map(({ id, label, icon: Icon }) => {
@@ -1773,10 +1891,11 @@ export function AnnotationStudio() {
         </main>
         </div>
       </div>
+      </>
       )}
 
       {/* Recent Captures Strip (Non-Destructive Multi-Snip) */}
-      {workspaceMode === "studio" && recentCaptures.length > 0 && (
+      {activeView === "snip" && recentCaptures.length > 0 && (
         <footer className="flex items-center gap-2 overflow-x-auto border-t border-[var(--border-subtle)] bg-[var(--surface-panel)] px-4 py-2">
           <span className="shrink-0 text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
             Recent ({recentCaptures.length})
@@ -2017,6 +2136,7 @@ export function AnnotationStudio() {
         />
       )}
       <McpApprovalDialog onToast={showToast} />
+      </div>
     </div>
   );
 }
