@@ -317,6 +317,87 @@ impl StartRecordingArgs {
     }
 }
 
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ClientHello {
+    pub protocol_version: u32,
+    pub token: String,
+}
+
+impl std::fmt::Debug for ClientHello {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ClientHello")
+            .field("protocol_version", &self.protocol_version)
+            .field("token", &"<redacted>")
+            .finish()
+    }
+}
+
+impl Drop for ClientHello {
+    fn drop(&mut self) {
+        crate::token::zeroize_string(&mut self.token);
+    }
+}
+
+impl ClientHello {
+    pub fn validate(&self) -> Result<(), ProtocolError> {
+        if self.protocol_version != IPC_PROTOCOL_VERSION {
+            return Err(ProtocolError::UnsupportedVersion {
+                found: self.protocol_version,
+                expected: IPC_PROTOCOL_VERSION,
+            });
+        }
+        if self.token.is_empty() || self.token.len() > 128 {
+            return Err(ProtocolError::InvalidRequest(
+                "token is missing or malformed".into(),
+            ));
+        }
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SessionGrant {
+    pub session_id: String,
+    pub token_label: String,
+    pub scopes: TokenScopes,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct IpcHelloResponse {
+    pub protocol_version: u32,
+    pub ok: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub session: Option<SessionGrant>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub error: Option<IpcError>,
+}
+
+impl IpcHelloResponse {
+    pub fn accepted(session: SessionGrant) -> Self {
+        Self {
+            protocol_version: IPC_PROTOCOL_VERSION,
+            ok: true,
+            session: Some(session),
+            error: None,
+        }
+    }
+
+    pub fn error(code: IpcErrorCode, message: impl Into<String>) -> Self {
+        Self {
+            protocol_version: IPC_PROTOCOL_VERSION,
+            ok: false,
+            session: None,
+            error: Some(IpcError {
+                code,
+                message: message.into(),
+            }),
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ToolArguments {
     GetStatus(EmptyArgs),
@@ -468,6 +549,7 @@ pub enum IpcErrorCode {
     NotFound,
     PermissionDenied,
     RateLimited,
+    Timeout,
     Internal,
 }
 
@@ -588,6 +670,38 @@ mod tests {
             tool,
             arguments,
         }
+    }
+
+    #[test]
+    fn client_hello_is_strict_and_redacts_token_in_debug() {
+        let token = format!("lsrmcp_{}", "a".repeat(64));
+        let hello = ClientHello {
+            protocol_version: IPC_PROTOCOL_VERSION,
+            token: token.clone(),
+        };
+        let debug = format!("{hello:?}");
+        assert!(!debug.contains(&token));
+        assert!(debug.contains("<redacted>"));
+        assert!(hello.validate().is_ok());
+
+        let bad_version = ClientHello {
+            protocol_version: 2,
+            token: token.clone(),
+        };
+        assert!(bad_version.validate().is_err());
+
+        let empty = ClientHello {
+            protocol_version: IPC_PROTOCOL_VERSION,
+            token: String::new(),
+        };
+        assert!(empty.validate().is_err());
+
+        let parsed = serde_json::from_value::<ClientHello>(serde_json::json!({
+            "protocol_version": IPC_PROTOCOL_VERSION,
+            "token": token,
+            "extra": true
+        }));
+        assert!(parsed.is_err());
     }
 
     #[test]

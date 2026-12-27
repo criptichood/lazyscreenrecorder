@@ -1,9 +1,13 @@
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 
 use crate::MediaError;
+
+static CAPTURE_SEQ: AtomicU64 = AtomicU64::new(1);
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct OrphanedRecording {
@@ -83,6 +87,20 @@ impl StagingManager {
         }
         out.sort_by(|a, b| b.modified_epoch_secs.cmp(&a.modified_epoch_secs));
         Ok(out)
+    }
+
+    pub fn allocate_capture_path(&self, prefix: &str) -> Result<PathBuf, MediaError> {
+        fs::create_dir_all(&self.dir)?;
+        let safe = lsr_core::sanitize_filename_stem(prefix);
+        let now = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_millis())
+            .unwrap_or(0);
+        let seq = CAPTURE_SEQ.fetch_add(1, Ordering::Relaxed);
+        Ok(self.dir.join(format!(
+            "capture_{safe}_{now}_{}_{seq}.png",
+            std::process::id()
+        )))
     }
 
     pub fn verify_staged_file(&self, path: impl AsRef<Path>) -> Result<PathBuf, MediaError> {

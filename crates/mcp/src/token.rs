@@ -33,6 +33,8 @@ pub enum TokenError {
     InvalidApproval(String),
     #[error("token not found")]
     NotFound,
+    #[error("token was rotated or replaced")]
+    TokenChanged,
     #[error("invalid token store: {0}")]
     InvalidStore(String),
     #[error("token store permissions are too open")]
@@ -106,6 +108,8 @@ pub struct StoredToken {
     pub last_used_at: Option<u64>,
     pub session_only: bool,
     pub approved_client: Option<ApprovedClient>,
+    #[serde(default)]
+    pub revision: u64,
 }
 
 impl StoredToken {
@@ -151,6 +155,7 @@ pub struct AuthenticatedToken {
     pub label: String,
     pub scopes: TokenScopes,
     pub approved_client: Option<ApprovedClient>,
+    pub revision: u64,
 }
 
 impl AuthenticatedToken {
@@ -173,6 +178,16 @@ pub(crate) fn zeroize_bytes(bytes: &mut [u8]) {
         }
     }
     compiler_fence(Ordering::SeqCst);
+}
+
+pub(crate) fn zeroize_string(value: &mut String) {
+    unsafe {
+        for byte in value.as_bytes_mut() {
+            std::ptr::write_volatile(byte, 0);
+        }
+    }
+    compiler_fence(Ordering::SeqCst);
+    value.clear();
 }
 
 pub(crate) fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {

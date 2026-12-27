@@ -91,6 +91,25 @@ impl McpRuntime {
         self.tokens.verify_token(raw)
     }
 
+    pub fn is_token_active(&mut self, token_id: &str) -> Result<bool, TokenError> {
+        if !self.enabled {
+            return Ok(false);
+        }
+        self.tokens.is_token_active(token_id)
+    }
+
+    pub fn is_token_active_with_revision(
+        &mut self,
+        token_id: &str,
+        revision: u64,
+    ) -> Result<bool, TokenError> {
+        if !self.enabled {
+            return Ok(false);
+        }
+        self.tokens
+            .is_token_active_at_revision(token_id, revision, unix_now_secs())
+    }
+
     pub fn approve_client_for_token(
         &mut self,
         token_id: &str,
@@ -99,6 +118,18 @@ impl McpRuntime {
         let approved = ApprovedClient::from_peer(peer, unix_now_secs())
             .map_err(|err| TokenError::InvalidApproval(err.to_string()))?;
         self.tokens.set_approved_client(token_id, Some(approved))
+    }
+
+    pub fn approve_client_for_token_with_revision(
+        &mut self,
+        token_id: &str,
+        revision: u64,
+        peer: &PeerIdentity,
+    ) -> Result<(), TokenError> {
+        let approved = ApprovedClient::from_peer(peer, unix_now_secs())
+            .map_err(|err| TokenError::InvalidApproval(err.to_string()))?;
+        self.tokens
+            .set_approved_client_at_revision(token_id, revision, Some(approved))
     }
 
     pub fn clear_client_approval(&mut self, token_id: &str) -> Result<(), TokenError> {

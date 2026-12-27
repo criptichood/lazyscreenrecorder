@@ -32,6 +32,10 @@ pub fn default_tokens_path() -> Result<PathBuf, TokenError> {
     Ok(default_runtime_dir()?.join("mcp_tokens.json"))
 }
 
+pub fn default_socket_path() -> Result<PathBuf, TokenError> {
+    Ok(default_runtime_dir()?.join("mcp.sock"))
+}
+
 #[derive(Debug)]
 pub struct TokenStore {
     path: Option<PathBuf>,
@@ -145,6 +149,7 @@ impl TokenStore {
             last_used_at: None,
             session_only: !params.persistent,
             approved_client: None,
+            revision: 1,
         };
         let mut next = self.tokens.clone();
         next.push(record.clone());
@@ -189,6 +194,7 @@ impl TokenStore {
         record.expires_at = ttl.map(|ttl| now.saturating_add(ttl));
         record.last_used_at = None;
         record.approved_client = None;
+        record.revision = record.revision.saturating_add(1).max(1);
         let metadata = record.metadata();
         self.persist_tokens(&next)?;
         self.tokens = next;
@@ -300,7 +306,30 @@ impl TokenStore {
             label: record.label.clone(),
             scopes: record.scopes,
             approved_client: record.approved_client.clone(),
+            revision: record.revision,
         }))
+    }
+
+    pub fn is_token_active(&mut self, token_id: &str) -> Result<bool, TokenError> {
+        self.is_token_active_at(token_id, unix_now_secs())
+    }
+
+    pub fn is_token_active_at(&mut self, token_id: &str, now: u64) -> Result<bool, TokenError> {
+        self.purge_expired(now)?;
+        Ok(self.tokens.iter().any(|record| record.id == token_id))
+    }
+
+    pub fn is_token_active_at_revision(
+        &mut self,
+        token_id: &str,
+        revision: u64,
+        now: u64,
+    ) -> Result<bool, TokenError> {
+        self.purge_expired(now)?;
+        Ok(self
+            .tokens
+            .iter()
+            .any(|record| record.id == token_id && record.revision == revision))
     }
 
     pub fn list_metadata(&self, now: u64) -> Vec<TokenMetadata> {
@@ -321,6 +350,26 @@ impl TokenStore {
             .iter_mut()
             .find(|record| record.id == token_id)
             .ok_or(TokenError::NotFound)?;
+        record.approved_client = approved;
+        self.persist_tokens(&next)?;
+        self.tokens = next;
+        Ok(())
+    }
+
+    pub fn set_approved_client_at_revision(
+        &mut self,
+        token_id: &str,
+        revision: u64,
+        approved: Option<ApprovedClient>,
+    ) -> Result<(), TokenError> {
+        let mut next = self.tokens.clone();
+        let record = next
+            .iter_mut()
+            .find(|record| record.id == token_id)
+            .ok_or(TokenError::NotFound)?;
+        if record.revision != revision {
+            return Err(TokenError::TokenChanged);
+        }
         record.approved_client = approved;
         self.persist_tokens(&next)?;
         self.tokens = next;
@@ -576,10 +625,19 @@ mod tests {
         assert!(rotated.metadata.approved_client.is_none());
         assert!(store.verify_token_at(&persistent.token, 1_010).unwrap().is_none());
         let rotated_auth = store.verify_token_at(&rotated.token, 1_010).unwrap().unwrap();
+        assert_eq!(rotated_auth.revision, 2);
         assert_eq!(
             evaluate_peer(rotated_auth.approved_client.as_ref(), &peer, 501),
             PeerAuthDecision::FirstUseApprovalRequired
         );
+        assert!(matches!(
+            store.set_approved_client_at_revision(
+                &rotated.metadata.id,
+                1,
+                Some(approved.clone())
+            ),
+            Err(TokenError::TokenChanged)
+        ));
 
         assert_eq!(store.purge_session_tokens().unwrap(), 1);
         assert!(store.verify_token_at(&session.token, 1_010).unwrap().is_none());
@@ -637,6 +695,7 @@ mod tests {
             last_used_at: None,
             session_only: false,
             approved_client: None,
+            revision: 1,
         };
         fs::write(
             &path,

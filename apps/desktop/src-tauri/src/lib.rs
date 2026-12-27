@@ -2,7 +2,9 @@ use std::collections::{HashMap, VecDeque};
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
+
+mod mcp_control;
 
 use lsr_capture::{CaptureFrame, PermissionStatus};
 use lsr_core::geometry::{dual_mode_portrait_crop, DisplayInfo, Rect, WindowInfo};
@@ -35,21 +37,22 @@ fn next_capture_id() -> String {
 }
 
 struct AppState {
-    capture: CaptureService,
+    capture: Arc<CaptureService>,
     frozen_displays: Mutex<HashMap<u32, CaptureFrame>>,
     frozen_pngs: Mutex<HashMap<u32, Vec<u8>>>,
     frozen_windows: Mutex<Vec<WindowInfo>>,
     active_capture_id: Mutex<Option<String>>,
     capture_metas: Mutex<VecDeque<CaptureMeta>>,
     capture_pngs: Mutex<HashMap<String, Vec<u8>>>,
-    recording: RecordingService,
+    recording: Arc<RecordingService>,
     #[cfg(target_os = "macos")]
     mic_monitor: Mutex<Option<lsr_media::macos_helper::ActiveMicMonitor>>,
     preview_video_path: Mutex<Option<PathBuf>>,
     player_video_path: Mutex<Option<PathBuf>>,
     settings: Mutex<AppSettings>,
     hotkey_warning: Mutex<Option<String>>,
-    mcp: Mutex<lsr_mcp::McpRuntime>,
+    mcp: Arc<Mutex<lsr_mcp::McpRuntime>>,
+    mcp_server: Mutex<Option<lsr_mcp::ServerHandle>>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -1109,12 +1112,134 @@ fn get_mcp_state(state: State<'_, AppState>) -> Result<lsr_mcp::McpStateSnapshot
 
 #[tauri::command]
 fn set_mcp_enabled(
+    app: AppHandle,
     state: State<'_, AppState>,
     enabled: bool,
 ) -> Result<lsr_mcp::McpStateSnapshot, String> {
-    let mut runtime = state.mcp.lock().map_err(|e| e.to_string())?;
-    runtime.set_enabled(enabled).map_err(|e| e.to_string())?;
-    Ok(runtime.snapshot())
+    if !enabled {
+        let handle = state.mcp_server.lock().map_err(|e| e.to_string())?.take();
+        if let Some(handle) = handle {
+            handle.stop();
+        }
+        let mut runtime = state.mcp.lock().map_err(|e| e.to_string())?;
+        runtime.set_enabled(false).map_err(|e| e.to_string())?;
+        return Ok(runtime.snapshot());
+    }
+
+    #[cfg(unix)]
+    {
+        if let Some(handle) = state.mcp_server.lock().map_err(|e| e.to_string())?.as_ref() {
+            if handle.is_running() {
+                let runtime = state.mcp.lock().map_err(|e| e.to_string())?;
+                return Ok(runtime.snapshot());
+            }
+        }
+        {
+            let mut runtime = state.mcp.lock().map_err(|e| e.to_string())?;
+            runtime.set_enabled(true).map_err(|e| e.to_string())?;
+        }
+        let socket_path = lsr_mcp::default_socket_path().map_err(|e| e.to_string())?;
+        let expected_bridge = std::env::current_exe()
+            .ok()
+            .and_then(|exe| exe.parent().map(|dir| dir.join("lsr-mcp")))
+            .ok_or_else(|| "Could not resolve the bundled MCP bridge path.".to_string())?;
+        let executor = Arc::new(mcp_control::DesktopToolExecutor::new(
+            Arc::clone(&state.capture),
+            Arc::clone(&state.recording),
+            app.clone(),
+        ));
+        let verifier = Arc::new(lsr_mcp::SystemPeerVerifier::new(
+            expected_bridge,
+            "lsr-mcp",
+        ));
+        let app_for_change = app.clone();
+        let on_change = Arc::new(move || {
+            let _ = app_for_change.emit("mcp-state-changed", ());
+        });
+        let config = lsr_mcp::ServerConfig::new(socket_path);
+        let started = lsr_mcp::ControlServer::start(
+            config,
+            Arc::clone(&state.mcp),
+            executor,
+            verifier,
+            Some(on_change),
+        );
+        match started {
+            Ok(handle) => {
+                *state.mcp_server.lock().map_err(|e| e.to_string())? = Some(handle);
+            }
+            Err(err) => {
+                let mut runtime = state.mcp.lock().map_err(|e| e.to_string())?;
+                let _ = runtime.set_enabled(false);
+                return Err(err.to_string());
+            }
+        }
+        let runtime = state.mcp.lock().map_err(|e| e.to_string())?;
+        Ok(runtime.snapshot())
+    }
+
+    #[cfg(not(unix))]
+    {
+        let _ = (app, state);
+        Err("Local MCP control server is not supported on this platform yet.".into())
+    }
+}
+
+#[tauri::command]
+fn get_mcp_server_status(state: State<'_, AppState>) -> Result<lsr_mcp::ServerStatus, String> {
+    let guard = state.mcp_server.lock().map_err(|e| e.to_string())?;
+    if let Some(handle) = guard.as_ref() {
+        Ok(handle.status())
+    } else {
+        Ok(lsr_mcp::ServerStatus {
+            running: false,
+            socket_path: None,
+            active_sessions: 0,
+            pending_approvals: 0,
+        })
+    }
+}
+
+#[tauri::command]
+fn get_mcp_pending_approvals(
+    state: State<'_, AppState>,
+) -> Result<Vec<lsr_mcp::PendingApprovalInfo>, String> {
+    let guard = state.mcp_server.lock().map_err(|e| e.to_string())?;
+    Ok(guard
+        .as_ref()
+        .map(|handle| handle.pending_approvals())
+        .unwrap_or_default())
+}
+
+#[tauri::command]
+fn resolve_mcp_approval(
+    state: State<'_, AppState>,
+    id: u64,
+    approve: bool,
+) -> Result<bool, String> {
+    let guard = state.mcp_server.lock().map_err(|e| e.to_string())?;
+    Ok(guard
+        .as_ref()
+        .map(|handle| handle.resolve_approval(id, approve))
+        .unwrap_or(false))
+}
+
+#[tauri::command]
+fn get_mcp_audit_log(state: State<'_, AppState>) -> Result<Vec<lsr_mcp::AuditEntry>, String> {
+    let guard = state.mcp_server.lock().map_err(|e| e.to_string())?;
+    Ok(guard
+        .as_ref()
+        .map(|handle| handle.audit_entries())
+        .unwrap_or_default())
+}
+
+#[tauri::command]
+fn clear_mcp_audit_log(state: State<'_, AppState>) -> Result<(), String> {
+    let guard = state.mcp_server.lock().map_err(|e| e.to_string())?;
+    if let Some(handle) = guard.as_ref() {
+        handle.clear_audit();
+    }
+    Ok(())
 }
 
 #[tauri::command]
@@ -1131,20 +1256,45 @@ fn rotate_mcp_token(
     state: State<'_, AppState>,
     token_id: String,
 ) -> Result<lsr_mcp::CreatedToken, String> {
-    let mut runtime = state.mcp.lock().map_err(|e| e.to_string())?;
-    runtime.rotate_token(&token_id).map_err(|e| e.to_string())
+    let created = {
+        let mut runtime = state.mcp.lock().map_err(|e| e.to_string())?;
+        runtime.rotate_token(&token_id).map_err(|e| e.to_string())?
+    };
+    let guard = state.mcp_server.lock().map_err(|e| e.to_string())?;
+    if let Some(handle) = guard.as_ref() {
+        handle.kick_token(&token_id);
+    }
+    Ok(created)
 }
 
 #[tauri::command]
 fn revoke_mcp_token(state: State<'_, AppState>, token_id: String) -> Result<bool, String> {
-    let mut runtime = state.mcp.lock().map_err(|e| e.to_string())?;
-    runtime.revoke_token(&token_id).map_err(|e| e.to_string())
+    let revoked = {
+        let mut runtime = state.mcp.lock().map_err(|e| e.to_string())?;
+        runtime.revoke_token(&token_id).map_err(|e| e.to_string())?
+    };
+    if revoked {
+        let guard = state.mcp_server.lock().map_err(|e| e.to_string())?;
+        if let Some(handle) = guard.as_ref() {
+            handle.kick_token(&token_id);
+        }
+    }
+    Ok(revoked)
 }
 
 #[tauri::command]
 fn revoke_all_mcp_tokens(state: State<'_, AppState>) -> Result<usize, String> {
-    let mut runtime = state.mcp.lock().map_err(|e| e.to_string())?;
-    runtime.revoke_all().map_err(|e| e.to_string())
+    let count = {
+        let mut runtime = state.mcp.lock().map_err(|e| e.to_string())?;
+        runtime.revoke_all().map_err(|e| e.to_string())?
+    };
+    if count > 0 {
+        let guard = state.mcp_server.lock().map_err(|e| e.to_string())?;
+        if let Some(handle) = guard.as_ref() {
+            handle.kick_all();
+        }
+    }
+    Ok(count)
 }
 
 #[tauri::command]
@@ -2310,27 +2460,31 @@ async fn export_single_variant_dialog(
 }
 
 pub fn run() {
+    if let Ok(socket_path) = lsr_mcp::default_socket_path() {
+        let _ = lsr_mcp::cleanup_stale_socket(&socket_path);
+    }
     let initial_settings = default_settings_path()
         .ok()
         .and_then(|p| load_settings_from(&p).ok())
         .unwrap_or_default();
 
     let state = AppState {
-        capture: CaptureService::default_backend(),
+        capture: Arc::new(CaptureService::default_backend()),
         frozen_displays: Mutex::new(HashMap::new()),
         frozen_pngs: Mutex::new(HashMap::new()),
         frozen_windows: Mutex::new(Vec::new()),
         active_capture_id: Mutex::new(None),
         capture_metas: Mutex::new(VecDeque::new()),
         capture_pngs: Mutex::new(HashMap::new()),
-        recording: RecordingService::new(),
+        recording: Arc::new(RecordingService::new()),
         #[cfg(target_os = "macos")]
         mic_monitor: Mutex::new(None),
         preview_video_path: Mutex::new(None),
         player_video_path: Mutex::new(None),
         settings: Mutex::new(initial_settings.clone()),
         hotkey_warning: Mutex::new(None),
-        mcp: Mutex::new(lsr_mcp::McpRuntime::load_or_memory()),
+        mcp: Arc::new(Mutex::new(lsr_mcp::McpRuntime::load_or_memory())),
+        mcp_server: Mutex::new(None),
     };
 
     tauri::Builder::default()
@@ -2577,6 +2731,11 @@ pub fn run() {
             save_settings,
             get_mcp_state,
             set_mcp_enabled,
+            get_mcp_server_status,
+            get_mcp_pending_approvals,
+            resolve_mcp_approval,
+            get_mcp_audit_log,
+            clear_mcp_audit_log,
             create_mcp_token,
             rotate_mcp_token,
             revoke_mcp_token,
@@ -2625,9 +2784,14 @@ pub fn run() {
                 focus_main_window(app_handle);
             }
             if let tauri::RunEvent::Exit = event {
+                let state = app_handle.state::<AppState>();
+                if let Ok(mut guard) = state.mcp_server.lock() {
+                    if let Some(handle) = guard.take() {
+                        handle.stop();
+                    }
+                }
                 #[cfg(target_os = "macos")]
                 {
-                    let state = app_handle.state::<AppState>();
                     if let Ok(mut g) = state.mic_monitor.lock() {
                         if let Some(m) = g.take() {
                             m.stop();

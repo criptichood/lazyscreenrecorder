@@ -24,7 +24,7 @@ Built with Rust, Tauri v2, React 19, TypeScript, and a ScreenCaptureKit / VideoT
 - **macOS 13+** is the working, feature-complete target: Snip capture and annotation, Screen Recorder, Dual-Mode recording, audio export, review/export workspace, Settings, global shortcuts, and Quick Actions are implemented.
 - **Windows and Linux desktop builds** compile in CI, but their native capture/recording backends are still stubs. They return “not yet implemented” errors for display capture and recording. The headless CLI `--synthetic` mode works for permission-free CI/testing.
 - **No AI features are implemented.** The “AI Cuts / Smart Cuts” controls visible in the Review Workspace timeline are non-functional UI placeholders. There is no AI model, API integration, transcript analysis, or automatic editing in the app.
-- **No MCP functionality is implemented.** There is no MCP server, MCP client, or MCP tool integration in this repository. The headless CLI is only a probe/snip harness; any “future MCP” wording is a roadmap label, not a shipped feature.
+- **MCP is not yet available to configure or connect.** The repository contains a default-off local control server core, token/peer security primitives, and native capture services, but no `lsr-mcp` bridge binary, Settings UI, or agent integration is shipped yet. The headless CLI is only a probe/snip harness; any “future MCP” wording is a roadmap label, not a shipped feature.
 - **Releases are tag-driven.** The Build & Release workflow only creates a GitHub Release when a `v*` tag is pushed (for example `v0.3.2`). A normal commit push runs CI but does **not** run the release packaging workflow. Manual `workflow_dispatch` runs produce downloadable build artifacts without publishing a release.
 
 ---

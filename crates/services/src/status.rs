@@ -2,6 +2,7 @@ use lsr_capture::PermissionStatus;
 use lsr_media::RecordingPhase;
 use serde::{Deserialize, Serialize};
 
+use crate::recording::RecordingOrigin;
 use crate::{CaptureService, RecordingService};
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -11,6 +12,7 @@ pub struct ServiceStatus {
     pub permissions: PermissionStatus,
     pub recording_active: bool,
     pub recording_phase: Option<RecordingPhase>,
+    pub recording_origin: Option<RecordingOrigin>,
 }
 
 pub fn service_status(capture: &CaptureService, recording: &RecordingService) -> ServiceStatus {
@@ -21,6 +23,7 @@ pub fn service_status(capture: &CaptureService, recording: &RecordingService) ->
         permissions: capture.permissions(),
         recording_active: recording.is_active(),
         recording_phase: telemetry.map(|summary| summary.phase),
+        recording_origin: recording.origin(),
     }
 }
 
