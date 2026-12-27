@@ -125,6 +125,7 @@ export function RecorderPanel({
   const [compressionTier, setCompressionTier] = useState<VideoCompressionTier>("balanced");
   const [recordOptionsOpen, setRecordOptionsOpen] = useState<boolean>(false);
   const [previewNonce, setPreviewNonce] = useState(0);
+  const [previewRefresh, setPreviewRefresh] = useState(0);
   const [previewError, setPreviewError] = useState(false);
   const [agentRecording, setAgentRecording] = useState<boolean>(false);
   const quickRecordHandledRef = useRef(0);
@@ -361,12 +362,9 @@ export function RecorderPanel({
   useEffect(() => {
     if (!visible || isRecording || !selectedDisplayId) return;
     let cancelled = false;
-    let inFlight = false;
     setPreviewError(false);
     setPreviewNonce(0);
     const capturePreview = async () => {
-      if (inFlight) return;
-      inFlight = true;
       try {
         const nonce = await invoke<number>("refresh_record_preview", {
           displayId: selectedDisplayId,
@@ -377,17 +375,13 @@ export function RecorderPanel({
         }
       } catch {
         if (!cancelled) setPreviewError(true);
-      } finally {
-        inFlight = false;
       }
     };
     void capturePreview();
-    const interval = window.setInterval(() => void capturePreview(), 1800);
     return () => {
       cancelled = true;
-      window.clearInterval(interval);
     };
-  }, [visible, isRecording, selectedDisplayId]);
+  }, [visible, isRecording, selectedDisplayId, previewRefresh]);
 
   useEffect(() => {
     if (!isRecording) {
@@ -671,31 +665,45 @@ export function RecorderPanel({
             <div>
               <span className="eyebrow">
                 <span className={`pulse-dot ${isRecording ? "" : "is-muted"}`} />
-                {isRecording ? (isPaused ? "Paused" : "Recording") : "Live stage"}
+                {isRecording ? (isPaused ? "Paused" : "Recording") : "Framing preview"}
               </span>
               <h2>{FRAMING_LABELS[framingMode]}</h2>
             </div>
-            <div className="segmented" role="tablist" aria-label="Framing mode">
-              {(
-                [
-                  ["desktop16x9", "Desktop"],
-                  ["portrait9x16", "Portrait"],
-                  ["custom_region", "Custom"],
-                  ["dual_mode", "Dual"],
-                ] as Array<[FramingMode, string]>
-              ).map(([mode, label]) => (
-                <button
-                  key={mode}
-                  type="button"
-                  role="tab"
-                  aria-selected={framingMode === mode}
-                  disabled={isRecording}
-                  onClick={() => setFramingMode(mode)}
-                  className={framingMode === mode ? "is-active" : ""}
-                >
-                  {label}
-                </button>
-              ))}
+            <div className="flex items-center gap-1.5">
+              <div className="segmented" role="tablist" aria-label="Framing mode">
+                {(
+                  [
+                    ["desktop16x9", "Desktop"],
+                    ["portrait9x16", "Portrait"],
+                    ["custom_region", "Custom"],
+                    ["dual_mode", "Dual"],
+                  ] as Array<[FramingMode, string]>
+                ).map(([mode, label]) => (
+                  <button
+                    key={mode}
+                    type="button"
+                    role="tab"
+                    aria-selected={framingMode === mode}
+                    disabled={isRecording}
+                    onClick={() => setFramingMode(mode)}
+                    className={framingMode === mode ? "is-active" : ""}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+              <button
+                type="button"
+                className="icon-button"
+                title="Refresh preview"
+                aria-label="Refresh preview"
+                disabled={isRecording || previewNonce === 0 && !previewError}
+                onClick={() => setPreviewRefresh((value) => value + 1)}
+              >
+                <RefreshCw
+                  className={`h-3.5 w-3.5 ${previewNonce === 0 && !previewError ? "animate-spin" : ""}`}
+                />
+              </button>
             </div>
           </header>
 

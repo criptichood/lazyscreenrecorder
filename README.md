@@ -71,7 +71,7 @@ A fast local workflow for capturing, annotating, and recording on macOS without 
 ### Screen Recorder
 
 - **Glass recording console** with a live stage and compact inspector cards:
-  1. **Live stage** - live capture of the selected desktop shown with Desktop `16:9`, Portrait `9:16`, Custom Region, or Dual Mode (`16:9` + `9:16`) framing, with a floating mic monitor, record control, and quick audio, cursor, and countdown toggles.
+  1. **Framing preview** - one clean desktop screenshot of the selected display shown with Desktop `16:9`, Portrait `9:16`, Custom Region, or Dual Mode (`16:9` + `9:16`) framing, refreshed on demand with the refresh button, with a floating mic monitor, record control, and quick audio, cursor, and countdown toggles.
   2. **Source inspector** - display selection, quality and frame-rate summary, recording area controls, Dual Mode live guide toggle, and mouse-follow notes.
   3. **Audio inspector** - microphone picker independent of OS default, live mic test meter, gain, voice limiter, system audio, cursor capture, countdown, and separate audio export.
   4. **Quality inspector** - quality presets with upscaling warnings, `30`/`60 fps`, compression tier (Compact / Balanced / High), estimated file size, and active encoder.
