@@ -47,6 +47,15 @@ swiftc -O "${SWIFT_TARGET_ARGS[@]}" "$ROOT/crates/capture/native/macos_capture.s
   -framework AppKit -framework CoreGraphics -framework CoreImage \
   -framework ImageIO -framework ScreenCaptureKit -framework UniformTypeIdentifiers
 
+echo "Building bundled MCP bridge..."
+if [[ -n "$TARGET" ]]; then
+  (cd "$ROOT" && cargo build --release -p lsr-mcp --bin lsr-mcp --target "$TARGET")
+  cp "$ROOT/target/$TARGET/release/lsr-mcp" "$APP/Contents/MacOS/lsr-mcp"
+else
+  (cd "$ROOT" && cargo build --release -p lsr-mcp --bin lsr-mcp)
+  cp "$ROOT/target/release/lsr-mcp" "$APP/Contents/MacOS/lsr-mcp"
+fi
+
 "$ROOT/scripts/sign-macos-app.sh" "$APP"
 
 mkdir -p "$OUT_DIR"

@@ -1,4 +1,5 @@
 pub mod audit;
+pub mod bridge;
 pub mod peer;
 pub mod protocol;
 pub mod runtime;
@@ -7,6 +8,7 @@ pub mod store;
 pub mod token;
 
 pub use audit::{AuditEntry, AuditLog};
+pub use bridge::run_bridge;
 pub use peer::{evaluate_peer, ApprovedClient, PeerAuthDecision, PeerError, PeerIdentity};
 #[cfg(unix)]
 pub use peer::{PeerVerifier, SystemPeerVerifier};

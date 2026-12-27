@@ -27,3 +27,12 @@ else
 fi
 
 codesign --verify --deep --strict "$APP"
+
+if [[ -f "$APP/Contents/MacOS/lsr-mcp" ]]; then
+  codesign --verify --strict "$APP/Contents/MacOS/lsr-mcp"
+  BRIDGE_SIGN_INFO="$(codesign -dvv "$APP/Contents/MacOS/lsr-mcp" 2>&1 || true)"
+  if ! grep -q '^Identifier=lsr-mcp$' <<< "$BRIDGE_SIGN_INFO"; then
+    echo "The bundled lsr-mcp bridge is missing the expected lsr-mcp code identifier." >&2
+    exit 1
+  fi
+fi

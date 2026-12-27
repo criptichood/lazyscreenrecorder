@@ -7,6 +7,10 @@ license.workspace = true
 [lib]
 name = "lsr_mcp"
 
+[[bin]]
+name = "lsr-mcp"
+path = "src/bin/lsr-mcp.rs"
+
 [dependencies]
 serde.workspace = true
 serde_json.workspace = true

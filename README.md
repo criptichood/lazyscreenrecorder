@@ -24,7 +24,7 @@ Built with Rust, Tauri v2, React 19, TypeScript, and a ScreenCaptureKit / VideoT
 - **macOS 13+** is the working, feature-complete target: Snip capture and annotation, Screen Recorder, Dual-Mode recording, audio export, review/export workspace, Settings, global shortcuts, and Quick Actions are implemented.
 - **Windows and Linux desktop builds** compile in CI, but their native capture/recording backends are still stubs. They return “not yet implemented” errors for display capture and recording. The headless CLI `--synthetic` mode works for permission-free CI/testing.
 - **No AI features are implemented.** The “AI Cuts / Smart Cuts” controls visible in the Review Workspace timeline are non-functional UI placeholders. There is no AI model, API integration, transcript analysis, or automatic editing in the app.
-- **MCP is not yet available to configure or connect.** The repository contains a default-off local control server core, token/peer security primitives, and native capture services, but no `lsr-mcp` bridge binary, Settings UI, or agent integration is shipped yet. The headless CLI is only a probe/snip harness; any “future MCP” wording is a roadmap label, not a shipped feature.
+- **MCP is not yet available to configure or connect.** The repository contains a default-off local control server core, token/peer security primitives, native capture services, and a bundled signed `lsr-mcp` stdio bridge, but no Settings MCP UI, approval prompt, or client setup workflow is shipped yet. The headless CLI is only a probe/snip harness; any “future MCP” wording is a roadmap label, not a shipped feature.
 - **Releases are tag-driven.** The Build & Release workflow only creates a GitHub Release when a `v*` tag is pushed (for example `v0.3.2`). A normal commit push runs CI but does **not** run the release packaging workflow. Manual `workflow_dispatch` runs produce downloadable build artifacts without publishing a release.
 
 ---
@@ -172,7 +172,7 @@ Build outputs:
 - macOS app bundle: `apps/desktop/src-tauri/target/release/bundle/macos/LazyScreenRecorder.app`
 - macOS DMG: `dist/LazyScreenRecorder-<version>-<arch>.dmg`
 
-The macOS packaging script compiles `crates/media/native/macos_recorder.swift` and `crates/capture/native/macos_capture.swift` into the app bundle’s `Contents/MacOS/lsr-macos-recorder` and `Contents/MacOS/lsr-macos-capture` before signing. At runtime the app prefers those bundled helpers; development runs can fall back to compiling/caching them under `~/Library/Caches/LazyScreenRecorder/bin/`.
+The macOS packaging script compiles `crates/media/native/macos_recorder.swift` and `crates/capture/native/macos_capture.swift` into the app bundle’s `Contents/MacOS/lsr-macos-recorder` and `Contents/MacOS/lsr-macos-capture`, and builds the `lsr-mcp` bridge into `Contents/MacOS/lsr-mcp`, before signing the whole bundle. At runtime the app prefers those bundled helpers; development capture runs can fall back to compiling/caching them under `~/Library/Caches/LazyScreenRecorder/bin/`. The MCP bridge is not yet user-configurable because the Settings UI and setup docs arrive in later MCP phases.
 
 On macOS, local builds are signed by `scripts/sign-macos-app.sh` with the local `LazyScreenRecorder Local` identity created by `scripts/ensure-dev-signing.sh`; its keychain password is stored in `~/Library/Caches/LazyScreenRecorder/signing-keychain.pass`. Override with `DEV_SIGN_IDENTITY="Your Identity"`, or pass `SIGN_IDENTITY=-` to sign ad-hoc (as CI does).
 
