@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { AppWindow, Mic, MicOff, Pause, Play, Square } from "lucide-react";
+import { AppWindow, Lock, Mic, MicOff, MousePointer2, Pause, Play, Square } from "lucide-react";
 import type { RecordingTelemetry } from "../types";
 
 function formatClock(ms: number): string {
@@ -18,6 +18,8 @@ export function RecordingPillView() {
     mic_level: 0,
     system_level: 0,
     mic_muted: false,
+    mouse_follow: false,
+    mouse_follow_paused: false,
     dropped_frames: 0,
     active_encoder: "VideoToolbox H.264 (Hardware)",
     staging_video_path: null,
@@ -59,6 +61,16 @@ export function RecordingPillView() {
       await invoke("set_mic_muted", { muted: !telemetry.mic_muted });
     } catch {
       // ignore
+    }
+  };
+
+  const handleToggleFollow = async () => {
+    try {
+      await invoke("set_mouse_follow_paused", {
+        paused: !telemetry.mouse_follow_paused,
+      });
+    } catch {
+      // ignore if already stopped
     }
   };
 
@@ -130,6 +142,33 @@ export function RecordingPillView() {
             <Mic className="h-3.5 w-3.5" />
           )}
         </button>
+        {telemetry.mouse_follow && (
+          <button
+            type="button"
+            onClick={handleToggleFollow}
+            aria-label={
+              telemetry.mouse_follow_paused
+                ? "Resume 9:16 mouse-follow"
+                : "Lock 9:16 portrait position"
+            }
+            title={
+              telemetry.mouse_follow_paused
+                ? "Resume 9:16 mouse-follow"
+                : "Lock portrait position — pause mouse-follow while explaining"
+            }
+            className={`flex h-7 w-7 items-center justify-center rounded-full transition ${
+              telemetry.mouse_follow_paused
+                ? "bg-amber-500/25 text-amber-300 hover:bg-amber-500/35"
+                : "bg-white/10 hover:bg-white/20"
+            }`}
+          >
+            {telemetry.mouse_follow_paused ? (
+              <Lock className="h-3.5 w-3.5" />
+            ) : (
+              <MousePointer2 className="h-3.5 w-3.5" />
+            )}
+          </button>
+        )}
         <button
           type="button"
           onClick={handleTogglePause}

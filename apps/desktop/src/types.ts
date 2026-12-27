@@ -193,6 +193,8 @@ export interface RecordingTelemetry {
   mic_level: number;
   system_level: number;
   mic_muted: boolean;
+  mouse_follow: boolean;
+  mouse_follow_paused: boolean;
   dropped_frames: number;
   active_encoder: string;
   staging_video_path: string | null;

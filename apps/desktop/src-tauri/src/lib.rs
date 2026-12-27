@@ -879,7 +879,7 @@ fn start_recording(
 
         // Position floating recording pill OUTSIDE the active recording region (below, above,
         // or to the right/left side for tall portrait frames) so it never blocks your UI.
-        let pill_w = 316.0;
+        let pill_w = 352.0;
         let pill_h = 46.0;
         let (pill_x, pill_y) = state
             .backend
@@ -993,6 +993,24 @@ fn set_mic_muted(state: State<'_, AppState>, muted: bool) -> Result<(), String> 
     #[cfg(not(target_os = "macos"))]
     {
         let _ = (state, muted);
+        Ok(())
+    }
+}
+
+#[tauri::command]
+fn set_mouse_follow_paused(state: State<'_, AppState>, paused: bool) -> Result<(), String> {
+    #[cfg(target_os = "macos")]
+    {
+        let mut guard = state.active_recording.lock().map_err(|e| e.to_string())?;
+        let rec = guard
+            .as_mut()
+            .ok_or_else(|| "No active recording".to_string())?;
+        rec.set_mouse_follow_paused(paused)
+            .map_err(|e| e.to_string())
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = (state, paused);
         Ok(())
     }
 }
@@ -2170,6 +2188,7 @@ pub fn run() {
             pause_recording,
             resume_recording,
             set_mic_muted,
+            set_mouse_follow_paused,
             start_mic_monitor,
             update_mic_monitor_gain,
             stop_mic_monitor,

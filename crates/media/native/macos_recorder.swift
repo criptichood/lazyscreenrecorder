@@ -49,6 +49,60 @@ struct FollowMotionFile: Codable {
     let keyframes: [FollowKeyframe]
 }
 
+/// Fraction of the 9:16 crop width on each side of center that the cursor can roam
+/// freely before the portrait crop starts panning. 0.36 keeps the central 72% of the
+/// portrait frame calm so small movements don't whip the view around.
+let followDeadZoneHalfWidth = 0.36
+/// Exponential smoothing rate (1/s) for crop panning (~150ms time constant).
+let followSmoothingRate = 6.5
+/// Maximum normalized crop travel per second (soft speed limit for big cursor jumps).
+let followMaxSpeed = 1.8
+
+/// Initial crop position that centers the cursor inside the portrait frame.
+func initialFollowPosition(cursorU: Double, portraitFrac: Double) -> Double {
+    let clampedU = min(1.0, max(0.0, cursorU))
+    let slack = max(1e-6, 1.0 - portraitFrac)
+    let left = clampedU - portraitFrac * 0.5
+    return min(1.0, max(0.0, left / slack))
+}
+
+/// Dead-zone camera follow: the cursor moves freely inside a central breathing zone
+/// (no panning). Only when it approaches the crop edge (~72% of center-to-edge) does
+/// the crop pan, keeping the cursor near that edge rather than pinned dead-center.
+func nextFollowPosition(
+    current: Double,
+    cursorU: Double,
+    portraitFrac: Double,
+    dt: Double,
+    paused: Bool
+) -> Double {
+    let pos = min(1.0, max(0.0, current))
+    if paused { return pos }
+    let clampedU = min(1.0, max(0.0, cursorU))
+    let frac = max(1e-6, portraitFrac)
+    let slack = max(1e-6, 1.0 - frac)
+    let cropLeft = pos * slack
+    let relative = (clampedU - cropLeft) / frac
+    let rightEdge = 0.5 + followDeadZoneHalfWidth
+    let leftEdge = 0.5 - followDeadZoneHalfWidth
+
+    var target = pos
+    if relative > rightEdge {
+        target = (clampedU - frac * rightEdge) / slack
+    } else if relative < leftEdge {
+        target = (clampedU - frac * leftEdge) / slack
+    }
+    target = min(1.0, max(0.0, target))
+
+    let stepDt = max(dt, 1.0 / 240.0)
+    let alpha = 1.0 - exp(-stepDt * followSmoothingRate)
+    var next = pos + (target - pos) * alpha
+    let maxDelta = followMaxSpeed * stepDt
+    if next > pos + maxDelta { next = pos + maxDelta }
+    if next < pos - maxDelta { next = pos - maxDelta }
+    return min(1.0, max(0.0, next))
+}
+
 struct DualExportJobConfig: Codable {
     let master_path: String
     let desktop_output_path: String
@@ -396,6 +450,7 @@ final class ScreenRecorderEngine: NSObject, SCStreamOutput, SCStreamDelegate, AV
     var dimensionMismatchCount: UInt64 = 0
     var loggedDimensionMismatch = false
     var mouseFollowEnabled = false
+    var followPaused = false
     var sourceLogicalRect: CGRect = .zero
     var masterMobileWidth = 0
     var followPosition01: Double = 0.5
@@ -654,6 +709,8 @@ final class ScreenRecorderEngine: NSObject, SCStreamOutput, SCStreamDelegate, AV
             "mic_level": self.isMicMuted ? 0.0 : self.latestMicLevel,
             "system_level": self.latestSysLevel,
             "mic_muted": self.isMicMuted,
+            "mouse_follow": self.mouseFollowEnabled,
+            "mouse_follow_paused": self.followPaused,
             "dropped_frames": self.droppedFrames,
             "active_encoder": self.activeEncoderName,
         ])
@@ -703,14 +760,22 @@ final class ScreenRecorderEngine: NSObject, SCStreamOutput, SCStreamDelegate, AV
         }
     }
 
+    func setMouseFollowPaused(_ paused: Bool) {
+        writerQueue.async { [weak self] in
+            guard let self = self else { return }
+            self.followPaused = paused
+            self.emitTelemetryNow()
+        }
+    }
+
     func followSidecarURL() -> URL {
         let videoURL = URL(fileURLWithPath: config.video_path)
         let base = videoURL.deletingPathExtension().lastPathComponent
         return videoURL.deletingLastPathComponent().appendingPathComponent("\(base).motion.json")
     }
 
-    /// Track the global cursor against the captured master frame, smooth its horizontal
-    /// motion, emit live guide updates, and accumulate a master-timeline export path.
+    /// Track the global cursor against the captured master frame with a breathing-zone
+    /// dead zone, emit live guide updates, and accumulate a master-timeline export path.
     func updateMouseFollow(rebasedPTS: CMTime) {
         guard mouseFollowEnabled, firstPTS.isValid else { return }
         let timelineSec = max(0.0, CMTimeGetSeconds(CMTimeSubtract(rebasedPTS, firstPTS)))
@@ -718,29 +783,26 @@ final class ScreenRecorderEngine: NSObject, SCStreamOutput, SCStreamDelegate, AV
         followLastSampleTime = timelineSec
 
         // Map the cursor from global logical coords into the captured display/sourceRect,
-        // then to the horizontal position of a 9:16 crop inside the master output.
-        let targetPos: Double
+        // then advance the 9:16 crop only when the cursor leaves its breathing zone.
+        let portraitFrac = Double(masterMobileWidth) / Double(max(2, expectedVideoWidth))
+        var cursorU: Double? = nil
         if let mouse = CGEvent(source: nil)?.location {
             let relU = Double((mouse.x - sourceLogicalRect.origin.x) / max(1.0, sourceLogicalRect.width))
-            let clampedU = min(1.0, max(0.0, relU))
-            let portraitFrac = Double(masterMobileWidth) / Double(max(2, expectedVideoWidth))
-            let slack = 1.0 - portraitFrac
-            if slack > 0.001 {
-                targetPos = min(1.0, max(0.0, (clampedU - portraitFrac * 0.5) / slack))
-            } else {
-                targetPos = 0.5
-            }
-        } else {
-            targetPos = followInitialized ? followPosition01 : 0.5
+            cursorU = min(1.0, max(0.0, relU))
         }
 
         if !followInitialized {
-            followPosition01 = targetPos
+            let initialU = cursorU ?? 0.5
+            followPosition01 = initialFollowPosition(cursorU: initialU, portraitFrac: portraitFrac)
             followInitialized = true
-        } else {
-            // Time-based exponential smoothing: responsive (~100ms lag) without jitter.
-            let alpha = 1.0 - exp(-max(dt, 1.0 / 240.0) * 12.0)
-            followPosition01 += (targetPos - followPosition01) * alpha
+        } else if let u = cursorU {
+            followPosition01 = nextFollowPosition(
+                current: followPosition01,
+                cursorU: u,
+                portraitFrac: portraitFrac,
+                dt: dt,
+                paused: followPaused
+            )
         }
         followPosition01 = min(1.0, max(0.0, followPosition01))
 
@@ -1369,6 +1431,10 @@ case "record":
                 engine.setMicMuted(true)
             } else if cmd == "unmute_mic" {
                 engine.setMicMuted(false)
+            } else if cmd == "pause_follow" {
+                engine.setMouseFollowPaused(true)
+            } else if cmd == "resume_follow" {
+                engine.setMouseFollowPaused(false)
             } else if cmd == "stop" {
                 let stopSem = DispatchSemaphore(value: 0)
                 Task {

@@ -113,6 +113,12 @@ pub struct RecordingTelemetry {
     pub system_level: f32,
     #[serde(default)]
     pub mic_muted: bool,
+    /// True when the active recording is tracking the cursor for a 9:16 portrait crop.
+    #[serde(default)]
+    pub mouse_follow: bool,
+    /// True while mouse-follow panning is locked at its current crop position.
+    #[serde(default)]
+    pub mouse_follow_paused: bool,
     pub dropped_frames: u64,
     pub active_encoder: String,
     pub staging_video_path: Option<String>,

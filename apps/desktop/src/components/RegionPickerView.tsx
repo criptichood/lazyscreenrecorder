@@ -228,8 +228,8 @@ export function RegionPickerView({
             onPointerDown={(e) => startInteraction("move", e)}
             onPointerMove={handlePointerMove}
             onPointerUp={handlePointerUp}
-            className={`absolute cursor-move border-2 border-dashed shadow-[0_0_0_9999px_rgba(0,0,0,0.48)] ${
-              isDual ? "border-emerald-400" : "border-rose-500"
+            className={`absolute cursor-move border border-dashed shadow-[0_0_0_9999px_rgba(0,0,0,0.48)] ${
+              isDual ? "border-emerald-400/45" : "border-rose-500/50"
             }`}
             style={{
               left: rect.x,
@@ -240,17 +240,17 @@ export function RegionPickerView({
           >
             {isDual && (
               <>
-                <div className="pointer-events-none absolute left-2.5 top-2 rounded bg-slate-950/85 px-2 py-0.5 text-[10px] font-semibold text-emerald-300">
+                <div className="pointer-events-none absolute left-2.5 top-2 rounded bg-slate-950/60 px-2 py-0.5 text-[10px] font-medium text-emerald-200/70">
                   16:9 Desktop Boundary
                 </div>
                 <div
                   title="9:16 Mobile crop follows the mouse cursor while recording"
-                  className="pointer-events-none absolute top-0 h-full border-2 border-dashed border-rose-500/90"
+                  className="pointer-events-none absolute top-0 h-full border border-dashed border-rose-500/45"
                   style={{ left: innerMobX, width: innerMobW }}
                 >
-                  <div className="mx-auto mt-2 inline-flex w-fit items-center gap-1 rounded-full bg-slate-950/90 px-2.5 py-0.5 text-[10px] font-semibold text-rose-300 shadow">
+                  <div className="mx-auto mt-2 inline-flex w-fit items-center gap-1 rounded-full bg-slate-950/60 px-2.5 py-0.5 text-[10px] font-medium text-rose-200/70">
                     <MousePointer2 className="h-3 w-3" />
-                    9:16 Mobile · Follows cursor
+                    9:16 Mobile
                   </div>
                 </div>
               </>

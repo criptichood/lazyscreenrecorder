@@ -8,8 +8,10 @@ import {
   Eye,
   FileAudio,
   FolderOpen,
+  Lock,
   Mic,
   Monitor,
+  MousePointer2,
   Pause,
   Play,
   RefreshCw,
@@ -783,7 +785,36 @@ export function RecorderPanel({
               </div>
             </div>
 
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              {telemetry.mouse_follow && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    void invoke("set_mouse_follow_paused", {
+                      paused: !telemetry.mouse_follow_paused,
+                    }).catch((err) =>
+                      onToast(typeof err === "string" ? err : "Could not update 9:16 follow"),
+                    )
+                  }
+                  title={
+                    telemetry.mouse_follow_paused
+                      ? "Resume 9:16 mouse-follow"
+                      : "Lock portrait position — pause mouse-follow while explaining"
+                  }
+                  className={`inline-flex items-center gap-1.5 rounded-lg border px-3.5 py-2 text-xs font-medium transition ${
+                    telemetry.mouse_follow_paused
+                      ? "border-amber-500/50 bg-amber-500/15 text-amber-600 hover:bg-amber-500/25 dark:text-amber-300"
+                      : "border-[var(--border-subtle)] bg-[var(--surface-panel)] hover:bg-black/5 dark:hover:bg-white/5"
+                  }`}
+                >
+                  {telemetry.mouse_follow_paused ? (
+                    <Lock className="h-3.5 w-3.5" />
+                  ) : (
+                    <MousePointer2 className="h-3.5 w-3.5" />
+                  )}
+                  {telemetry.mouse_follow_paused ? "Resume 9:16 Follow" : "Lock 9:16 Position"}
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => void invoke(isPaused ? "resume_recording" : "pause_recording")}
@@ -972,8 +1003,12 @@ export function RecorderPanel({
                 <div className="rounded-lg border border-rose-500/25 bg-rose-500/5 px-2.5 py-2 text-[11px] leading-relaxed text-[var(--text-muted)]">
                   <span className="font-medium text-rose-400">Mouse-follow 9:16 portrait:</span>{" "}
                   the desktop frame stays the recording container while the mobile 9:16 crop
-                  smoothly tracks your cursor across it, both in the live guide and in the
-                  exported mobile video.
+                  waits until your cursor nears the crop edge before panning smoothly with a
+                  breathing zone. Use{" "}
+                  <span className="font-medium text-[var(--text-primary)]">
+                    Lock 9:16 Position
+                  </span>{" "}
+                  on the recording pill to pause panning while explaining.
                 </div>
                 {dualWillUpscaleMobile ? (
                   <div className="text-[11px] text-amber-500">

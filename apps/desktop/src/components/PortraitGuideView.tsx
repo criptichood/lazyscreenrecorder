@@ -107,14 +107,14 @@ export function PortraitGuideView({ initialLabel }: { initialLabel?: string }) {
             width: `${(d.w / dw) * 100}%`,
             height: `${(d.h / dh) * 100}%`,
           }}
-          className="absolute border-2 border-dashed border-emerald-400/90"
+          className="absolute border border-dashed border-emerald-400/35"
         >
-          <div className="absolute left-3 top-2 rounded-full bg-slate-950/85 px-2.5 py-0.5 text-[10px] font-semibold tracking-wide text-emerald-300 shadow">
+          <div className="absolute left-3 top-2 rounded-full bg-slate-950/45 px-2.5 py-0.5 text-[10px] font-medium tracking-wide text-emerald-200/60">
             16:9 Desktop Boundary
           </div>
         </div>
 
-        {/* Inner 9:16 Mobile Safe Zone (Crisp Rose Dashed Border, Zero Shading) */}
+        {/* Inner 9:16 Mobile Safe Zone (subtle rose dashed border, zero shading) */}
         <div
           style={{
             left: `${(m.x / dw) * 100}%`,
@@ -123,10 +123,10 @@ export function PortraitGuideView({ initialLabel }: { initialLabel?: string }) {
             height: `${(m.h / dh) * 100}%`,
             transition: "left 70ms linear",
           }}
-          className="absolute border-2 border-dashed border-rose-500/95"
+          className="absolute border border-dashed border-rose-500/40"
         >
-          <div className="mx-auto mt-2 w-fit rounded-full bg-slate-950/90 px-3 py-0.5 text-[10px] font-semibold tracking-wide text-rose-300 shadow">
-            9:16 Mobile · Follows Cursor
+          <div className="mx-auto mt-2 w-fit rounded-full bg-slate-950/45 px-3 py-0.5 text-[10px] font-medium tracking-wide text-rose-200/65">
+            9:16 Mobile
           </div>
         </div>
       </div>
@@ -134,8 +134,8 @@ export function PortraitGuideView({ initialLabel }: { initialLabel?: string }) {
   }
 
   return (
-    <div className="pointer-events-none relative flex h-screen w-screen select-none flex-col justify-between border-2 border-dashed border-rose-500/95 bg-transparent p-2.5">
-      <div className="mx-auto rounded-full bg-slate-950/90 px-3 py-0.5 text-[10px] font-semibold tracking-wide text-white shadow">
+    <div className="pointer-events-none relative flex h-screen w-screen select-none flex-col justify-between border border-dashed border-rose-500/40 bg-transparent p-2.5">
+      <div className="mx-auto rounded-full bg-slate-950/45 px-3 py-0.5 text-[10px] font-medium tracking-wide text-white/70">
         {label}
       </div>
     </div>

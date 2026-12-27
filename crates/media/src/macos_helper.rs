@@ -267,6 +267,8 @@ impl ActiveMacOsRecording {
             mic_level: 0.0,
             system_level: 0.0,
             mic_muted: false,
+            mouse_follow: false,
+            mouse_follow_paused: false,
             dropped_frames: 0,
             active_encoder: "VideoToolbox H.264 (Hardware)".into(),
             staging_video_path: Some(video_path.display().to_string()),
@@ -304,6 +306,14 @@ impl ActiveMacOsRecording {
                                 .unwrap_or(0.0) as f32,
                             mic_muted: val
                                 .get("mic_muted")
+                                .and_then(|v| v.as_bool())
+                                .unwrap_or(false),
+                            mouse_follow: val
+                                .get("mouse_follow")
+                                .and_then(|v| v.as_bool())
+                                .unwrap_or(false),
+                            mouse_follow_paused: val
+                                .get("mouse_follow_paused")
                                 .and_then(|v| v.as_bool())
                                 .unwrap_or(false),
                             dropped_frames: val
@@ -408,6 +418,13 @@ impl ActiveMacOsRecording {
         Ok(())
     }
 
+    pub fn set_mouse_follow_paused(&mut self, paused: bool) -> Result<(), MediaError> {
+        let cmd = if paused { "pause_follow" } else { "resume_follow" };
+        writeln!(self.stdin, "{{\"cmd\":\"{cmd}\"}}")?;
+        self.stdin.flush()?;
+        Ok(())
+    }
+
     pub fn current_telemetry(&self) -> RecordingTelemetry {
         self.telemetry
             .lock()
@@ -418,6 +435,8 @@ impl ActiveMacOsRecording {
                 mic_level: 0.0,
                 system_level: 0.0,
                 mic_muted: false,
+                mouse_follow: false,
+                mouse_follow_paused: false,
                 dropped_frames: 0,
                 active_encoder: "VideoToolbox H.264 (Hardware)".into(),
                 staging_video_path: None,
