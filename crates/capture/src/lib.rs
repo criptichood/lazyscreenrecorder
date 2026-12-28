@@ -7,6 +7,12 @@ pub mod macos;
 #[cfg(target_os = "macos")]
 mod macos_window;
 
+#[cfg(any(target_os = "windows", target_os = "linux"))]
+mod xcap_backend;
+
+#[cfg(any(target_os = "windows", target_os = "linux", test))]
+mod normalize;
+
 #[cfg(target_os = "windows")]
 pub mod windows;
 

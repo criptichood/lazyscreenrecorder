@@ -22,7 +22,7 @@ Built with Rust, Tauri v2, React 19, TypeScript, and a ScreenCaptureKit / VideoT
 ## Current Status (Read First)
 
 - **macOS 13+** is the working, feature-complete target: Snip capture and annotation, Screen Recorder, Dual-Mode recording, audio export, review/export workspace, Settings, global shortcuts, and Quick Actions are implemented.
-- **Windows and Linux desktop builds** compile in CI, but their native capture/recording backends are still stubs. They return “not yet implemented” errors for display capture and recording. The headless CLI `--synthetic` mode works for permission-free CI/testing.
+- **Windows and Linux desktop builds** compile in CI and now include native display, window, and region screenshot capture through XCap, with Windows Graphics Capture and Linux X11 or Wayland compositor/XDG Desktop Portal capture. Recording, audio, dual export, and MCP transport for Windows/Linux are still in progress. The headless CLI `--synthetic` mode works for permission-free CI/testing.
 - **No AI features are implemented.** The “AI Cuts / Smart Cuts” controls visible in the Review Workspace timeline are non-functional UI placeholders. There is no AI model, API integration, transcript analysis, or automatic editing in the app.
 - **Local MCP control is implemented on macOS and off by default.** Settings → MCP lets you enable it, create/rotate/revoke scoped tokens, approve local clients, and view/clear the audit log. MCP uses only a local Unix socket (no network port) and the bundled signed `lsr-mcp` bridge, resets off on every launch, and marks agent-controlled recordings visibly; see [Local MCP Control](#local-mcp-control-macos-opt-in) and `docs/MCP_PLAN.md`. Windows/Linux MCP transport remains unimplemented and fails closed, and ad-hoc signed macOS builds cannot use MCP because peer signature verification requires a stable signing certificate.
 - **Releases are tag-driven.** The Build & Release workflow only creates a GitHub Release when a `v*` tag is pushed (for example `v0.3.2`). A normal commit push runs CI but does **not** run the release packaging workflow. Manual `workflow_dispatch` runs produce downloadable build artifacts without publishing a release.
@@ -122,8 +122,8 @@ Default global shortcuts:
 | Platform | Desktop UI / Build | Capture & Recording |
 | --- | --- | --- |
 | macOS 13+ | Yes | Full implementation: ScreenCaptureKit, VideoToolbox, Swift helper, system audio, multi-mic, Dual Mode, export |
-| Windows | Builds (NSIS/MSI) | Stub only - WGC backend not yet implemented |
-| Linux | Builds (deb/AppImage) | Stub only - XDG Portal/PipeWire backend not yet implemented |
+| Windows | Builds (NSIS/MSI) | Display, window, and region screenshot capture via XCap with Windows Graphics Capture. Recording, audio, and export still pending. |
+| Linux | Builds (deb/AppImage) | Display, window, and region screenshot capture via XCap on X11 and Wayland compositor/XDG Desktop Portal. Recording, audio, and export still pending. |
 
 The Rust workspace (`lsr-core`, `lsr-capture`, `lsr-media`, `lsr-cli`) is compiled and tested across macOS, Ubuntu, and Windows in CI.
 
@@ -208,6 +208,7 @@ Troubleshooting: if the bridge prints “MCP is disabled in LazyScreenRecorder.�
 - Rust (`cargo` + `rustc` stable)
 - Node.js 24+ (`npm`)
 - macOS 13.0+ with Xcode Command Line Tools (`swiftc`) for the native macOS helper
+- Linux builds need `pkg-config`, `clang`, `libclang-dev`, `libxcb1-dev`, `libxrandr-dev`, `libdbus-1-dev`, `libpipewire-0.3-dev`, and `libwayland-dev` in addition to the Tauri dependencies
 
 ### Commands
 
@@ -282,7 +283,7 @@ Pushing that tag triggers `.github/workflows/build.yml`, builds all platform ins
 
 ## Known Limitations
 
-- Windows/Linux capture, recording, and dual export backends are not implemented yet (UI and build scaffolding exist).
+- Windows/Linux recording, audio, dual export, and MCP transport are not implemented yet (UI and build scaffolding, plus native screenshot capture, exist).
 - No AI functionality, Smart Cuts, transcription, or automatic editing is implemented; timeline edit controls are placeholders.
 - MCP is macOS-only and local-only; Windows/Linux MCP transport is not implemented. MCP cannot select browser tabs, and it does not expose direct save/export or arbitrary file operations. CI macOS DMGs are ad-hoc signed, so MCP peer verification fails closed on those builds (a stable signing certificate is required); helper execution still verifies bundled signatures.
 - CI macOS DMGs are ad-hoc signed and not notarized, so macOS TCC permissions must be re-granted after installing a new CI build unless the workflow is configured with a stable signing identity.

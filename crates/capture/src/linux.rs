@@ -1,13 +1,23 @@
-use lsr_core::geometry::DisplayInfo;
+use lsr_core::geometry::{DisplayInfo, WindowInfo};
 
+use crate::xcap_backend::XcapBackend;
 use crate::{CaptureBackend, CaptureError, CaptureFrame, PermissionStatus};
 
-/// Linux XDG Desktop Portal / PipeWire capture backend stub (implemented in Phase 4).
-pub struct LinuxBackend;
+pub struct LinuxBackend {
+    inner: XcapBackend,
+}
 
 impl LinuxBackend {
     pub fn new() -> Self {
-        Self
+        Self {
+            inner: XcapBackend::new(
+                "linux-portal",
+                "linux",
+                Some(
+                    "Uses X11 direct capture or Wayland compositor/XDG Desktop Portal sharing. Wayland capture may prompt for screen sharing.",
+                ),
+            ),
+        }
     }
 }
 
@@ -19,27 +29,26 @@ impl Default for LinuxBackend {
 
 impl CaptureBackend for LinuxBackend {
     fn backend_name(&self) -> &'static str {
-        "linux-portal"
+        self.inner.backend_name()
     }
 
     fn permissions(&self) -> PermissionStatus {
-        PermissionStatus {
-            screen_recording: true,
-            microphone: true,
-            platform: "linux".into(),
-            note: Some("Uses XDG Desktop Portal on Wayland".into()),
-        }
+        self.inner.permissions()
     }
 
     fn list_displays(&self) -> Result<Vec<DisplayInfo>, CaptureError> {
-        Err(CaptureError::Backend(
-            "Linux portal backend not yet implemented on this target".into(),
-        ))
+        self.inner.list_displays()
     }
 
-    fn capture_display(&self, _display_id: u32) -> Result<CaptureFrame, CaptureError> {
-        Err(CaptureError::Backend(
-            "Linux portal backend not yet implemented on this target".into(),
-        ))
+    fn list_windows(&self) -> Result<Vec<WindowInfo>, CaptureError> {
+        self.inner.list_windows()
+    }
+
+    fn capture_display(&self, display_id: u32) -> Result<CaptureFrame, CaptureError> {
+        self.inner.capture_display(display_id)
+    }
+
+    fn capture_window(&self, window_id: u32) -> Result<CaptureFrame, CaptureError> {
+        self.inner.capture_window(window_id)
     }
 }

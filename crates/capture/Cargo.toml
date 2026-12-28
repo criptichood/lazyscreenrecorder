@@ -14,3 +14,9 @@ dirs.workspace = true
 
 [target.'cfg(target_os = "macos")'.dependencies]
 core-foundation = "0.10"
+
+[target.'cfg(target_os = "windows")'.dependencies]
+xcap = { version = "0.11.0", features = ["wgc"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+xcap = "0.11.0"
