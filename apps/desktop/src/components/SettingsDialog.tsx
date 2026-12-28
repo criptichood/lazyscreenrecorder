@@ -43,6 +43,11 @@ interface SettingsDialogProps {
 
 const GITHUB_REPO_URL = "https://github.com/criptichood/lazyscreenrecorder";
 const IS_MAC = navigator.userAgent.includes("Mac");
+const PLATFORM_NAME = IS_MAC
+  ? "macOS"
+  : navigator.userAgent.includes("Windows")
+    ? "Windows"
+    : "Your desktop";
 
 function HotkeyKeys({ value }: { value: string }) {
   const tokens = formatHotkeyTokens(value, IS_MAC);
@@ -319,8 +324,8 @@ export function SettingsDialog({
             </div>
 
             <div className="lsr-settings-sidebar-note">
-              Preferences are stored locally on this Mac. Changes apply after saving. macOS may
-              ask you to restart the app after a permission change.
+              Preferences are stored locally on this device. Changes apply after saving.{" "}
+              {PLATFORM_NAME} may ask you to restart the app after a permission change.
             </div>
           </aside>
 

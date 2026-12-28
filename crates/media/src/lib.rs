@@ -279,7 +279,7 @@ pub fn export_dual_outputs(req: &DualExportRequest) -> Result<DualExportResult, 
     {
         let _ = req;
         Err(MediaError::Encoder(
-            "Dual export for this OS arrives in Phase 4".into(),
+            "Dual export is not implemented on this OS yet".into(),
         ))
     }
 }

@@ -20,7 +20,7 @@ pub enum RecordingServiceError {
     NotRecording,
     #[error("The active recording is controlled by another session.")]
     NotOwned,
-    #[error("Screen recording backend for this OS arrives in Phase 4.")]
+    #[error("Screen recording is not implemented on this OS yet.")]
     StartUnsupported,
     #[error("Not supported on this OS yet")]
     Unsupported,

@@ -141,7 +141,7 @@ export function HomeWorkspace({
             </h2>
             <p className="hero-description">
               Annotate a snip in seconds, or record once and frame it for desktop and mobile
-              without leaving your Mac.
+              without leaving your desktop.
             </p>
           </div>
 

@@ -530,7 +530,7 @@ export function McpSettingsPanel() {
               value={label}
               maxLength={80}
               onChange={(e) => setLabel(e.target.value)}
-              placeholder="e.g. OpenCode on this Mac"
+              placeholder="e.g. OpenCode on this device"
               className="lsr-input"
             />
           </label>

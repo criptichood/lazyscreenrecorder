@@ -1708,7 +1708,7 @@ fn start_recording(
     #[cfg(not(target_os = "macos"))]
     {
         let _ = (app, config);
-        Err("Screen recording backend for this OS arrives in Phase 4.".into())
+        Err("Screen recording is not implemented on this OS yet.".into())
     }
 }
 
