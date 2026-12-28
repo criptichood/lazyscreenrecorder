@@ -122,6 +122,14 @@ const VIEW_META: Record<WorkspaceView, { kicker: string; label: string; subtitle
 
 const IS_MAC = navigator.userAgent.includes("Mac");
 
+const PENCIL_CURSOR = `url("data:image/svg+xml,${encodeURIComponent(
+  `<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24"><path d="M2 22l1.2-4.8L16.8 3.6a2 2 0 0 1 2.8 0l.8.8a2 2 0 0 1 0 2.8L6.8 20.8 2 22z" fill="#ffffff" stroke="#111318" stroke-width="1.6" stroke-linejoin="round"/><path d="M15.4 5.2l3.4 3.4" fill="none" stroke="#111318" stroke-width="1.4"/></svg>`,
+)}") 2 18, crosshair`;
+
+const BRUSH_CURSOR = `url("data:image/svg+xml,${encodeURIComponent(
+  `<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24"><path d="M20.6 3.4a2 2 0 0 0-2.8 0L9.6 11.6l2.8 2.8 8.2-8.2a2 2 0 0 0 0-2.8z" fill="#ffffff" stroke="#111318" stroke-width="1.6" stroke-linejoin="round"/><path d="M4 20c.2-4.4 1.8-7.2 4.4-7.6 2.2-.3 3.6 1.2 3.8 3 0 1.4-.8 2.4-2 3-1.8.8-3.8 1.4-6.2 1.6z" fill="#fde047" stroke="#111318" stroke-width="1.6" stroke-linejoin="round"/></svg>`,
+)}") 3 17, crosshair`;
+
 const NAV_ITEMS: Array<{
   id: WorkspaceView;
   label: string;
@@ -227,14 +235,15 @@ export function AnnotationStudio() {
   const [isDragOver, setIsDragOver] = useState(false);
   const [sourceImage, setSourceImage] = useState<HTMLImageElement | null>(null);
   const [history, setHistory] = useState<AnnotationHistoryState>(createInitialHistory);
-  const [activeTool, setActiveTool] = useState<ToolId>("arrow");
+  const [activeTool, setActiveTool] = useState<ToolId>("select");
+  const [toolOptionsOpen, setToolOptionsOpen] = useState(false);
   const [activeColor, setActiveColor] = useState<string>("#e11d48");
   const [strokeWidth, setStrokeWidth] = useState<number>(4);
   const [zoom, setZoom] = useState<number>(1);
   const [pan, setPan] = useState<Point>({ x: 0, y: 0 });
   const [spacePressed, setSpacePressed] = useState(false);
   const [isPanning, setIsPanning] = useState(false);
-  const [hoverCursor, setHoverCursor] = useState<string>("crosshair");
+  const [hoverCursor, setHoverCursor] = useState<string>("grab");
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsTab, setSettingsTab] = useState<SettingsTab>("general");
   const [toast, setToast] = useState<string | null>(null);
@@ -354,6 +363,7 @@ export function AnnotationStudio() {
         setDraftAnnotation(null);
         setDraftCrop(null);
         setTextInput(null);
+        setToolOptionsOpen(false);
         cropInteractRef.current = null;
         if (stageRef.current) {
           pendingFitIdRef.current = null;
@@ -892,6 +902,7 @@ export function AnnotationStudio() {
         nextZoom = 1;
       }
       if (nextZoom === prevZoom) return;
+      setToolOptionsOpen(false);
 
       const rect = stage.getBoundingClientRect();
       const centerX = rect.left + rect.width / 2;
@@ -944,6 +955,7 @@ export function AnnotationStudio() {
 
   const handleStagePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (!sourceImage) return;
+    setToolOptionsOpen(false);
     // Middle mouse button, Spacebar+drag, or Select tool on empty stage background pans
     if (e.button === 1 || spacePressed || (activeTool === "select" && e.target === stageRef.current)) {
       e.preventDefault();
@@ -970,6 +982,7 @@ export function AnnotationStudio() {
 
   const handleCanvasPointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
     if (!sourceImage) return;
+    setToolOptionsOpen(false);
 
     // Middle click or Spacebar+click always pans the canvas
     if (e.button === 1 || spacePressed) {
@@ -1244,6 +1257,8 @@ export function AnnotationStudio() {
 
   const handleToolSelect = (id: ToolId) => {
     setActiveTool(id);
+    setToolOptionsOpen(true);
+    setHoverCursor(id === "select" ? "grab" : "crosshair");
     if (id !== "crop") {
       setDraftCrop(null);
       cropInteractRef.current = null;
@@ -1313,7 +1328,19 @@ export function AnnotationStudio() {
   };
 
   const needsScreenPermission = bootstrap && !bootstrap.permissions.screen_recording;
-  const effectiveCursor = isPanning ? "grabbing" : spacePressed ? "grab" : hoverCursor;
+  const effectiveCursor = isPanning
+    ? "grabbing"
+    : spacePressed
+      ? "grab"
+      : activeTool === "pen"
+        ? PENCIL_CURSOR
+        : activeTool === "highlighter"
+          ? BRUSH_CURSOR
+          : activeTool === "text"
+            ? "text"
+            : activeTool === "select"
+              ? hoverCursor
+              : "crosshair";
   const selectedAnnotation =
     activeTool === "select" && history.selectedId
       ? history.present.annotations.find((a) => a.id === history.selectedId) ?? null
@@ -1332,12 +1359,11 @@ export function AnnotationStudio() {
   const showContextualBar =
     activeView === "snip" &&
     sourceImage !== null &&
-    (showColorPicker ||
-      showStrokePicker ||
+    ((toolOptionsOpen && (showColorPicker || showStrokePicker)) ||
       editingSelected ||
-      history.present.cropRect !== null ||
       activeTool === "crop" ||
-      draftCrop !== null);
+      draftCrop !== null ||
+      history.present.cropRect !== null);
   const displayedColor = selectedAnnotation ? selectedAnnotation.color : activeColor;
   const displayedStroke = selectedAnnotation ? selectedAnnotation.strokeWidth : strokeWidth;
   const activeToolLabel = TOOLS.find((t) => t.id === targetToolKind)?.label.split(" (")[0] ?? "Tool";

@@ -1,7 +1,7 @@
 use std::collections::{HashMap, VecDeque};
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 mod mcp_control;
@@ -32,6 +32,7 @@ const MAX_RECENT_CAPTURES: usize = 5;
 const MAX_DROPPED_IMAGE_BYTES: u64 = 50 * 1024 * 1024;
 
 static CAPTURE_SEQ: AtomicU64 = AtomicU64::new(1);
+static SNIP_SEQ: AtomicU64 = AtomicU64::new(1);
 #[cfg(target_os = "macos")]
 static THUMB_SEQ: AtomicU64 = AtomicU64::new(1);
 
@@ -46,6 +47,7 @@ struct AppState {
     frozen_pngs: Mutex<HashMap<u32, Vec<u8>>>,
     frozen_windows: Mutex<Vec<WindowInfo>>,
     active_capture_id: Mutex<Option<String>>,
+    snip_active: AtomicBool,
     capture_metas: Mutex<VecDeque<CaptureMeta>>,
     capture_pngs: Mutex<HashMap<String, Vec<u8>>>,
     recording: Arc<RecordingService>,
@@ -133,6 +135,60 @@ fn close_all_overlays(app: &AppHandle) {
             let _ = win.close();
         }
     }
+}
+
+fn clear_frozen_frames(state: &AppState) {
+    if let Ok(mut guard) = state.frozen_displays.lock() {
+        guard.clear();
+    }
+    if let Ok(mut guard) = state.frozen_pngs.lock() {
+        guard.clear();
+    }
+    if let Ok(mut guard) = state.frozen_windows.lock() {
+        guard.clear();
+    }
+}
+
+fn begin_snip(state: &AppState) -> bool {
+    state
+        .snip_active
+        .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
+        .is_ok()
+}
+
+fn end_snip(app: &AppHandle) {
+    let state = app.state::<AppState>();
+    state.snip_active.store(false, Ordering::SeqCst);
+}
+
+fn hide_main_for_capture(app: &AppHandle) {
+    if let Some(main) = app.get_webview_window("main") {
+        let _ = main.hide();
+    }
+    for _ in 0..30 {
+        let visible = app
+            .get_webview_window("main")
+            .and_then(|win| win.is_visible().ok())
+            .unwrap_or(false);
+        if !visible {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(15));
+    }
+    std::thread::sleep(std::time::Duration::from_millis(220));
+}
+
+fn run_on_main_thread_sync<T, F>(app: &AppHandle, f: F) -> Result<T, String>
+where
+    T: Send + 'static,
+    F: FnOnce() -> T + Send + 'static,
+{
+    let (tx, rx) = std::sync::mpsc::channel();
+    app.run_on_main_thread(move || {
+        let _ = tx.send(f());
+    })
+    .map_err(|e| e.to_string())?;
+    rx.recv().map_err(|e| e.to_string())
 }
 
 fn close_pill_window(app: &AppHandle) {
@@ -296,14 +352,11 @@ fn run_quick_action(app: AppHandle, action: String) -> Result<(), String> {
             Ok(())
         }
         "snip_full" => {
-            let app_handle = app.clone();
-            std::thread::spawn(move || {
-                let state = app_handle.state::<AppState>();
-                if let Err(msg) = capture_fullscreen_snip(app_handle.clone(), state, None) {
-                    focus_main_window(&app_handle);
-                    let _ = app_handle.emit("app-toast", msg);
-                }
-            });
+            if let Err(msg) = trigger_fullscreen_snip(&app, None) {
+                focus_main_window(&app);
+                let _ = app.emit("app-toast", &msg);
+                return Err(msg);
+            }
             Ok(())
         }
         "quick_record" => trigger_quick_record(&app),
@@ -474,20 +527,59 @@ pub(crate) fn record_preview_path(app: &AppHandle, video_path: &str) {
     };
 }
 
-fn trigger_region_snip(app: &AppHandle) -> Result<(), String> {
-    let state = app.state::<AppState>();
-    let perms = state.capture.permissions();
-    if !perms.screen_recording {
-        #[cfg(target_os = "macos")]
-        {
-            let _ = lsr_capture::macos::request_screen_capture_access();
-        }
-        return Err(
-            "Screen Recording permission is not active yet. Enable LazyScreenRecorder in System Settings → Privacy & Security → Screen & System Audio Recording, then quit & reopen the app."
-                .into(),
-        );
+#[cfg(target_os = "macos")]
+fn cursor_display_id(displays: &[DisplayInfo]) -> Option<u32> {
+    #[repr(C)]
+    struct CGPoint {
+        x: f64,
+        y: f64,
     }
+    #[link(name = "CoreGraphics", kind = "framework")]
+    extern "C" {
+        fn CGEventCreate(source: *const std::ffi::c_void) -> *mut std::ffi::c_void;
+        fn CGEventGetLocation(event: *mut std::ffi::c_void) -> CGPoint;
+    }
+    #[link(name = "CoreFoundation", kind = "framework")]
+    extern "C" {
+        fn CFRelease(cf: *const std::ffi::c_void);
+    }
+    let (x, y) = unsafe {
+        let event = CGEventCreate(std::ptr::null());
+        if event.is_null() {
+            return None;
+        }
+        let point = CGEventGetLocation(event);
+        CFRelease(event as *const std::ffi::c_void);
+        (point.x, point.y)
+    };
+    displays
+        .iter()
+        .find(|d| {
+            let b = d.logical_bounds;
+            x >= b.x as f64
+                && x < (b.x + b.width as i32) as f64
+                && y >= b.y as f64
+                && y < (b.y + b.height as i32) as f64
+        })
+        .map(|d| d.id)
+}
 
+fn focus_snip_display_id(displays: &[DisplayInfo]) -> Option<u32> {
+    #[cfg(target_os = "macos")]
+    {
+        if let Some(id) = cursor_display_id(displays) {
+            return Some(id);
+        }
+    }
+    displays
+        .iter()
+        .find(|d| d.is_primary)
+        .map(|d| d.id)
+        .or_else(|| displays.first().map(|d| d.id))
+}
+
+fn prepare_region_snip(app: AppHandle) -> Result<(), String> {
+    let state = app.state::<AppState>();
     let displays = state
         .capture
         .list_displays()
@@ -497,28 +589,21 @@ fn trigger_region_snip(app: &AppHandle) -> Result<(), String> {
         return Err("No active displays found".into());
     }
 
-    if let Some(main) = app.get_webview_window("main") {
-        let _ = main.hide();
-    }
-    // Wait long enough for macOS WindowServer compositor to fully remove the Studio window
-    std::thread::sleep(std::time::Duration::from_millis(320));
+    close_quick_menu_window(&app);
+    hide_main_for_capture(&app);
 
     let windows = state.capture.list_windows().unwrap_or_default();
 
     let mut frozen = HashMap::new();
     let mut frozen_pngs = HashMap::new();
     for d in &displays {
-        match state.capture.capture_display(d.id) {
-            Ok(frame) => {
-                let png = frame.to_png_bytes().map_err(|e| e.to_string())?;
-                frozen_pngs.insert(d.id, png);
-                frozen.insert(d.id, frame);
-            }
-            Err(e) => {
-                focus_main_window(app);
-                return Err(e.to_string());
-            }
-        }
+        let frame = state
+            .capture
+            .capture_display(d.id)
+            .map_err(|e| e.to_string())?;
+        let png = frame.to_png_bytes().map_err(|e| e.to_string())?;
+        frozen_pngs.insert(d.id, png);
+        frozen.insert(d.id, frame);
     }
 
     {
@@ -534,35 +619,97 @@ fn trigger_region_snip(app: &AppHandle) -> Result<(), String> {
         *guard = windows;
     }
 
-    close_all_overlays(app);
+    close_all_overlays(&app);
 
-    for d in &displays {
-        let label = format!("overlay-{}", d.id);
-        let url = WebviewUrl::App(PathBuf::from(format!(
-            "index.html?mode=overlay&displayId={}&scale={}",
-            d.id, d.scale_factor
-        )));
+    let snip_seq = SNIP_SEQ.fetch_add(1, Ordering::Relaxed);
+    let focus_display = focus_snip_display_id(&displays);
+    let specs: Vec<(u32, String, String, f64, f64, f64, f64)> = displays
+        .iter()
+        .map(|d| {
+            (
+                d.id,
+                format!("overlay-{}-{snip_seq}", d.id),
+                format!(
+                    "index.html?mode=overlay&displayId={}&scale={}",
+                    d.id, d.scale_factor
+                ),
+                d.logical_bounds.x as f64,
+                d.logical_bounds.y as f64,
+                d.logical_bounds.width as f64,
+                d.logical_bounds.height as f64,
+            )
+        })
+        .collect();
 
-        let builder = WebviewWindowBuilder::new(app, label, url)
+    let app_main = app.clone();
+    run_on_main_thread_sync(&app, move || -> Result<(), String> {
+        let mut built: Vec<(u32, tauri::WebviewWindow)> = Vec::new();
+        for (display_id, label, url, x, y, width, height) in specs {
+            let builder = WebviewWindowBuilder::new(
+                &app_main,
+                label,
+                WebviewUrl::App(PathBuf::from(url)),
+            )
             .title("Snip Region")
-            .position(d.logical_bounds.x as f64, d.logical_bounds.y as f64)
-            .inner_size(d.logical_bounds.width as f64, d.logical_bounds.height as f64)
+            .position(x, y)
+            .inner_size(width, height)
             .decorations(false)
             .always_on_top(true)
             .resizable(false)
             .skip_taskbar(true);
 
-        match builder.build() {
-            Ok(win) => {
-                configure_macos_overlay_window(&win);
-            }
-            Err(e) => {
-                close_all_overlays(app);
-                focus_main_window(app);
-                return Err(format!("Failed to open overlay window: {e}"));
+            match builder.build() {
+                Ok(win) => {
+                    configure_macos_overlay_window(&win);
+                    built.push((display_id, win));
+                }
+                Err(e) => {
+                    for (_, win) in &built {
+                        let _ = win.close();
+                    }
+                    return Err(format!("Failed to open overlay window: {e}"));
+                }
             }
         }
+        if let Some((_, win)) = built
+            .iter()
+            .find(|(id, _)| Some(*id) == focus_display)
+            .or_else(|| built.first())
+        {
+            let _ = win.set_focus();
+        }
+        Ok(())
+    })??;
+    Ok(())
+}
+
+fn trigger_region_snip(app: &AppHandle) -> Result<(), String> {    let state = app.state::<AppState>();
+    let perms = state.capture.permissions();
+    if !perms.screen_recording {
+        #[cfg(target_os = "macos")]
+        {
+            let _ = lsr_capture::macos::request_screen_capture_access();
+        }
+        return Err(
+            "Screen Recording permission is not active yet. Enable LazyScreenRecorder in System Settings → Privacy & Security → Screen & System Audio Recording, then quit & reopen the app."
+                .into(),
+        );
     }
+
+    if !begin_snip(&state) {
+        return Ok(());
+    }
+
+    let app_handle = app.clone();
+    std::thread::spawn(move || {
+        if let Err(msg) = prepare_region_snip(app_handle.clone()) {
+            end_snip(&app_handle);
+            clear_frozen_frames(&app_handle.state::<AppState>());
+            close_all_overlays(&app_handle);
+            focus_main_window(&app_handle);
+            let _ = app_handle.emit("app-toast", msg);
+        }
+    });
 
     Ok(())
 }
@@ -668,15 +815,8 @@ fn get_overlay_windows(
 #[tauri::command]
 fn cancel_snip(app: AppHandle, state: State<'_, AppState>) -> Result<(), String> {
     close_all_overlays(&app);
-    if let Ok(mut guard) = state.frozen_displays.lock() {
-        guard.clear();
-    }
-    if let Ok(mut guard) = state.frozen_pngs.lock() {
-        guard.clear();
-    }
-    if let Ok(mut guard) = state.frozen_windows.lock() {
-        guard.clear();
-    }
+    clear_frozen_frames(&state);
+    end_snip(&app);
     focus_main_window(&app);
     Ok(())
 }
@@ -746,38 +886,23 @@ fn commit_region_snip(
 
     store_capture(&state, meta.clone(), png_bytes)?;
 
+    end_snip(&app);
     close_all_overlays(&app);
     focus_main_window(&app);
     let _ = app.emit("snip-ready", &meta);
     Ok(meta)
 }
 
-#[tauri::command]
-fn capture_fullscreen_snip(
-    app: AppHandle,
-    state: State<'_, AppState>,
-    display_id: Option<u32>,
-) -> Result<CaptureMeta, String> {
-    let perms = state.capture.permissions();
-    if !perms.screen_recording {
-        #[cfg(target_os = "macos")]
-        {
-            let _ = lsr_capture::macos::request_screen_capture_access();
-        }
-        return Err("Screen Recording permission is not active yet.".into());
-    }
-
+fn perform_fullscreen_snip(app: AppHandle, display_id: Option<u32>) -> Result<CaptureMeta, String> {
+    let state = app.state::<AppState>();
     let displays = state.capture.list_displays().map_err(|e| e.to_string())?;
     let target = display_id
         .or_else(|| displays.iter().find(|d| d.is_primary).map(|d| d.id))
         .or_else(|| displays.first().map(|d| d.id))
         .ok_or_else(|| "No active displays found".to_string())?;
 
-    if let Some(main) = app.get_webview_window("main") {
-        let _ = main.hide();
-    }
-    // Wait long enough for macOS WindowServer compositor to fully remove the Studio window
-    std::thread::sleep(std::time::Duration::from_millis(320));
+    close_quick_menu_window(&app);
+    hide_main_for_capture(&app);
 
     let frame = state
         .capture
@@ -797,9 +922,45 @@ fn capture_fullscreen_snip(
 
     store_capture(&state, meta.clone(), png_bytes)?;
 
+    end_snip(&app);
     focus_main_window(&app);
     let _ = app.emit("snip-ready", &meta);
     Ok(meta)
+}
+
+fn trigger_fullscreen_snip(app: &AppHandle, display_id: Option<u32>) -> Result<(), String> {
+    let state = app.state::<AppState>();
+    let perms = state.capture.permissions();
+    if !perms.screen_recording {
+        #[cfg(target_os = "macos")]
+        {
+            let _ = lsr_capture::macos::request_screen_capture_access();
+        }
+        return Err("Screen Recording permission is not active yet.".into());
+    }
+
+    if !begin_snip(&state) {
+        return Ok(());
+    }
+
+    let app_handle = app.clone();
+    std::thread::spawn(move || {
+        if let Err(msg) = perform_fullscreen_snip(app_handle.clone(), display_id) {
+            end_snip(&app_handle);
+            focus_main_window(&app_handle);
+            let _ = app_handle.emit("app-toast", msg);
+        }
+    });
+
+    Ok(())
+}
+
+#[tauri::command]
+fn capture_fullscreen_snip(
+    app: AppHandle,
+    display_id: Option<u32>,
+) -> Result<(), String> {
+    trigger_fullscreen_snip(&app, display_id)
 }
 
 #[tauri::command]
@@ -2834,6 +2995,7 @@ pub fn run() {
         frozen_pngs: Mutex::new(HashMap::new()),
         frozen_windows: Mutex::new(Vec::new()),
         active_capture_id: Mutex::new(None),
+        snip_active: AtomicBool::new(false),
         capture_metas: Mutex::new(VecDeque::new()),
         capture_pngs: Mutex::new(HashMap::new()),
         recording: Arc::new(RecordingService::new()),
@@ -3056,19 +3218,16 @@ pub fn run() {
             tray_builder
                 .on_menu_event(|app, event| match event.id.as_ref() {
                     "snip_region" => {
-                        let _ = trigger_region_snip(app);
+                        if let Err(msg) = trigger_region_snip(app) {
+                            focus_main_window(app);
+                            let _ = app.emit("app-toast", &msg);
+                        }
                     }
                     "snip_full" => {
-                        let app_handle = app.clone();
-                        std::thread::spawn(move || {
-                            let state = app_handle.state::<AppState>();
-                            if let Err(msg) =
-                                capture_fullscreen_snip(app_handle.clone(), state, None)
-                            {
-                                focus_main_window(&app_handle);
-                                let _ = app_handle.emit("app-toast", msg);
-                            }
-                        });
+                        if let Err(msg) = trigger_fullscreen_snip(app, None) {
+                            focus_main_window(app);
+                            let _ = app.emit("app-toast", &msg);
+                        }
                     }
                     "quick_record" => {
                         let _ = trigger_quick_record(app);
