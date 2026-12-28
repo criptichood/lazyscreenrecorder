@@ -384,9 +384,9 @@ pub struct ControlServer;
 
 pub struct ServerHandle {
     socket_path: PathBuf,
-    #[cfg(unix)]
-    shared: Arc<unix_impl::Shared>,
-    #[cfg(unix)]
+    #[cfg(any(unix, windows))]
+    shared: Arc<local_impl::Shared>,
+    #[cfg(any(unix, windows))]
     listener: std::sync::Mutex<Option<std::thread::JoinHandle<()>>>,
 }
 
@@ -396,54 +396,54 @@ impl ServerHandle {
     }
 
     pub fn is_running(&self) -> bool {
-        #[cfg(unix)]
+        #[cfg(any(unix, windows))]
         {
             self.shared.running.load(Ordering::SeqCst)
         }
-        #[cfg(not(unix))]
+        #[cfg(not(any(unix, windows)))]
         {
             false
         }
     }
 
     pub fn stop(&self) {
-        #[cfg(unix)]
+        #[cfg(any(unix, windows))]
         {
-            unix_impl::stop(self);
+            local_impl::stop(self);
         }
     }
 
     pub fn kick_token(&self, token_id: &str) {
-        #[cfg(unix)]
+        #[cfg(any(unix, windows))]
         {
-            unix_impl::kick_token(&self.shared, token_id);
+            local_impl::kick_token(&self.shared, token_id);
         }
-        #[cfg(not(unix))]
+        #[cfg(not(any(unix, windows)))]
         {
             let _ = token_id;
         }
     }
 
     pub fn kick_all(&self) {
-        #[cfg(unix)]
+        #[cfg(any(unix, windows))]
         {
-            unix_impl::kick_all(&self.shared);
+            local_impl::kick_all(&self.shared);
         }
     }
 
     pub fn pending_approvals(&self) -> Vec<PendingApprovalInfo> {
-        #[cfg(unix)]
+        #[cfg(any(unix, windows))]
         {
             self.shared.approvals.pending_infos()
         }
-        #[cfg(not(unix))]
+        #[cfg(not(any(unix, windows)))]
         {
             Vec::new()
         }
     }
 
     pub fn resolve_approval(&self, id: u64, approve: bool) -> bool {
-        #[cfg(unix)]
+        #[cfg(any(unix, windows))]
         {
             let resolved = self.shared.approvals.resolve(id, approve);
             if resolved {
@@ -451,7 +451,7 @@ impl ServerHandle {
             }
             resolved
         }
-        #[cfg(not(unix))]
+        #[cfg(not(any(unix, windows)))]
         {
             let _ = (id, approve);
             false
@@ -459,7 +459,7 @@ impl ServerHandle {
     }
 
     pub fn audit_entries(&self) -> Vec<AuditEntry> {
-        #[cfg(unix)]
+        #[cfg(any(unix, windows))]
         {
             self.shared
                 .audit
@@ -467,14 +467,14 @@ impl ServerHandle {
                 .map(|audit| audit.entries())
                 .unwrap_or_default()
         }
-        #[cfg(not(unix))]
+        #[cfg(not(any(unix, windows)))]
         {
             Vec::new()
         }
     }
 
     pub fn clear_audit(&self) {
-        #[cfg(unix)]
+        #[cfg(any(unix, windows))]
         {
             if let Ok(mut audit) = self.shared.audit.lock() {
                 audit.clear();
@@ -484,24 +484,24 @@ impl ServerHandle {
     }
 
     pub fn active_session_count(&self) -> usize {
-        #[cfg(unix)]
+        #[cfg(any(unix, windows))]
         {
-            unix_impl::active_session_count(&self.shared)
+            local_impl::active_session_count(&self.shared)
         }
-        #[cfg(not(unix))]
+        #[cfg(not(any(unix, windows)))]
         {
             0
         }
     }
 
     pub fn status(&self) -> ServerStatus {
-        #[cfg(unix)]
-        let connected_labels = unix_impl::connected_labels(&self.shared);
-        #[cfg(not(unix))]
+        #[cfg(any(unix, windows))]
+        let connected_labels = local_impl::connected_labels(&self.shared);
+        #[cfg(not(any(unix, windows)))]
         let connected_labels = Vec::new();
         ServerStatus {
             running: self.is_running(),
-            socket_path: Some(self.socket_path.to_string_lossy().to_string()),
+            socket_path: Some(crate::endpoint_display(&self.socket_path)),
             active_sessions: self.active_session_count(),
             pending_approvals: self.pending_approvals().len(),
             connected_labels,
@@ -516,7 +516,7 @@ impl Drop for ServerHandle {
 }
 
 impl ControlServer {
-    #[cfg(unix)]
+    #[cfg(any(unix, windows))]
     pub fn start(
         config: ServerConfig,
         runtime: Arc<std::sync::Mutex<crate::runtime::McpRuntime>>,
@@ -524,24 +524,24 @@ impl ControlServer {
         verifier: Arc<dyn crate::peer::PeerVerifier>,
         on_change: Option<Arc<dyn Fn() + Send + Sync>>,
     ) -> Result<ServerHandle, ServerError> {
-        unix_impl::start(config, runtime, executor, verifier, on_change)
+        local_impl::start(config, runtime, executor, verifier, on_change)
     }
 }
 
 pub fn cleanup_stale_socket(socket_path: &std::path::Path) -> Result<bool, ServerError> {
-    #[cfg(unix)]
+    #[cfg(any(unix, windows))]
     {
-        unix_impl::cleanup_stale_socket(socket_path)
+        local_impl::cleanup_stale_socket(socket_path)
     }
-    #[cfg(not(unix))]
+    #[cfg(not(any(unix, windows)))]
     {
         let _ = socket_path;
         Ok(false)
     }
 }
 
-#[cfg(unix)]
-mod unix_impl {
+#[cfg(any(unix, windows))]
+mod local_impl {
     use super::{
         describe_call, ApprovalBroker, ApprovalDecision, Cancellation, RateLimiter, ServerConfig,
         ServerError, ServerHandle, ToolCallContext, ToolExecutor,
@@ -556,15 +556,20 @@ mod unix_impl {
     use crate::runtime::McpRuntime;
     use std::collections::HashMap;
     use std::io::Read;
-    use std::os::unix::fs::{FileTypeExt, PermissionsExt};
-    use std::os::unix::net::{UnixListener, UnixStream};
     use std::path::Path;
+    use crate::transport::{
+        bind_listener, remove_listener_endpoint, shutdown_stream, LocalListener, LocalStream,
+    };
+    #[cfg(unix)]
+    use crate::transport::cleanup_stale_endpoint;
+    #[cfg(windows)]
+    use crate::transport::prepare_listener_path;
     use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
     use std::sync::{mpsc, Arc, Mutex};
     use std::time::{Duration, Instant};
 
     pub(super) struct ConnectionEntry {
-        pub stream: UnixStream,
+        pub stream: LocalStream,
         pub token_id: Option<String>,
         pub token_label: Option<String>,
         pub session_id: Option<String>,
@@ -648,12 +653,16 @@ mod unix_impl {
         on_change: Option<Arc<dyn Fn() + Send + Sync>>,
     ) -> Result<ServerHandle, ServerError> {
         prepare_socket_path(&config.socket_path)?;
-        let listener = UnixListener::bind(&config.socket_path)?;
-        if let Err(err) = std::fs::set_permissions(
-            &config.socket_path,
-            std::fs::Permissions::from_mode(0o600),
-        ) {
-            let _ = std::fs::remove_file(&config.socket_path);
+        let listener = bind_listener(&config.socket_path)?;
+        #[cfg(unix)]
+        if let Err(err) = {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(
+                &config.socket_path,
+                std::fs::Permissions::from_mode(0o600),
+            )
+        } {
+            let _ = remove_listener_endpoint(&config.socket_path);
             return Err(err.into());
         }
         listener.set_nonblocking(true)?;
@@ -678,7 +687,7 @@ mod unix_impl {
             .name("lsr-mcp-listener".into())
             .spawn(move || listener_loop(listener_shared, listener))
             .map_err(|err| {
-                let _ = std::fs::remove_file(&config.socket_path);
+                let _ = remove_listener_endpoint(&config.socket_path);
                 ServerError::Io(err)
             })?;
         shared.audit_record(None, "server_started", None, "listening on local socket");
@@ -690,66 +699,73 @@ mod unix_impl {
     }
 
     pub(super) fn cleanup_stale_socket(socket_path: &Path) -> Result<bool, ServerError> {
-        match std::fs::symlink_metadata(socket_path) {
-            Ok(meta) => {
-                if !meta.file_type().is_socket() {
-                    return Err(ServerError::UnsafeSocketPath(
-                        "existing path is not a local socket".into(),
-                    ));
+        #[cfg(unix)]
+        {
+            cleanup_stale_endpoint(socket_path).map_err(|err| {
+                if err.kind() == std::io::ErrorKind::InvalidInput {
+                    ServerError::UnsafeSocketPath(err.to_string())
+                } else {
+                    err.into()
                 }
-                match UnixStream::connect(socket_path) {
-                    Ok(_) => Ok(false),
-                    Err(_) => {
-                        std::fs::remove_file(socket_path)?;
-                        Ok(true)
-                    }
-                }
-            }
-            Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(false),
-            Err(err) => Err(err.into()),
+            })
+        }
+        #[cfg(windows)]
+        {
+            let _ = socket_path;
+            Ok(false)
         }
     }
 
     fn prepare_socket_path(socket_path: &Path) -> Result<(), ServerError> {
-        let parent = socket_path.parent().ok_or_else(|| {
-            ServerError::UnsafeSocketPath("socket path has no parent directory".into())
-        })?;
-        match std::fs::symlink_metadata(parent) {
-            Ok(meta) => {
-                if meta.file_type().is_symlink() || !meta.is_dir() {
-                    return Err(ServerError::UnsafeSocketPath(
-                        "runtime directory is not a real directory".into(),
-                    ));
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::{FileTypeExt, PermissionsExt};
+            use std::os::unix::net::UnixStream;
+            let parent = socket_path.parent().ok_or_else(|| {
+                ServerError::UnsafeSocketPath("socket path has no parent directory".into())
+            })?;
+            match std::fs::symlink_metadata(parent) {
+                Ok(meta) => {
+                    if meta.file_type().is_symlink() || !meta.is_dir() {
+                        return Err(ServerError::UnsafeSocketPath(
+                            "runtime directory is not a real directory".into(),
+                        ));
+                    }
+                    std::fs::set_permissions(parent, std::fs::Permissions::from_mode(0o700))?;
                 }
-                std::fs::set_permissions(parent, std::fs::Permissions::from_mode(0o700))?;
-            }
-            Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
-                std::fs::create_dir_all(parent)?;
-                std::fs::set_permissions(parent, std::fs::Permissions::from_mode(0o700))?;
-            }
-            Err(err) => return Err(err.into()),
-        }
-        match std::fs::symlink_metadata(socket_path) {
-            Ok(meta) => {
-                if !meta.file_type().is_socket() {
-                    return Err(ServerError::UnsafeSocketPath(
-                        "existing path is not a local socket".into(),
-                    ));
+                Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
+                    std::fs::create_dir_all(parent)?;
+                    std::fs::set_permissions(parent, std::fs::Permissions::from_mode(0o700))?;
                 }
-                match UnixStream::connect(socket_path) {
-                    Ok(_) => return Err(ServerError::AlreadyRunning),
-                    Err(_) => {
-                        std::fs::remove_file(socket_path)?;
+                Err(err) => return Err(err.into()),
+            }
+            match std::fs::symlink_metadata(socket_path) {
+                Ok(meta) => {
+                    if !meta.file_type().is_socket() {
+                        return Err(ServerError::UnsafeSocketPath(
+                            "existing path is not a local socket".into(),
+                        ));
+                    }
+                    match UnixStream::connect(socket_path) {
+                        Ok(_) => return Err(ServerError::AlreadyRunning),
+                        Err(_) => {
+                            std::fs::remove_file(socket_path)?;
+                        }
                     }
                 }
+                Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
+                Err(err) => return Err(err.into()),
             }
-            Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
-            Err(err) => return Err(err.into()),
+            Ok(())
         }
-        Ok(())
+        #[cfg(windows)]
+        {
+            prepare_listener_path(socket_path)?;
+            Ok(())
+        }
     }
 
-    fn listener_loop(shared: Arc<Shared>, listener: UnixListener) {
+    fn listener_loop(shared: Arc<Shared>, listener: LocalListener) {
         while shared.running.load(Ordering::SeqCst) {
             match listener.accept() {
                 Ok((stream, _)) => {
@@ -802,7 +818,7 @@ mod unix_impl {
                     if spawned.is_err() {
                         if let Ok(mut connections) = shared.connections.lock() {
                             if let Some(entry) = connections.remove(&conn_id) {
-                                let _ = entry.stream.shutdown(std::net::Shutdown::Both);
+                                let _ = shutdown_stream(&entry.stream);
                             }
                         }
                     }
@@ -821,7 +837,7 @@ mod unix_impl {
         }
     }
 
-    fn reject_stream(mut stream: UnixStream, code: IpcErrorCode, message: &str) {
+    fn reject_stream(mut stream: LocalStream, code: IpcErrorCode, message: &str) {
         let _ = stream.set_write_timeout(Some(Duration::from_secs(1)));
         let _ = write_frame(&mut stream, &IpcHelloResponse::error(code, message));
     }
@@ -829,7 +845,7 @@ mod unix_impl {
     fn handle_connection(
         shared: Arc<Shared>,
         conn_id: u64,
-        mut stream: UnixStream,
+        mut stream: LocalStream,
         cancellation: Cancellation,
     ) {
         let peer = match shared.verifier.verify(&stream) {
@@ -850,7 +866,7 @@ mod unix_impl {
                 return;
             }
         };
-        let current_uid = unsafe { libc::geteuid() } as u32;
+        let current_uid = crate::peer::current_user_id();
         if peer.uid != current_uid {
             shared.audit_record(
                 None,
@@ -1422,7 +1438,7 @@ mod unix_impl {
     }
 
     fn read_idle_frame(
-        stream: &mut UnixStream,
+        stream: &mut LocalStream,
         shared: &Shared,
         cancellation: &Cancellation,
     ) -> Result<Option<serde_json::Value>, ProtocolError> {
@@ -1540,7 +1556,7 @@ mod unix_impl {
             for entry in connections.values() {
                 if entry.token_id.as_deref() == Some(token_id) {
                     entry.cancellation.cancel();
-                    let _ = entry.stream.shutdown(std::net::Shutdown::Both);
+                    let _ = shutdown_stream(&entry.stream);
                 }
             }
         }
@@ -1558,7 +1574,7 @@ mod unix_impl {
         if let Ok(connections) = shared.connections.lock() {
             for entry in connections.values() {
                 entry.cancellation.cancel();
-                let _ = entry.stream.shutdown(std::net::Shutdown::Both);
+                let _ = shutdown_stream(&entry.stream);
             }
         }
         shared.approvals.cancel_all();
@@ -1581,7 +1597,7 @@ mod unix_impl {
         if let Ok(connections) = shared.connections.lock() {
             for entry in connections.values() {
                 entry.cancellation.cancel();
-                let _ = entry.stream.shutdown(std::net::Shutdown::Both);
+                let _ = shutdown_stream(&entry.stream);
             }
         }
         shared.executor.cancel_all();
@@ -1598,12 +1614,7 @@ mod unix_impl {
     }
 
     fn remove_socket_if_present(path: &Path) -> std::io::Result<()> {
-        match std::fs::symlink_metadata(path) {
-            Ok(meta) if meta.file_type().is_socket() => std::fs::remove_file(path),
-            Ok(_) => Ok(()),
-            Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(()),
-            Err(err) => Err(err),
-        }
+        remove_listener_endpoint(path)
     }
 
     pub(super) fn active_session_count(shared: &Shared) -> usize {

@@ -33,8 +33,7 @@ export function systemAudioDescription(): string {
 
 export function defaultEncoderDisplayName(): string {
   if (IS_MAC_PLATFORM) return "VideoToolbox H.264 (Hardware)";
-  if (IS_WINDOWS_PLATFORM) return "Media Foundation H.264 (Hardware)";
-  return "Hardware / FFmpeg H.264";
+  return "FFmpeg H.264";
 }
 
 /**

@@ -1,4 +1,3 @@
-#[cfg(unix)]
 use std::path::PathBuf;
 
 #[cfg(unix)]
@@ -6,6 +5,8 @@ use std::os::unix::net::UnixStream;
 
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
+
+use crate::transport::LocalStream;
 
 #[derive(Debug, Error)]
 pub enum PeerError {
@@ -17,19 +18,16 @@ pub enum PeerError {
     Credentials(String),
 }
 
-#[cfg(unix)]
 pub trait PeerVerifier: Send + Sync {
-    fn verify(&self, stream: &UnixStream) -> Result<PeerIdentity, PeerError>;
+    fn verify(&self, stream: &LocalStream) -> Result<PeerIdentity, PeerError>;
 }
 
-#[cfg(unix)]
 #[derive(Debug, Clone)]
 pub struct SystemPeerVerifier {
     expected_bridge_path: PathBuf,
     expected_bridge_identifier: String,
 }
 
-#[cfg(unix)]
 impl SystemPeerVerifier {
     pub fn new(
         expected_bridge_path: impl Into<PathBuf>,
@@ -46,11 +44,20 @@ impl SystemPeerVerifier {
     }
 }
 
-#[cfg(unix)]
 impl PeerVerifier for SystemPeerVerifier {
-    fn verify(&self, stream: &UnixStream) -> Result<PeerIdentity, PeerError> {
+    fn verify(&self, stream: &LocalStream) -> Result<PeerIdentity, PeerError> {
+        #[cfg(windows)]
+        {
+            return windows_peer::verify(
+                stream,
+                &self.expected_bridge_path,
+                &self.expected_bridge_identifier,
+            );
+        }
+        #[cfg(unix)]
+        {
         let (uid, pid) = unix_peer_credentials(stream)?;
-        let current_uid = unsafe { libc::geteuid() };
+        let current_uid = crate::peer::current_user_id();
         if uid != current_uid {
             return Err(PeerError::InvalidPeer(
                 "peer is not owned by the current user".into(),
@@ -87,14 +94,84 @@ impl PeerVerifier for SystemPeerVerifier {
             })
         }
 
-        #[cfg(not(target_os = "macos"))]
+        #[cfg(target_os = "linux")]
+        {
+            use std::os::unix::fs::MetadataExt;
+            let expected_meta = std::fs::metadata(&expected_path).map_err(|_| {
+                PeerError::InvalidPeer("expected bridge executable metadata is unavailable".into())
+            })?;
+            let peer_meta = std::fs::metadata(format!("/proc/{pid}/exe"))
+                .map_err(|err| PeerError::Credentials(err.to_string()))?;
+            if expected_meta.dev() != peer_meta.dev() || expected_meta.ino() != peer_meta.ino() {
+                return Err(PeerError::InvalidPeer(
+                    "peer executable does not match the installed bridge file".into(),
+                ));
+            }
+            let (parent_name, parent_identifier) = linux_parent_identity(pid);
+            Ok(PeerIdentity {
+                uid,
+                pid: pid as u32,
+                bridge_path: canonical_peer_path.to_string_lossy().to_string(),
+                bridge_identifier: Some(self.expected_bridge_identifier.clone()),
+                bridge_requirement: Some(format!(
+                    "linux-elf path={}",
+                    canonical_peer_path.to_string_lossy()
+                )),
+                parent_name,
+                parent_identifier,
+            })
+        }
+
+        #[cfg(all(unix, not(any(target_os = "macos", target_os = "linux"))))]
         {
             let _ = &canonical_peer_path;
             Err(PeerError::Unavailable(
-                "code-signature peer verification is only available on macOS".into(),
+                "peer verification is only available on macOS, Linux, and Windows".into(),
+            ))
+        }
+        }
+        #[cfg(not(any(unix, windows)))]
+        {
+            let _ = stream;
+            Err(PeerError::Unavailable(
+                "peer verification is not supported on this platform".into(),
             ))
         }
     }
+}
+
+#[cfg(target_os = "linux")]
+fn linux_parent_identity(pid: i32) -> (Option<String>, Option<String>) {
+    let Ok(stat) = std::fs::read_to_string(format!("/proc/{pid}/stat")) else {
+        return (None, None);
+    };
+    let Some(close_paren) = stat.rfind(')') else {
+        return (None, None);
+    };
+    let fields: Vec<&str> = stat[close_paren + 1..].split_whitespace().collect();
+    let Some(ppid) = fields.get(1).and_then(|value| value.parse::<i32>().ok()) else {
+        return (None, None);
+    };
+    if ppid <= 0 {
+        return (None, None);
+    }
+    let path = std::fs::read_link(format!("/proc/{ppid}/exe")).ok();
+    let parent_name = path
+        .as_ref()
+        .and_then(|value| value.file_name())
+        .map(|name| name.to_string_lossy().to_string());
+    let parent_identifier = path.map(|value| value.to_string_lossy().to_string());
+    (parent_name, parent_identifier)
+}
+
+#[cfg(unix)]
+pub fn current_user_id() -> u32 {
+    unsafe { libc::geteuid() as u32 }
+}
+
+#[cfg(windows)]
+pub fn current_user_id() -> u32 {
+    crate::transport::current_user_id()
 }
 
 #[cfg(target_os = "linux")]
@@ -472,6 +549,181 @@ mod macos {
                 .or_else(|| parent_name.clone());
             (parent_name, parent_identifier)
         }
+    }
+}
+
+#[cfg(windows)]
+mod windows_peer {
+    use std::ffi::OsString;
+    use std::os::windows::ffi::OsStringExt;
+    use std::path::{Path, PathBuf};
+
+    use windows::core::PWSTR;
+    use windows::Win32::Foundation::{CloseHandle, LocalFree, HANDLE, HLOCAL};
+    use windows::Win32::Security::Authorization::ConvertSidToStringSidW;
+    use windows::Win32::Security::{
+        GetTokenInformation, TokenUser, TOKEN_QUERY, TOKEN_USER,
+    };
+    use windows::Win32::System::Diagnostics::ToolHelp::{
+        CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W,
+        TH32CS_SNAPPROCESS,
+    };
+    use windows::Win32::System::Threading::{
+        OpenProcess, OpenProcessToken, QueryFullProcessImageNameW, PROCESS_NAME_WIN32,
+        PROCESS_QUERY_LIMITED_INFORMATION,
+    };
+
+    use super::PeerError;
+    use crate::transport::{current_user_id, current_user_sid_string, LocalStream};
+
+    fn io_error(err: windows::core::Error) -> PeerError {
+        let code = (err.code().0 as u32) & 0xFFFF;
+        PeerError::Credentials(std::io::Error::from_raw_os_error(code as i32).to_string())
+    }
+
+    fn process_path(pid: u32) -> Result<PathBuf, PeerError> {
+        unsafe {
+            let handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid)
+                .map_err(io_error)?;
+            let mut buffer = vec![0u16; 32768];
+            let mut len = buffer.len() as u32;
+            let result = QueryFullProcessImageNameW(
+                handle,
+                PROCESS_NAME_WIN32,
+                PWSTR(buffer.as_mut_ptr()),
+                &mut len,
+            );
+            let _ = CloseHandle(handle);
+            result.map_err(io_error)?;
+            Ok(PathBuf::from(OsString::from_wide(&buffer[..len as usize])))
+        }
+    }
+
+    fn process_sid_string(pid: u32) -> Result<String, PeerError> {
+        unsafe {
+            let process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid)
+                .map_err(io_error)?;
+            let mut token = HANDLE::default();
+            if let Err(err) = OpenProcessToken(process, TOKEN_QUERY, &mut token) {
+                let _ = CloseHandle(process);
+                return Err(io_error(err));
+            }
+            let _ = CloseHandle(process);
+            let mut needed = 0u32;
+            let _ = GetTokenInformation(token, TokenUser, None, 0, &mut needed);
+            let result = if needed == 0 {
+                Err(PeerError::Credentials(
+                    "could not query peer user SID".into(),
+                ))
+            } else {
+                let mut buffer = vec![0u8; needed as usize];
+                GetTokenInformation(
+                    token,
+                    TokenUser,
+                    Some(buffer.as_mut_ptr() as *mut core::ffi::c_void),
+                    needed,
+                    &mut needed,
+                )
+                .map_err(io_error)?;
+                let token_user = &*(buffer.as_ptr() as *const TOKEN_USER);
+                let mut sid_string = PWSTR::null();
+                ConvertSidToStringSidW(token_user.User.Sid, &mut sid_string).map_err(io_error)?;
+                let text = sid_string
+                    .to_string()
+                    .map_err(|_| PeerError::Credentials("could not format peer user SID".into()))?;
+                let _ = LocalFree(Some(HLOCAL(sid_string.0 as *mut core::ffi::c_void)));
+                Ok(text)
+            };
+            let _ = CloseHandle(token);
+            result
+        }
+    }
+
+    fn parent_pid(pid: u32) -> Option<u32> {
+        unsafe {
+            let snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0).ok()?;
+            let mut entry = PROCESSENTRY32W {
+                dwSize: std::mem::size_of::<PROCESSENTRY32W>() as u32,
+                ..Default::default()
+            };
+            let mut parent = None;
+            if Process32FirstW(snapshot, &mut entry).is_ok() {
+                loop {
+                    if entry.th32ProcessID == pid {
+                        parent = Some(entry.th32ParentProcessID);
+                        break;
+                    }
+                    if Process32NextW(snapshot, &mut entry).is_err() {
+                        break;
+                    }
+                }
+            }
+            let _ = CloseHandle(snapshot);
+            parent
+        }
+    }
+
+    fn parent_identity(pid: u32) -> (Option<String>, Option<String>) {
+        let Some(parent) = parent_pid(pid) else {
+            return (None, None);
+        };
+        if parent == 0 {
+            return (None, None);
+        }
+        let Ok(path) = process_path(parent) else {
+            return (None, None);
+        };
+        let name = path
+            .file_name()
+            .map(|value| value.to_string_lossy().to_string());
+        let identifier = std::fs::canonicalize(&path)
+            .unwrap_or(path)
+            .to_string_lossy()
+            .to_string();
+        (name, Some(identifier))
+    }
+
+    pub(super) fn verify(
+        stream: &LocalStream,
+        expected_bridge_path: &Path,
+        expected_bridge_identifier: &str,
+    ) -> Result<super::PeerIdentity, PeerError> {
+        let pid = stream
+            .client_pid()
+            .ok_or_else(|| PeerError::Credentials("peer process id is unavailable".into()))?;
+        let expected_path = std::fs::canonicalize(expected_bridge_path).map_err(|_| {
+            PeerError::InvalidPeer("expected bridge executable is not installed".into())
+        })?;
+        let peer_path_raw = process_path(pid)?;
+        let peer_path = std::fs::canonicalize(&peer_path_raw).unwrap_or(peer_path_raw);
+        if !peer_path
+            .to_string_lossy()
+            .eq_ignore_ascii_case(&expected_path.to_string_lossy())
+        {
+            return Err(PeerError::InvalidPeer(
+                "peer executable does not match the bundled bridge path".into(),
+            ));
+        }
+        let peer_sid = process_sid_string(pid)?;
+        let current_sid = current_user_sid_string().map_err(|err| PeerError::Credentials(err.to_string()))?;
+        if peer_sid != current_sid {
+            return Err(PeerError::InvalidPeer(
+                "peer is not owned by the current Windows user".into(),
+            ));
+        }
+        let (parent_name, parent_identifier) = parent_identity(pid);
+        let normalized = peer_path.to_string_lossy().to_lowercase();
+        Ok(super::PeerIdentity {
+            uid: current_user_id(),
+            pid,
+            bridge_path: normalized.clone(),
+            bridge_identifier: Some(expected_bridge_identifier.to_string()),
+            bridge_requirement: Some(format!(
+                "windows-exe path={normalized} sid={peer_sid}"
+            )),
+            parent_name,
+            parent_identifier,
+        })
     }
 }
 

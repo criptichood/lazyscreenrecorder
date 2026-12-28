@@ -25,7 +25,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y \
             pkg-config clang libclang-dev libxcb1-dev libxrandr-dev \
-            libdbus-1-dev libpipewire-0.3-dev libwayland-dev
+            libdbus-1-dev libpipewire-0.3-dev libwayland-dev libasound2-dev
       - name: Run Rust workspace unit tests
         run: cargo test --workspace
 
@@ -98,7 +98,8 @@ jobs:
             libxrandr-dev \
             libdbus-1-dev \
             libpipewire-0.3-dev \
-            libwayland-dev
+            libwayland-dev \
+            libasound2-dev
 
       - name: Install frontend dependencies
         working-directory: apps/desktop
@@ -117,19 +118,37 @@ jobs:
           SIGN_IDENTITY: "-"
         run: bash scripts/package-macos.sh "${{ matrix.target }}"
 
+      - name: Build bundled MCP bridge (Linux)
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          cargo build --release -p lsr-mcp --bin lsr-mcp --target ${{ matrix.target }}
+          mkdir -p apps/desktop/src-tauri/binaries
+          cp "target/${{ matrix.target }}/release/lsr-mcp" "apps/desktop/src-tauri/binaries/lsr-mcp-${{ matrix.target }}"
+
+      - name: Build bundled MCP bridge (Windows)
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          cargo build --release -p lsr-mcp --bin lsr-mcp --target ${{ matrix.target }}
+          mkdir -p apps/desktop/src-tauri/binaries
+          cp "target/${{ matrix.target }}/release/lsr-mcp.exe" "apps/desktop/src-tauri/binaries/lsr-mcp-${{ matrix.target }}.exe"
+
       - name: Build Tauri desktop bundle (Linux)
         if: runner.os == 'Linux'
+        shell: bash
         working-directory: apps/desktop
         env:
           CI: "true"
-        run: npx tauri build --target ${{ matrix.target }} --bundles deb,appimage
+        run: npx tauri build --target ${{ matrix.target }} --bundles deb,appimage --config '{"bundle":{"externalBin":["binaries/lsr-mcp"]}}'
 
       - name: Build Tauri desktop bundle (Windows)
         if: runner.os == 'Windows'
+        shell: bash
         working-directory: apps/desktop
         env:
           CI: "true"
-        run: npx tauri build --target ${{ matrix.target }} --bundles nsis,msi
+        run: npx tauri build --target ${{ matrix.target }} --bundles nsis,msi --config '{"bundle":{"externalBin":["binaries/lsr-mcp"]}}'
 
       - name: Collect Linux / Windows release artifacts
         if: runner.os != 'macOS'

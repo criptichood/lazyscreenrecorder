@@ -80,6 +80,7 @@ impl TokenStore {
                 return Err(TokenError::InsecurePermissions);
             }
         }
+        crate::transport::verify_private_path_owner(&path)?;
 
         let raw = fs::read_to_string(&path)?;
         let file: TokenStoreFile = serde_json::from_str(&raw)?;
@@ -470,6 +471,7 @@ fn write_private_atomic(path: &Path, bytes: &[u8]) -> Result<(), TokenError> {
             use std::os::unix::fs::PermissionsExt;
             fs::set_permissions(path, fs::Permissions::from_mode(0o600))?;
         }
+        crate::transport::verify_private_path_owner(path)?;
         Ok(())
     })();
     if result.is_err() {

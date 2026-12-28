@@ -1,5 +1,18 @@
 pub mod macos_helper;
+#[cfg(any(target_os = "windows", target_os = "linux"))]
+pub mod desktop;
 pub mod staging;
+
+#[cfg(target_os = "macos")]
+pub use macos_helper::ActiveMacOsRecording as ActivePlatformRecording;
+#[cfg(not(target_os = "macos"))]
+pub use desktop::ActiveDesktopRecording as ActivePlatformRecording;
+#[cfg(target_os = "macos")]
+pub use macos_helper::ActiveMicMonitor as ActivePlatformMicMonitor;
+#[cfg(not(target_os = "macos"))]
+pub use desktop::ActiveMicMonitor as ActivePlatformMicMonitor;
+#[cfg(not(target_os = "macos"))]
+pub use desktop::generate_video_thumbnail_png;
 
 use lsr_core::geometry::Rect;
 use lsr_core::presets::{FramingMode, QualityPresetId};
@@ -215,14 +228,15 @@ pub fn probe_baseline_encoders() -> Vec<EncoderCapability> {
     }
     #[cfg(target_os = "windows")]
     {
+        let available = desktop::find_ffmpeg().is_ok();
         vec![
             EncoderCapability {
                 kind: EncoderKind::MediaFoundationHw,
-                display_name: "Media Foundation H.264 (Hardware)".into(),
+                display_name: "FFmpeg H.264 Encoder".into(),
                 codec: "h264".into(),
-                hardware_accelerated: true,
-                zero_copy: true,
-                available: true,
+                hardware_accelerated: false,
+                zero_copy: false,
+                available,
             },
             EncoderCapability {
                 kind: EncoderKind::FfmpegLgplFallback,
@@ -230,12 +244,13 @@ pub fn probe_baseline_encoders() -> Vec<EncoderCapability> {
                 codec: "h264".into(),
                 hardware_accelerated: false,
                 zero_copy: false,
-                available: false,
+                available,
             },
         ]
     }
     #[cfg(not(any(target_os = "macos", target_os = "windows")))]
     {
+        let available = desktop::find_ffmpeg().is_ok();
         vec![
             EncoderCapability {
                 kind: EncoderKind::Vaapi,
@@ -247,11 +262,11 @@ pub fn probe_baseline_encoders() -> Vec<EncoderCapability> {
             },
             EncoderCapability {
                 kind: EncoderKind::FfmpegLgplFallback,
-                display_name: "LGPL FFmpeg Fallback".into(),
+                display_name: "FFmpeg H.264".into(),
                 codec: "h264".into(),
                 hardware_accelerated: false,
                 zero_copy: false,
-                available: true,
+                available,
             },
         ]
     }
@@ -265,7 +280,7 @@ pub fn list_audio_inputs() -> Result<Vec<AudioInputDevice>, MediaError> {
     }
     #[cfg(not(target_os = "macos"))]
     {
-        Ok(Vec::new())
+        desktop::list_audio_inputs()
     }
 }
 
@@ -277,10 +292,7 @@ pub fn export_dual_outputs(req: &DualExportRequest) -> Result<DualExportResult, 
     }
     #[cfg(not(target_os = "macos"))]
     {
-        let _ = req;
-        Err(MediaError::Encoder(
-            "Dual export is not implemented on this OS yet".into(),
-        ))
+        desktop::export_dual_outputs(req)
     }
 }
 

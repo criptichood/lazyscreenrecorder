@@ -11,3 +11,13 @@ serde_json.workspace = true
 thiserror.workspace = true
 dirs.workspace = true
 chrono.workspace = true
+
+[target.'cfg(target_os = "windows")'.dependencies]
+cpal = "0.18.2"
+windows = { version = "0.101.0", features = ["Win32_Foundation", "Win32_UI_WindowsAndMessaging"] }
+xcap = { version = "0.11.0", features = ["wgc"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+cpal = { version = "0.18.2", features = ["pipewire", "pulseaudio"] }
+xcb = "1.7.1"
+xcap = "0.11.0"

@@ -437,7 +437,7 @@ export function McpSettingsPanel() {
           {setup && (
             <div className="lsr-mcp-paths">
               <div>Bridge: {setup.bridge_path}</div>
-              <div>Socket: {server?.socket_path ?? setup.socket_path}</div>
+              <div>Endpoint: {server?.socket_path ?? setup.socket_path}</div>
             </div>
           )}
         </div>
@@ -790,10 +790,10 @@ export function McpSettingsPanel() {
           region.
         </p>
         <p className="lsr-settings-note mt-2">
-          Only the signed local <code className="font-mono">lsr-mcp</code> bridge can use a token,
+          Only the bundled local <code className="font-mono">lsr-mcp</code> bridge can use a token,
           and a token is bound to the first bridge or client you approve. Turning MCP off,
           revoking a token, or quitting closes sessions, stops agent-controlled recordings and
-          captures, and removes the local socket. MCP always starts disabled after relaunch.
+          captures, and removes the local endpoint. MCP always starts disabled after relaunch.
         </p>
       </section>
 

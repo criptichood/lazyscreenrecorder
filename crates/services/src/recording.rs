@@ -3,14 +3,11 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 use lsr_media::{
-    CompletedRecording, MediaError, OrphanedRecording, RecordingConfig, RecordingPhase,
-    RecordingTelemetry, StagingManager,
+    ActivePlatformRecording, CompletedRecording, MediaError, OrphanedRecording, RecordingConfig,
+    RecordingPhase, RecordingTelemetry, StagingManager,
 };
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
-
-#[cfg(target_os = "macos")]
-use lsr_media::macos_helper::ActiveMacOsRecording;
 
 #[derive(Debug, Error)]
 pub enum RecordingServiceError {
@@ -72,9 +69,8 @@ pub struct RecordingSnapshot {
     pub generation: Option<u64>,
 }
 
-#[cfg(target_os = "macos")]
 struct ActiveRecording {
-    recording: ActiveMacOsRecording,
+    recording: ActivePlatformRecording,
     origin: RecordingOrigin,
     generation: u64,
 }
@@ -82,7 +78,6 @@ struct ActiveRecording {
 struct RecordingInner {
     start_lock: Mutex<()>,
     next_generation: AtomicU64,
-    #[cfg(target_os = "macos")]
     active: Mutex<Option<ActiveRecording>>,
 }
 
@@ -103,94 +98,59 @@ impl RecordingService {
             inner: Arc::new(RecordingInner {
                 start_lock: Mutex::new(()),
                 next_generation: AtomicU64::new(1),
-                #[cfg(target_os = "macos")]
                 active: Mutex::new(None),
             }),
         }
     }
 
     pub fn is_active(&self) -> bool {
-        #[cfg(target_os = "macos")]
-        {
-            self.inner
-                .active
-                .lock()
-                .map(|guard| guard.is_some())
-                .unwrap_or(false)
-        }
-        #[cfg(not(target_os = "macos"))]
-        {
-            false
-        }
+        self.inner
+            .active
+            .lock()
+            .map(|guard| guard.is_some())
+            .unwrap_or(false)
     }
 
     pub fn origin(&self) -> Option<RecordingOrigin> {
-        #[cfg(target_os = "macos")]
-        {
-            self.inner
-                .active
-                .lock()
-                .ok()
-                .and_then(|guard| guard.as_ref().map(|active| active.origin.clone()))
-        }
-        #[cfg(not(target_os = "macos"))]
-        {
-            None
-        }
+        self.inner
+            .active
+            .lock()
+            .ok()
+            .and_then(|guard| guard.as_ref().map(|active| active.origin.clone()))
     }
 
     pub fn snapshot(&self) -> RecordingSnapshot {
-        #[cfg(target_os = "macos")]
-        {
-            self.inner
-                .active
-                .lock()
-                .ok()
-                .and_then(|guard| {
-                    guard.as_ref().map(|active| {
-                        let telemetry = active.recording.current_telemetry();
-                        RecordingSnapshot {
-                            active: true,
-                            phase: Some(telemetry.phase),
-                            origin: Some(active.origin.clone()),
-                            telemetry: Some(telemetry),
-                            generation: Some(active.generation),
-                        }
-                    })
+        self.inner
+            .active
+            .lock()
+            .ok()
+            .and_then(|guard| {
+                guard.as_ref().map(|active| {
+                    let telemetry = active.recording.current_telemetry();
+                    RecordingSnapshot {
+                        active: true,
+                        phase: Some(telemetry.phase),
+                        origin: Some(active.origin.clone()),
+                        telemetry: Some(telemetry),
+                        generation: Some(active.generation),
+                    }
                 })
-                .unwrap_or(RecordingSnapshot {
-                    active: false,
-                    phase: None,
-                    origin: None,
-                    telemetry: None,
-                    generation: None,
-                })
-        }
-        #[cfg(not(target_os = "macos"))]
-        {
-            RecordingSnapshot {
+            })
+            .unwrap_or(RecordingSnapshot {
                 active: false,
                 phase: None,
                 origin: None,
                 telemetry: None,
                 generation: None,
-            }
-        }
+            })
     }
 
     pub fn current_telemetry(&self) -> Option<RecordingTelemetry> {
-        #[cfg(target_os = "macos")]
-        {
-            self.inner
-                .active
-                .lock()
-                .ok()
-                .and_then(|guard| guard.as_ref().map(|rec| rec.recording.current_telemetry()))
-        }
-        #[cfg(not(target_os = "macos"))]
-        {
-            None
-        }
+        self.inner
+            .active
+            .lock()
+            .ok()
+            .and_then(|guard| guard.as_ref().map(|rec| rec.recording.current_telemetry()))
     }
 
     pub fn start<F, E, G>(
@@ -228,337 +188,256 @@ impl RecordingService {
         E: Fn(String) + Send + 'static,
         G: Fn(f64) + Send + 'static,
     {
-        #[cfg(target_os = "macos")]
-        {
-            let _start_guard = self
-                .inner
-                .start_lock
-                .lock()
-                .map_err(|_| RecordingServiceError::StateUnavailable)?;
-            let mut active = self
-                .inner
-                .active
-                .lock()
-                .map_err(|_| RecordingServiceError::StateUnavailable)?;
-            if active.is_some() {
-                return Err(RecordingServiceError::AlreadyRecording);
-            }
-            let generation = self.inner.next_generation.fetch_add(1, Ordering::SeqCst);
-            let staging = StagingManager::default_dir()?;
-            let weak_inner = Arc::downgrade(&self.inner);
-            let on_error_wrapped = move |message: String| {
-                if let Some(inner) = weak_inner.upgrade() {
-                    if let Ok(mut active) = inner.active.lock() {
-                        if active
-                            .as_ref()
-                            .map(|rec| rec.generation == generation)
-                            .unwrap_or(false)
-                        {
-                            let _ = active.take();
-                        }
+        let _start_guard = self
+            .inner
+            .start_lock
+            .lock()
+            .map_err(|_| RecordingServiceError::StateUnavailable)?;
+        let mut active = self
+            .inner
+            .active
+            .lock()
+            .map_err(|_| RecordingServiceError::StateUnavailable)?;
+        if active.is_some() {
+            return Err(RecordingServiceError::AlreadyRecording);
+        }
+        let generation = self.inner.next_generation.fetch_add(1, Ordering::SeqCst);
+        let staging = StagingManager::default_dir()?;
+        let weak_inner = Arc::downgrade(&self.inner);
+        let on_error_wrapped = move |message: String| {
+            if let Some(inner) = weak_inner.upgrade() {
+                if let Ok(mut active) = inner.active.lock() {
+                    if active
+                        .as_ref()
+                        .map(|rec| rec.generation == generation)
+                        .unwrap_or(false)
+                    {
+                        let _ = active.take();
                     }
                 }
-                on_error(message);
-            };
-            let recording = ActiveMacOsRecording::start(
-                config,
-                &staging,
-                on_telemetry,
-                on_error_wrapped,
-                on_follow,
-            )?;
-            *active = Some(ActiveRecording {
-                recording,
-                origin,
-                generation,
-            });
-            Ok(generation)
-        }
-        #[cfg(not(target_os = "macos"))]
-        {
-            let _ = (config, origin, on_telemetry, on_error, on_follow);
-            Err(RecordingServiceError::StartUnsupported)
-        }
+            }
+            on_error(message);
+        };
+        let recording = ActivePlatformRecording::start(
+            config,
+            &staging,
+            on_telemetry,
+            on_error_wrapped,
+            on_follow,
+        )?;
+        *active = Some(ActiveRecording {
+            recording,
+            origin,
+            generation,
+        });
+        Ok(generation)
     }
 
     pub fn stop(&self) -> Result<CompletedRecording, RecordingServiceError> {
-        #[cfg(target_os = "macos")]
-        {
-            let recording = self
-                .inner
-                .active
-                .lock()
-                .map_err(|_| RecordingServiceError::StateUnavailable)?
-                .take()
-                .ok_or(RecordingServiceError::NotRecording)?;
-            recording
-                .recording
-                .stop()
-                .map_err(RecordingServiceError::Media)
-        }
-        #[cfg(not(target_os = "macos"))]
-        {
-            Err(RecordingServiceError::Unsupported)
-        }
+        let recording = self
+            .inner
+            .active
+            .lock()
+            .map_err(|_| RecordingServiceError::StateUnavailable)?
+            .take()
+            .ok_or(RecordingServiceError::NotRecording)?;
+        recording
+            .recording
+            .stop()
+            .map_err(RecordingServiceError::Media)
     }
 
     pub fn stop_for_origin(
         &self,
         expected: &RecordingOrigin,
     ) -> Result<CompletedRecording, RecordingServiceError> {
-        #[cfg(target_os = "macos")]
-        {
-            let recording = {
-                let mut active = self
-                    .inner
-                    .active
-                    .lock()
-                    .map_err(|_| RecordingServiceError::StateUnavailable)?;
-                match active.as_ref() {
-                    None => return Err(RecordingServiceError::NotRecording),
-                    Some(current) if &current.origin != expected => {
-                        return Err(RecordingServiceError::NotOwned)
-                    }
-                    Some(_) => active.take(),
+        let recording = {
+            let mut active = self
+                .inner
+                .active
+                .lock()
+                .map_err(|_| RecordingServiceError::StateUnavailable)?;
+            match active.as_ref() {
+                None => return Err(RecordingServiceError::NotRecording),
+                Some(current) if &current.origin != expected => {
+                    return Err(RecordingServiceError::NotOwned)
                 }
-            };
-            let recording = recording.ok_or(RecordingServiceError::NotRecording)?;
-            recording
-                .recording
-                .stop()
-                .map_err(RecordingServiceError::Media)
-        }
-        #[cfg(not(target_os = "macos"))]
-        {
-            let _ = expected;
-            Err(RecordingServiceError::Unsupported)
-        }
+                Some(_) => active.take(),
+            }
+        };
+        let recording = recording.ok_or(RecordingServiceError::NotRecording)?;
+        recording
+            .recording
+            .stop()
+            .map_err(RecordingServiceError::Media)
     }
 
     pub fn stop_agent_for_token(
         &self,
         token_id: &str,
     ) -> Result<Option<CompletedRecording>, RecordingServiceError> {
-        #[cfg(target_os = "macos")]
-        {
-            let recording = {
-                let mut active = self
-                    .inner
-                    .active
-                    .lock()
-                    .map_err(|_| RecordingServiceError::StateUnavailable)?;
-                let matches = active
-                    .as_ref()
-                    .map(|current| current.origin.matches_agent(Some(token_id), None))
-                    .unwrap_or(false);
-                if matches {
-                    active.take()
-                } else {
-                    None
-                }
-            };
-            match recording {
-                Some(recording) => recording
-                    .recording
-                    .stop()
-                    .map(Some)
-                    .map_err(RecordingServiceError::Media),
-                None => Ok(None),
+        let recording = {
+            let mut active = self
+                .inner
+                .active
+                .lock()
+                .map_err(|_| RecordingServiceError::StateUnavailable)?;
+            let matches = active
+                .as_ref()
+                .map(|current| current.origin.matches_agent(Some(token_id), None))
+                .unwrap_or(false);
+            if matches {
+                active.take()
+            } else {
+                None
             }
-        }
-        #[cfg(not(target_os = "macos"))]
-        {
-            let _ = token_id;
-            Ok(None)
+        };
+        match recording {
+            Some(recording) => recording
+                .recording
+                .stop()
+                .map(Some)
+                .map_err(RecordingServiceError::Media),
+            None => Ok(None),
         }
     }
 
     pub fn stop_agent_any(&self) -> Result<Option<CompletedRecording>, RecordingServiceError> {
-        #[cfg(target_os = "macos")]
-        {
-            let recording = {
-                let mut active = self
-                    .inner
-                    .active
-                    .lock()
-                    .map_err(|_| RecordingServiceError::StateUnavailable)?;
-                let matches = active
-                    .as_ref()
-                    .map(|current| current.origin.is_agent())
-                    .unwrap_or(false);
-                if matches {
-                    active.take()
-                } else {
-                    None
-                }
-            };
-            match recording {
-                Some(recording) => recording
-                    .recording
-                    .stop()
-                    .map(Some)
-                    .map_err(RecordingServiceError::Media),
-                None => Ok(None),
+        let recording = {
+            let mut active = self
+                .inner
+                .active
+                .lock()
+                .map_err(|_| RecordingServiceError::StateUnavailable)?;
+            let matches = active
+                .as_ref()
+                .map(|current| current.origin.is_agent())
+                .unwrap_or(false);
+            if matches {
+                active.take()
+            } else {
+                None
             }
-        }
-        #[cfg(not(target_os = "macos"))]
-        {
-            Ok(None)
+        };
+        match recording {
+            Some(recording) => recording
+                .recording
+                .stop()
+                .map(Some)
+                .map_err(RecordingServiceError::Media),
+            None => Ok(None),
         }
     }
 
     pub fn is_generation_active(&self, generation: u64) -> bool {
-        #[cfg(target_os = "macos")]
-        {
-            self.inner
-                .active
-                .lock()
-                .map(|active| {
-                    active
-                        .as_ref()
-                        .map(|current| current.generation == generation)
-                        .unwrap_or(false)
-                })
-                .unwrap_or(false)
-        }
-        #[cfg(not(target_os = "macos"))]
-        {
-            let _ = generation;
-            false
-        }
+        self.inner
+            .active
+            .lock()
+            .map(|active| {
+                active
+                    .as_ref()
+                    .map(|current| current.generation == generation)
+                    .unwrap_or(false)
+            })
+            .unwrap_or(false)
     }
 
-    pub fn stop_agent_generation(&self, generation: u64) -> Result<Option<CompletedRecording>, RecordingServiceError> {
-        #[cfg(target_os = "macos")]
-        {
-            let recording = {
-                let mut active = self
-                    .inner
-                    .active
-                    .lock()
-                    .map_err(|_| RecordingServiceError::StateUnavailable)?;
-                let matches = active
-                    .as_ref()
-                    .map(|current| current.generation == generation && current.origin.is_agent())
-                    .unwrap_or(false);
-                if matches {
-                    active.take()
-                } else {
-                    None
-                }
-            };
-            match recording {
-                Some(recording) => recording
-                    .recording
-                    .stop()
-                    .map(Some)
-                    .map_err(RecordingServiceError::Media),
-                None => Ok(None),
+    pub fn stop_agent_generation(
+        &self,
+        generation: u64,
+    ) -> Result<Option<CompletedRecording>, RecordingServiceError> {
+        let recording = {
+            let mut active = self
+                .inner
+                .active
+                .lock()
+                .map_err(|_| RecordingServiceError::StateUnavailable)?;
+            let matches = active
+                .as_ref()
+                .map(|current| current.generation == generation && current.origin.is_agent())
+                .unwrap_or(false);
+            if matches {
+                active.take()
+            } else {
+                None
             }
-        }
-        #[cfg(not(target_os = "macos"))]
-        {
-            let _ = generation;
-            Ok(None)
+        };
+        match recording {
+            Some(recording) => recording
+                .recording
+                .stop()
+                .map(Some)
+                .map_err(RecordingServiceError::Media),
+            None => Ok(None),
         }
     }
 
     pub fn pause(&self) -> Result<(), RecordingServiceError> {
-        #[cfg(target_os = "macos")]
-        {
-            let mut active = self
-                .inner
-                .active
-                .lock()
-                .map_err(|_| RecordingServiceError::StateUnavailable)?;
-            let recording = active
-                .as_mut()
-                .ok_or(RecordingServiceError::NotRecording)?;
-            recording.recording.pause().map_err(RecordingServiceError::Media)
-        }
-        #[cfg(not(target_os = "macos"))]
-        {
-            Err(RecordingServiceError::Unsupported)
-        }
+        let mut active = self
+            .inner
+            .active
+            .lock()
+            .map_err(|_| RecordingServiceError::StateUnavailable)?;
+        let recording = active
+            .as_mut()
+            .ok_or(RecordingServiceError::NotRecording)?;
+        recording.recording.pause().map_err(RecordingServiceError::Media)
     }
 
     pub fn resume(&self) -> Result<(), RecordingServiceError> {
-        #[cfg(target_os = "macos")]
-        {
-            let mut active = self
-                .inner
-                .active
-                .lock()
-                .map_err(|_| RecordingServiceError::StateUnavailable)?;
-            let recording = active
-                .as_mut()
-                .ok_or(RecordingServiceError::NotRecording)?;
-            recording.recording.resume().map_err(RecordingServiceError::Media)
-        }
-        #[cfg(not(target_os = "macos"))]
-        {
-            Err(RecordingServiceError::Unsupported)
-        }
+        let mut active = self
+            .inner
+            .active
+            .lock()
+            .map_err(|_| RecordingServiceError::StateUnavailable)?;
+        let recording = active
+            .as_mut()
+            .ok_or(RecordingServiceError::NotRecording)?;
+        recording
+            .recording
+            .resume()
+            .map_err(RecordingServiceError::Media)
     }
 
     pub fn set_mic_muted(&self, muted: bool) -> Result<(), RecordingServiceError> {
-        #[cfg(target_os = "macos")]
-        {
-            let mut active = self
-                .inner
-                .active
-                .lock()
-                .map_err(|_| RecordingServiceError::StateUnavailable)?;
-            let recording = active
-                .as_mut()
-                .ok_or(RecordingServiceError::NotRecording)?;
-            recording
-                .recording
-                .set_mic_muted(muted)
-                .map_err(RecordingServiceError::Media)
-        }
-        #[cfg(not(target_os = "macos"))]
-        {
-            let _ = muted;
-            Ok(())
-        }
+        let mut active = self
+            .inner
+            .active
+            .lock()
+            .map_err(|_| RecordingServiceError::StateUnavailable)?;
+        let recording = active
+            .as_mut()
+            .ok_or(RecordingServiceError::NotRecording)?;
+        recording
+            .recording
+            .set_mic_muted(muted)
+            .map_err(RecordingServiceError::Media)
     }
 
     pub fn set_mouse_follow_paused(&self, paused: bool) -> Result<(), RecordingServiceError> {
-        #[cfg(target_os = "macos")]
-        {
-            let mut active = self
-                .inner
-                .active
-                .lock()
-                .map_err(|_| RecordingServiceError::StateUnavailable)?;
-            let recording = active
-                .as_mut()
-                .ok_or(RecordingServiceError::NotRecording)?;
-            recording
-                .recording
-                .set_mouse_follow_paused(paused)
-                .map_err(RecordingServiceError::Media)
-        }
-        #[cfg(not(target_os = "macos"))]
-        {
-            let _ = paused;
-            Ok(())
-        }
+        let mut active = self
+            .inner
+            .active
+            .lock()
+            .map_err(|_| RecordingServiceError::StateUnavailable)?;
+        let recording = active
+            .as_mut()
+            .ok_or(RecordingServiceError::NotRecording)?;
+        recording
+            .recording
+            .set_mouse_follow_paused(paused)
+            .map_err(RecordingServiceError::Media)
     }
 
     pub fn shutdown(&self) {
-        #[cfg(target_os = "macos")]
-        {
-            let recording = self
-                .inner
-                .active
-                .lock()
-                .ok()
-                .and_then(|mut active| active.take());
-            if let Some(recording) = recording {
-                let _ = recording.recording.stop();
-            }
+        let recording = self
+            .inner
+            .active
+            .lock()
+            .ok()
+            .and_then(|mut active| active.take());
+        if let Some(recording) = recording {
+            let _ = recording.recording.stop();
         }
     }
 
@@ -609,7 +488,6 @@ mod tests {
         service.shutdown();
     }
 
-    #[cfg(target_os = "macos")]
     #[test]
     fn inactive_service_rejects_lifecycle_calls() {
         let service = RecordingService::new();

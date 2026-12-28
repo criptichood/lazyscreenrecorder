@@ -562,7 +562,7 @@ export function SettingsDialog({
                           {
                             value: "prefer_hardware",
                             label: "Prefer Hardware GPU",
-                            description: "Always pick VideoToolbox, NVENC, or VAAPI",
+                            description: "Prefer hardware H.264 encoders when available",
                           },
                           {
                             value: "software_only",

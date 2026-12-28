@@ -1262,7 +1262,7 @@ export function RecorderPanel({
             <div className="estimate-row !mt-0 !border-t-0 !pt-1">
               <span>Active encoder</span>
               <span className="mono truncate pl-2 text-right">
-                {encoders[0]?.display_name ?? "VideoToolbox HW"}
+                {encoders[0]?.display_name ?? "Hardware H.264"}
               </span>
             </div>
           </section>

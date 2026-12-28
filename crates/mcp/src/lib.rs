@@ -6,11 +6,12 @@ pub mod runtime;
 pub mod server;
 pub mod store;
 pub mod token;
+mod transport;
 
 pub use audit::{AuditEntry, AuditLog};
+pub use transport::LocalStream;
 pub use bridge::run_bridge;
 pub use peer::{evaluate_peer, ApprovedClient, PeerAuthDecision, PeerError, PeerIdentity};
-#[cfg(unix)]
 pub use peer::{PeerVerifier, SystemPeerVerifier};
 pub use protocol::{
     encode_frame, read_frame, validate_request_id, write_frame, CaptureTarget, ClientHello,
@@ -30,6 +31,9 @@ pub use server::{
     MAX_AUDIT_ENTRIES,
 };
 pub use store::{default_runtime_dir, default_socket_path, default_tokens_path, TokenStore};
+pub fn endpoint_display(socket_path: &std::path::Path) -> String {
+    transport::endpoint_display(socket_path)
+}
 pub use token::{
     generate_token, is_valid_token_format, unix_now_secs, AuthenticatedToken, CreateTokenParams,
     CreatedToken, StoredToken, TokenError, TokenMetadata, MAX_LABEL_CHARS, MAX_TTL_SECONDS,

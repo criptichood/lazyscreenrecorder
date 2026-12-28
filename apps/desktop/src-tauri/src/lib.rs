@@ -32,6 +32,7 @@ const MAX_RECENT_CAPTURES: usize = 5;
 const MAX_DROPPED_IMAGE_BYTES: u64 = 50 * 1024 * 1024;
 
 static CAPTURE_SEQ: AtomicU64 = AtomicU64::new(1);
+#[cfg(target_os = "macos")]
 static THUMB_SEQ: AtomicU64 = AtomicU64::new(1);
 
 fn next_capture_id() -> String {
@@ -48,8 +49,7 @@ struct AppState {
     capture_metas: Mutex<VecDeque<CaptureMeta>>,
     capture_pngs: Mutex<HashMap<String, Vec<u8>>>,
     recording: Arc<RecordingService>,
-    #[cfg(target_os = "macos")]
-    mic_monitor: Mutex<Option<lsr_media::macos_helper::ActiveMicMonitor>>,
+    mic_monitor: Mutex<Option<lsr_media::ActivePlatformMicMonitor>>,
     preview_video_path: Mutex<Option<PathBuf>>,
     player_video_path: Mutex<Option<PathBuf>>,
     video_thumbnails: Mutex<HashMap<String, Vec<u8>>>,
@@ -216,13 +216,10 @@ fn trigger_quick_record(app: &AppHandle) -> Result<(), String> {
         return Err(msg);
     }
 
-    #[cfg(target_os = "macos")]
-    {
-        let recording_active = state.recording.is_active();
-        if recording_active {
-            let _ = app.emit("app-toast", "A recording is already in progress.");
-            return Ok(());
-        }
+    let recording_active = state.recording.is_active();
+    if recording_active {
+        let _ = app.emit("app-toast", "A recording is already in progress.");
+        return Ok(());
     }
 
     let _ = app.emit("quick-record-request", ());
@@ -1206,7 +1203,7 @@ fn set_mcp_enabled_impl(
         return Ok(runtime.snapshot());
     }
 
-    #[cfg(unix)]
+    #[cfg(any(unix, windows))]
     {
         let already_running = {
             let guard = state.mcp_server.lock().map_err(|e| e.to_string())?;
@@ -1224,9 +1221,7 @@ fn set_mcp_enabled_impl(
             runtime.set_enabled(true).map_err(|e| e.to_string())?;
         }
         let socket_path = lsr_mcp::default_socket_path().map_err(|e| e.to_string())?;
-        let expected_bridge = std::env::current_exe()
-            .ok()
-            .and_then(|exe| exe.parent().map(|dir| dir.join("lsr-mcp")))
+        let expected_bridge = mcp_bridge_path()
             .ok_or_else(|| "Could not resolve the bundled MCP bridge path.".to_string())?;
         let executor = Arc::new(mcp_control::DesktopToolExecutor::new(
             Arc::clone(&state.capture),
@@ -1273,7 +1268,7 @@ fn set_mcp_enabled_impl(
         Ok(snapshot)
     }
 
-    #[cfg(not(unix))]
+    #[cfg(not(any(unix, windows)))]
     {
         let _ = (app, state);
         Err("Local MCP control server is not supported on this platform yet.".into())
@@ -1291,6 +1286,17 @@ fn set_mcp_enabled(
     result
 }
 
+fn mcp_bridge_path() -> Option<PathBuf> {
+    let name = if cfg!(target_os = "windows") {
+        "lsr-mcp.exe"
+    } else {
+        "lsr-mcp"
+    };
+    std::env::current_exe()
+        .ok()
+        .and_then(|exe| exe.parent().map(|dir| dir.join(name)))
+}
+
 #[derive(Serialize)]
 struct McpSetupInfo {
     bridge_path: String,
@@ -1300,14 +1306,12 @@ struct McpSetupInfo {
 
 #[tauri::command]
 fn get_mcp_setup_info(_app: AppHandle) -> Result<McpSetupInfo, String> {
-    let bridge_path = std::env::current_exe()
-        .ok()
-        .and_then(|exe| exe.parent().map(|dir| dir.join("lsr-mcp")))
+    let bridge_path = mcp_bridge_path()
         .ok_or_else(|| "Could not resolve the bundled MCP bridge path.".to_string())?;
     let socket_path = lsr_mcp::default_socket_path().map_err(|e| e.to_string())?;
     Ok(McpSetupInfo {
         bridge_path: bridge_path.display().to_string(),
-        socket_path: socket_path.display().to_string(),
+        socket_path: lsr_mcp::endpoint_display(&socket_path),
         app_version: lsr_core::APP_VERSION.to_string(),
     })
 }
@@ -1654,73 +1658,57 @@ fn start_recording(
         return Err("Screen Recording permission is required before recording.".into());
     }
 
-    #[cfg(target_os = "macos")]
-    {
-        // Stop pre-record mic monitor so the recording session owns the microphone cleanly
-        if let Ok(mut mon) = state.mic_monitor.lock() {
-            if let Some(m) = mon.take() {
-                m.stop();
-            }
+    if let Ok(mut mon) = state.mic_monitor.lock() {
+        if let Some(m) = mon.take() {
+            m.stop();
         }
-        let app_for_events = app.clone();
-        let app_for_errors = app.clone();
-        let app_for_follow = app.clone();
-        state
-            .recording
-            .start(
-                &config,
-                move |telemetry| {
-                    let _ = app_for_events.emit("recording-telemetry", &telemetry);
-                },
-                move |err_msg| {
-                    close_pill_window(&app_for_errors);
-                    close_guide_window(&app_for_errors);
-                    focus_main_window(&app_for_errors);
-                    let _ = app_for_errors.emit("recording-failed", &err_msg);
-                },
-                move |offset_ratio| {
-                    let _ = app_for_follow.emit("guide-follow-offset", offset_ratio);
-                },
-            )
-            .map_err(|e| e.to_string())?;
+    }
+    let app_for_events = app.clone();
+    let app_for_errors = app.clone();
+    let app_for_follow = app.clone();
+    state
+        .recording
+        .start(
+            &config,
+            move |telemetry| {
+                let _ = app_for_events.emit("recording-telemetry", &telemetry);
+            },
+            move |err_msg| {
+                close_pill_window(&app_for_errors);
+                close_guide_window(&app_for_errors);
+                focus_main_window(&app_for_errors);
+                let _ = app_for_errors.emit("recording-failed", &err_msg);
+            },
+            move |offset_ratio| {
+                let _ = app_for_follow.emit("guide-follow-offset", offset_ratio);
+            },
+        )
+        .map_err(|e| e.to_string())?;
 
-        // Minimize (not hide!) main Studio window during recording so the user can always
-        // click the Dock icon or pill button to bring the app back up at any time.
-        let should_minimize = state
-            .settings
-            .lock()
-            .map(|s| s.hide_main_window_on_record)
-            .unwrap_or(true);
-        if should_minimize {
-            if let Some(main) = app.get_webview_window("main") {
-                let _ = main.minimize();
-            }
+    let should_minimize = state
+        .settings
+        .lock()
+        .map(|s| s.hide_main_window_on_record)
+        .unwrap_or(true);
+    if should_minimize {
+        if let Some(main) = app.get_webview_window("main") {
+            let _ = main.minimize();
         }
-
-        let displays = state.capture.list_displays().unwrap_or_default();
-        let (pill_x, pill_y) =
-            recording_pill_position(&displays, config.display_id, config.crop_rect);
-        open_pill_window(&app, pill_x, pill_y);
-        let _ = app.emit("recording-started", ());
-        Ok(())
     }
 
-    #[cfg(not(target_os = "macos"))]
-    {
-        let _ = (app, config);
-        Err("Screen recording is not implemented on this OS yet.".into())
-    }
+    let displays = state.capture.list_displays().unwrap_or_default();
+    let (pill_x, pill_y) =
+        recording_pill_position(&displays, config.display_id, config.crop_rect);
+    open_pill_window(&app, pill_x, pill_y);
+    let _ = app.emit("recording-started", ());
+    Ok(())
 }
 
 #[tauri::command]
 fn pause_recording(state: State<'_, AppState>) -> Result<(), String> {
-    #[cfg(target_os = "macos")]
-    {
-        // Stop pre-record mic monitor so the recording session owns the microphone cleanly
-        if let Ok(mut mon) = state.mic_monitor.lock() {
-            if let Some(m) = mon.take() {
-                m.stop();
-            }
+    if let Ok(mut mon) = state.mic_monitor.lock() {
+        if let Some(m) = mon.take() {
+            m.stop();
         }
     }
     state.recording.pause().map_err(|e| e.to_string())
@@ -1728,13 +1716,9 @@ fn pause_recording(state: State<'_, AppState>) -> Result<(), String> {
 
 #[tauri::command]
 fn resume_recording(state: State<'_, AppState>) -> Result<(), String> {
-    #[cfg(target_os = "macos")]
-    {
-        // Stop pre-record mic monitor so the recording session owns the microphone cleanly
-        if let Ok(mut mon) = state.mic_monitor.lock() {
-            if let Some(m) = mon.take() {
-                m.stop();
-            }
+    if let Ok(mut mon) = state.mic_monitor.lock() {
+        if let Some(m) = mon.take() {
+            m.stop();
         }
     }
     state.recording.resume().map_err(|e| e.to_string())
@@ -1763,69 +1747,44 @@ fn start_mic_monitor(
     device_id: Option<String>,
     gain: Option<f64>,
 ) -> Result<(), String> {
-    #[cfg(target_os = "macos")]
-    {
-        // Do not overlap with an active recording
-        if state.recording.is_active() {
-            return Ok(());
-        }
-        let mut guard = state.mic_monitor.lock().map_err(|e| e.to_string())?;
-        if let Some(old) = guard.take() {
-            old.stop();
-        }
-        let app_ev = app.clone();
-        let mon = lsr_media::macos_helper::ActiveMicMonitor::start(
-            device_id.as_deref(),
-            gain.unwrap_or(1.0),
-            move |sample| {
-                let _ = app_ev.emit("mic-monitor-level", &sample);
-            },
-        )
-        .map_err(|e| e.to_string())?;
-        *guard = Some(mon);
-        Ok(())
+    if state.recording.is_active() {
+        return Ok(());
     }
-    #[cfg(not(target_os = "macos"))]
-    {
-        let _ = (app, state, device_id, gain);
-        Ok(())
+    let mut guard = state.mic_monitor.lock().map_err(|e| e.to_string())?;
+    if let Some(old) = guard.take() {
+        old.stop();
     }
+    let app_ev = app.clone();
+    let mon = lsr_media::ActivePlatformMicMonitor::start(
+        device_id.as_deref(),
+        gain.unwrap_or(1.0),
+        move |sample| {
+            let _ = app_ev.emit("mic-monitor-level", &sample);
+        },
+    )
+    .map_err(|e| e.to_string())?;
+    *guard = Some(mon);
+    Ok(())
 }
 
 #[tauri::command]
 fn update_mic_monitor_gain(state: State<'_, AppState>, gain: f64) -> Result<(), String> {
-    #[cfg(target_os = "macos")]
-    {
-        if let Ok(mut guard) = state.mic_monitor.lock() {
-            if let Some(mon) = guard.as_mut() {
-                let _ = mon.set_gain(gain);
-            }
+    if let Ok(mut guard) = state.mic_monitor.lock() {
+        if let Some(mon) = guard.as_mut() {
+            let _ = mon.set_gain(gain);
         }
-        Ok(())
     }
-    #[cfg(not(target_os = "macos"))]
-    {
-        let _ = (state, gain);
-        Ok(())
-    }
+    Ok(())
 }
 
 #[tauri::command]
 fn stop_mic_monitor(state: State<'_, AppState>) -> Result<(), String> {
-    #[cfg(target_os = "macos")]
-    {
-        if let Ok(mut guard) = state.mic_monitor.lock() {
-            if let Some(old) = guard.take() {
-                old.stop();
-            }
+    if let Ok(mut guard) = state.mic_monitor.lock() {
+        if let Some(old) = guard.take() {
+            old.stop();
         }
-        Ok(())
     }
-    #[cfg(not(target_os = "macos"))]
-    {
-        let _ = state;
-        Ok(())
-    }
+    Ok(())
 }
 
 #[tauri::command]
@@ -1835,43 +1794,35 @@ fn show_main_window(app: AppHandle) -> Result<(), String> {
 }
 
 async fn stop_recording_impl(app: &AppHandle) -> Result<CompletedRecording, String> {
-    #[cfg(target_os = "macos")]
-    {
-        let state = app.state::<AppState>();
-        if !state.recording.is_active() {
-            return Err("No active recording".into());
+    let state = app.state::<AppState>();
+    if !state.recording.is_active() {
+        return Err("No active recording".into());
+    }
+    let _ = app.emit("recording-finalizing", ());
+    let recorder = state.recording.clone();
+    let stop_res = tauri::async_runtime::spawn_blocking(move || recorder.stop())
+        .await
+        .map_err(|e| format!("Stop task failed: {e}"));
+
+    close_pill_window(app);
+    close_guide_window(app);
+    focus_main_window(app);
+
+    let completed = match stop_res {
+        Ok(Ok(c)) => c,
+        Ok(Err(e)) => {
+            let msg = e.to_string();
+            let _ = app.emit("recording-failed", &msg);
+            return Err(msg);
         }
-        let _ = app.emit("recording-finalizing", ());
-        let recorder = state.recording.clone();
-        let stop_res = tauri::async_runtime::spawn_blocking(move || recorder.stop())
-            .await
-            .map_err(|e| format!("Stop task failed: {e}"));
-
-        close_pill_window(app);
-        close_guide_window(app);
-        focus_main_window(app);
-
-        let completed = match stop_res {
-            Ok(Ok(c)) => c,
-            Ok(Err(e)) => {
-                let msg = e.to_string();
-                let _ = app.emit("recording-failed", &msg);
-                return Err(msg);
-            }
-            Err(msg) => {
-                let _ = app.emit("recording-failed", &msg);
-                return Err(msg);
-            }
-        };
-        record_preview_path(app, &completed.video_path);
-        let _ = app.emit("recording-completed", &completed);
-        Ok(completed)
-    }
-    #[cfg(not(target_os = "macos"))]
-    {
-        let _ = app;
-        Err("Not supported on this OS yet".into())
-    }
+        Err(msg) => {
+            let _ = app.emit("recording-failed", &msg);
+            return Err(msg);
+        }
+    };
+    record_preview_path(app, &completed.video_path);
+    let _ = app.emit("recording-completed", &completed);
+    Ok(completed)
 }
 
 #[tauri::command]
@@ -2127,8 +2078,8 @@ fn generate_video_thumbnail_png(path: &Path) -> Result<Vec<u8>, String> {
 }
 
 #[cfg(not(target_os = "macos"))]
-fn generate_video_thumbnail_png(_path: &Path) -> Result<Vec<u8>, String> {
-    Err("Video thumbnails are only supported on macOS".into())
+fn generate_video_thumbnail_png(path: &Path) -> Result<Vec<u8>, String> {
+    lsr_media::generate_video_thumbnail_png(path).map_err(|err| err.to_string())
 }
 
 #[tauri::command]
@@ -2886,7 +2837,6 @@ pub fn run() {
         capture_metas: Mutex::new(VecDeque::new()),
         capture_pngs: Mutex::new(HashMap::new()),
         recording: Arc::new(RecordingService::new()),
-        #[cfg(target_os = "macos")]
         mic_monitor: Mutex::new(None),
         preview_video_path: Mutex::new(None),
         player_video_path: Mutex::new(None),
@@ -3289,15 +3239,12 @@ pub fn run() {
                 if let Some(handle) = mcp_handle {
                     handle.stop();
                 }
-                #[cfg(target_os = "macos")]
-                {
-                    if let Ok(mut g) = state.mic_monitor.lock() {
-                        if let Some(m) = g.take() {
-                            m.stop();
-                        }
+                if let Ok(mut g) = state.mic_monitor.lock() {
+                    if let Some(m) = g.take() {
+                        m.stop();
                     }
-                    state.recording.shutdown();
                 }
+                state.recording.shutdown();
                 let _ = app_handle;
             }
         });

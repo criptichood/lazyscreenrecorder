@@ -129,6 +129,11 @@ fn read_token_file(path: &Path) -> Result<SecretToken, BridgeError> {
             ));
         }
     }
+    if crate::transport::verify_private_path_owner(path).is_err() {
+        return Err(BridgeError::TokenFile(
+            "token file is not owned by the current user".into(),
+        ));
+    }
     let mut content = std::fs::read_to_string(path)
         .map_err(|_| BridgeError::TokenFile("token file could not be read".into()))?;
     let result = {
@@ -172,24 +177,21 @@ fn resolve_token_from_env() -> Result<SecretToken, BridgeError> {
     )
 }
 
-#[cfg(unix)]
-struct UnixTransport {
-    stream: std::os::unix::net::UnixStream,
+struct LocalTransport {
+    stream: crate::transport::LocalStream,
     next_request_id: u64,
     scopes: TokenScopes,
 }
 
-#[cfg(unix)]
-impl UnixTransport {
+impl LocalTransport {
     fn connect(
         socket_path: &Path,
         token: &SecretToken,
     ) -> Result<Self, BridgeError> {
-        use std::os::unix::net::UnixStream;
         use std::time::Duration;
 
         let mut stream =
-            UnixStream::connect(socket_path).map_err(|_| BridgeError::Unavailable)?;
+            crate::transport::connect_stream(socket_path).map_err(|_| BridgeError::Unavailable)?;
         stream.set_write_timeout(Some(Duration::from_secs(10)))?;
         stream.set_read_timeout(Some(Duration::from_secs(75)))?;
 
@@ -250,8 +252,7 @@ impl UnixTransport {
     }
 }
 
-#[cfg(unix)]
-impl ToolTransport for UnixTransport {
+impl ToolTransport for LocalTransport {
     fn scopes(&self) -> TokenScopes {
         self.scopes
     }
@@ -907,26 +908,18 @@ fn run_bridge_inner() -> Result<ServeOutcome, BridgeError> {
     let token = resolve_token_from_env()?;
     let socket_path = default_socket_path()
         .map_err(|err| BridgeError::Protocol(err.to_string()))?;
-    #[cfg(unix)]
-    {
-        let mut transport = UnixTransport::connect(&socket_path, &token)?;
-        drop(token);
-        let stdin = io::stdin();
-        let stdout = io::stdout();
-        let input = stdin.lock();
-        let mut output = stdout.lock();
-        Ok(serve_mcp_stdio(
-            input,
-            &mut output,
-            &mut transport,
-            env!("CARGO_PKG_VERSION"),
-        )?)
-    }
-    #[cfg(not(unix))]
-    {
-        let _ = (token, socket_path);
-        Err(BridgeError::UnsupportedPlatform)
-    }
+    let mut transport = LocalTransport::connect(&socket_path, &token)?;
+    drop(token);
+    let stdin = io::stdin();
+    let stdout = io::stdout();
+    let input = stdin.lock();
+    let mut output = stdout.lock();
+    Ok(serve_mcp_stdio(
+        input,
+        &mut output,
+        &mut transport,
+        env!("CARGO_PKG_VERSION"),
+    )?)
 }
 
 pub fn run_bridge() -> i32 {
@@ -1270,7 +1263,6 @@ mod tests {
         use crate::runtime::McpRuntime;
         use crate::server::{ControlServer, ServerConfig, ToolCallContext, ToolExecutionError, ToolExecutor};
         use crate::token::CreateTokenParams;
-        use std::os::unix::net::UnixStream;
         use std::sync::atomic::{AtomicU64, Ordering};
         use std::sync::{Arc, Mutex};
 
@@ -1279,7 +1271,7 @@ mod tests {
             peer: PeerIdentity,
         }
         impl PeerVerifier for TestVerifier {
-            fn verify(&self, _stream: &UnixStream) -> Result<PeerIdentity, PeerError> {
+            fn verify(&self, _stream: &crate::transport::LocalStream) -> Result<PeerIdentity, PeerError> {
                 Ok(self.peer.clone())
             }
         }
@@ -1342,7 +1334,7 @@ mod tests {
         )
         .unwrap();
         let token = SecretToken::new(created.token);
-        let mut transport = UnixTransport::connect(&socket, &token).unwrap();
+        let mut transport = LocalTransport::connect(&socket, &token).unwrap();
         let input = concat!(
             "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2025-06-18\"}}\n",
             "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/call\",\"params\":{\"name\":\"get_status\",\"arguments\":{}}}\n"
