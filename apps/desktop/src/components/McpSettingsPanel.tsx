@@ -397,7 +397,7 @@ export function McpSettingsPanel() {
                 </span>
               )}
             </div>
-            <span className="font-mono text-[9px] text-[var(--muted)]">
+            <span className="font-mono text-[11.5px] text-[var(--muted)]">
               {server?.active_sessions ?? 0} active session
               {(server?.active_sessions ?? 0) === 1 ? "" : "s"}
             </span>
@@ -447,7 +447,7 @@ export function McpSettingsPanel() {
         <section className="lsr-mcp-reveal">
           <div className="flex items-start justify-between gap-3">
             <div className="min-w-0">
-              <div className="flex items-center gap-1.5 text-[11px] font-semibold text-amber-200">
+              <div className="flex items-center gap-1.5 text-[13px] font-semibold text-amber-200">
                 <KeyRound className="h-3.5 w-3.5" />
                 Copy this token now. It will not be shown again
               </div>
@@ -510,7 +510,7 @@ export function McpSettingsPanel() {
       {createOpen && (
         <section className="lsr-settings-card">
           <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-1.5 text-[11px] font-semibold">
+            <div className="flex items-center gap-1.5 text-[13px] font-semibold">
               <Plus className="h-3.5 w-3.5 text-rose-300" />
               Create MCP token
             </div>
@@ -749,7 +749,7 @@ export function McpSettingsPanel() {
         </div>
         <div className="lsr-audit-list">
           {audit.length === 0 ? (
-            <div className="px-3 py-5 text-center text-[10px] text-[var(--muted)]">
+            <div className="px-3 py-5 text-center text-[12.5px] text-[var(--muted)]">
               No MCP activity recorded yet.
             </div>
           ) : (

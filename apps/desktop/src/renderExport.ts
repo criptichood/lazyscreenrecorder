@@ -230,7 +230,7 @@ export function drawAnnotationObjects(
       }
       case "text": {
         ctx.save();
-        ctx.font = `600 ${ann.fontSize}px -apple-system, BlinkMacSystemFont, "SF Pro Text", sans-serif`;
+        ctx.font = `600 ${ann.fontSize}px "Inter Variable", "Inter", -apple-system, BlinkMacSystemFont, "SF Pro Text", sans-serif`;
         const metrics = ctx.measureText(ann.text);
         const padX = 8;
         const padY = 6;
@@ -255,7 +255,7 @@ export function drawAnnotationObjects(
         ctx.strokeStyle = "#ffffff";
         ctx.stroke();
         ctx.fillStyle = "#ffffff";
-        ctx.font = `700 ${Math.round(ann.radius * 1.1)}px -apple-system, BlinkMacSystemFont, sans-serif`;
+        ctx.font = `700 ${Math.round(ann.radius * 1.1)}px "Inter Variable", "Inter", -apple-system, BlinkMacSystemFont, sans-serif`;
         ctx.textAlign = "center";
         ctx.textBaseline = "middle";
         ctx.fillText(String(ann.step), ann.at.x, ann.at.y + 1);

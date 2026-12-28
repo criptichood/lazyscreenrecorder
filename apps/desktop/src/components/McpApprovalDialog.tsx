@@ -120,7 +120,7 @@ export function McpApprovalDialog({ onToast }: McpApprovalDialogProps) {
             <div className="lsr-approval-block">
               <div className="lsr-approval-block-label">Connecting bridge</div>
               <div className="mono-line">{current.peer.bridge_path}</div>
-              <div className="mt-1 text-[10px] text-[var(--muted)]">
+              <div className="mt-1 text-[12.5px] text-[var(--muted)]">
                 Identifier:{" "}
                 <span className="font-mono text-[#e7e9ef]">
                   {current.peer.bridge_identifier ?? "Unknown"}
@@ -136,7 +136,7 @@ export function McpApprovalDialog({ onToast }: McpApprovalDialogProps) {
               <div className="lsr-approval-block-value">
                 {current.peer.parent_name ?? "Unknown process"}
               </div>
-              <div className="mt-1 text-[10px] text-[var(--muted)]">
+              <div className="mt-1 text-[12.5px] text-[var(--muted)]">
                 Identifier:{" "}
                 <span className="font-mono text-[#e7e9ef]">
                   {current.peer.parent_identifier ?? "Unknown"}

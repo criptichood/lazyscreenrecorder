@@ -123,7 +123,7 @@ export function RecordingPillView() {
         {agentControlled && (
           <span
             title="Recording controlled by an approved MCP agent session"
-            className="pointer-events-none rounded bg-amber-500/20 px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wide text-amber-300"
+            className="pointer-events-none rounded bg-amber-500/20 px-1.5 py-0.5 text-[11.5px] font-semibold uppercase tracking-wide text-amber-300"
           >
             Agent
           </span>

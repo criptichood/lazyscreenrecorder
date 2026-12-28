@@ -953,7 +953,7 @@ export function RecorderPanel({
 
             <div className="lsr-inspector-actions">
               <div>
-                <strong className="block text-[10.5px] font-semibold text-[#e7e9ef]">
+                <strong className="block text-[12.5px] font-semibold text-[#e7e9ef]">
                   Recording area
                 </strong>
                 <span className="lsr-inspector-muted">

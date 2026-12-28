@@ -7,7 +7,7 @@
   --surface-stage: #0a0c11;
   --border-subtle: rgba(255, 255, 255, 0.085);
   --text-primary: #f5f6f8;
-  --text-muted: #9298a8;
+  --text-muted: #a9b0c2;
   --accent: #fb5a74;
   --accent-light: #fb5a74;
   --accent-dark: #fb5a74;
@@ -22,7 +22,9 @@ body,
   padding: 0;
   background-color: transparent;
   color: var(--text-primary);
-  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", system-ui, sans-serif;
+  font-family: "Inter Variable", "Inter", -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", sans-serif;
+  font-optical-sizing: auto;
+  font-weight: 450;
   -webkit-font-smoothing: antialiased;
 }
 
@@ -211,7 +213,7 @@ dialog::backdrop {
   justify-content: center;
   gap: 4px;
   color: var(--muted);
-  font-size: 10px;
+  font-size: 12.5px;
   font-weight: 600;
   letter-spacing: 0.01em;
   transition:
@@ -261,7 +263,7 @@ dialog::backdrop {
   align-items: center;
   justify-content: center;
   gap: 3px;
-  font-size: 9px;
+  font-size: 11.5px;
   font-weight: 600;
   transition: background 0.2s ease, color 0.2s ease;
 }
@@ -323,7 +325,7 @@ dialog::backdrop {
 }
 
 .lsr-studio .topbar-kicker {
-  font-size: 9px;
+  font-size: 11.5px;
   font-weight: 700;
   letter-spacing: 0.15em;
   color: var(--subtle);
@@ -337,13 +339,13 @@ dialog::backdrop {
 }
 
 .lsr-studio .topbar-title-line h1 {
-  font-size: 19px;
+  font-size: 21px;
   font-weight: 650;
   letter-spacing: -0.03em;
 }
 
 .lsr-studio .topbar-subtitle {
-  font-size: 11.5px;
+  font-size: 13.5px;
   color: var(--muted);
   white-space: nowrap;
   overflow: hidden;
@@ -367,7 +369,7 @@ dialog::backdrop {
   align-items: center;
   gap: 6px;
   color: var(--muted);
-  font-size: 10.5px;
+  font-size: 12.5px;
   font-weight: 550;
 }
 
@@ -414,7 +416,7 @@ dialog::backdrop {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  font-size: 9px;
+  font-size: 11.5px;
   font-weight: 700;
   letter-spacing: 0.14em;
   text-transform: uppercase;
@@ -442,7 +444,7 @@ dialog::backdrop {
   align-items: center;
   justify-content: center;
   gap: 7px;
-  font-size: 11.5px;
+  font-size: 13.5px;
   font-weight: 600;
   white-space: nowrap;
   transition:
@@ -500,14 +502,14 @@ dialog::backdrop {
   height: 32px;
   padding: 0 11px;
   border-radius: 11px;
-  font-size: 10.5px;
+  font-size: 12.5px;
 }
 
 .lsr-studio .button-compact {
   height: 34px;
   padding: 0 12px;
   border-radius: 12px;
-  font-size: 11px;
+  font-size: 13px;
 }
 
 .lsr-studio .button-full {
@@ -523,7 +525,7 @@ dialog::backdrop {
   border: 1px solid rgba(255, 255, 255, 0.13);
   background: rgba(0, 0, 0, 0.18);
   font-family: var(--mono);
-  font-size: 9px;
+  font-size: 11.5px;
   font-weight: 500;
   color: rgba(255, 255, 255, 0.68);
   display: inline-flex;
@@ -558,7 +560,7 @@ dialog::backdrop {
   align-items: center;
   gap: 3px;
   color: #ff8b9d;
-  font-size: 10.5px;
+  font-size: 12.5px;
   font-weight: 600;
   white-space: nowrap;
   transition: color 0.18s ease;
@@ -582,7 +584,7 @@ dialog::backdrop {
 
 .lsr-studio .card-head h2 {
   margin-top: 3px;
-  font-size: 14px;
+  font-size: 16px;
   font-weight: 620;
   letter-spacing: -0.015em;
 }
@@ -594,7 +596,7 @@ dialog::backdrop {
   border: 1px solid rgba(255, 255, 255, 0.09);
   background: rgba(255, 255, 255, 0.05);
   font-family: var(--mono);
-  font-size: 8.5px;
+  font-size: 11px;
   font-weight: 600;
   color: var(--muted);
   display: inline-flex;
@@ -698,7 +700,7 @@ dialog::backdrop {
 .lsr-studio .hero-description {
   margin-top: 12px;
   max-width: 405px;
-  font-size: 12.5px;
+  font-size: 14.5px;
   line-height: 1.58;
   color: var(--muted);
 }
@@ -707,7 +709,7 @@ dialog::backdrop {
   position: relative;
   z-index: 1;
   margin-top: 22px;
-  max-width: 486px;
+  max-width: 560px;
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 9px;
@@ -777,13 +779,13 @@ dialog::backdrop {
 }
 
 .lsr-studio .action-copy strong {
-  font-size: 11.5px;
+  font-size: 13.5px;
   font-weight: 620;
   letter-spacing: -0.01em;
 }
 
 .lsr-studio .action-copy small {
-  font-size: 9.8px;
+  font-size: 12px;
   line-height: 1.35;
   color: var(--muted);
   white-space: nowrap;
@@ -796,7 +798,7 @@ dialog::backdrop {
   flex-shrink: 0;
   height: 18px;
   padding: 0 4px;
-  font-size: 8px;
+  font-size: 11px;
 }
 
 .lsr-studio .action-tile.is-compact {
@@ -906,7 +908,7 @@ dialog::backdrop {
   border: 1px solid rgba(251, 90, 116, 0.28);
   background: rgba(251, 90, 116, 0.16);
   color: #ffb0bd;
-  font-size: 8.5px;
+  font-size: 11px;
   font-weight: 700;
   display: inline-flex;
   align-items: center;
@@ -960,12 +962,12 @@ dialog::backdrop {
 }
 
 .lsr-studio .clip-meta strong {
-  font-size: 11.5px;
+  font-size: 13.5px;
   font-weight: 620;
 }
 
 .lsr-studio .clip-meta span:not(.quality-dot) {
-  font-size: 9.5px;
+  font-size: 12px;
   color: var(--muted);
   font-family: var(--mono);
 }
@@ -1041,12 +1043,12 @@ dialog::backdrop {
 }
 
 .lsr-studio .queue-copy strong {
-  font-size: 10.5px;
+  font-size: 12.5px;
   font-weight: 600;
 }
 
 .lsr-studio .queue-copy small {
-  font-size: 9px;
+  font-size: 11.5px;
   color: var(--muted);
   font-family: var(--mono);
 }
@@ -1116,7 +1118,7 @@ dialog::backdrop {
 }
 
 .lsr-studio .snip-info strong {
-  font-size: 10.5px;
+  font-size: 12.5px;
   font-weight: 600;
   white-space: nowrap;
   overflow: hidden;
@@ -1124,7 +1126,7 @@ dialog::backdrop {
 }
 
 .lsr-studio .snip-info small {
-  font-size: 9px;
+  font-size: 11.5px;
   color: var(--muted);
   font-family: var(--mono);
 }
@@ -1170,7 +1172,7 @@ dialog::backdrop {
 }
 
 .lsr-studio .saved-copy strong {
-  font-size: 10px;
+  font-size: 12.5px;
   font-weight: 600;
   white-space: nowrap;
   overflow: hidden;
@@ -1178,7 +1180,7 @@ dialog::backdrop {
 }
 
 .lsr-studio .saved-copy small {
-  font-size: 9px;
+  font-size: 11.5px;
   color: var(--muted);
   font-family: var(--mono);
 }
@@ -1520,12 +1522,12 @@ dialog::backdrop {
 }
 
 .lsr-studio .document-copy strong {
-  font-size: 11px;
+  font-size: 13px;
   font-weight: 610;
 }
 
 .lsr-studio .document-copy small {
-  font-size: 9px;
+  font-size: 11.5px;
   color: var(--muted);
   font-family: var(--mono);
 }
@@ -1586,7 +1588,7 @@ dialog::backdrop {
   border: 2px solid #0b0d13;
   background: linear-gradient(180deg, #ff6b82, #e11d48);
   color: #fff;
-  font-size: 10px;
+  font-size: 12.5px;
   font-weight: 700;
   display: grid;
   place-items: center;
@@ -1645,7 +1647,7 @@ dialog::backdrop {
   background: rgba(12, 14, 20, 0.9);
   border: 1px solid rgba(255, 255, 255, 0.14);
   color: #ffc0ca;
-  font-size: 8.5px;
+  font-size: 11px;
   font-weight: 600;
   white-space: nowrap;
   display: inline-flex;
@@ -1706,7 +1708,7 @@ dialog::backdrop {
   border: 1px solid rgba(255, 255, 255, 0.12);
   background: rgba(10, 12, 18, 0.94);
   color: #f4f5f8;
-  font-size: 9.5px;
+  font-size: 12px;
   font-weight: 600;
   white-space: nowrap;
   opacity: 0;
@@ -1746,7 +1748,7 @@ dialog::backdrop {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  font-size: 10.5px;
+  font-size: 12.5px;
   color: #ffc0ca;
 }
 
@@ -1820,7 +1822,7 @@ dialog::backdrop {
 
 .lsr-studio .stroke-value {
   font-family: var(--mono);
-  font-size: 9.5px;
+  font-size: 12px;
   color: var(--muted);
 }
 
@@ -1838,7 +1840,7 @@ dialog::backdrop {
 }
 
 .lsr-studio .shelf-label {
-  font-size: 9px;
+  font-size: 11.5px;
   font-weight: 700;
   letter-spacing: 0.12em;
   text-transform: uppercase;
@@ -1878,7 +1880,7 @@ dialog::backdrop {
   gap: 4px;
   color: #d5d9e3;
   font-family: var(--mono);
-  font-size: 9.5px;
+  font-size: 12px;
 }
 
 .lsr-studio .zoom-pill button {
@@ -1890,7 +1892,7 @@ dialog::backdrop {
   place-items: center;
   color: var(--muted);
   font-family: var(--font);
-  font-size: 10px;
+  font-size: 12.5px;
   font-weight: 600;
   transition: background 0.18s ease, color 0.18s ease;
 }
@@ -1953,7 +1955,7 @@ dialog::backdrop {
 
 .lsr-studio .record-header h2 {
   margin-top: 3px;
-  font-size: 17px;
+  font-size: 19px;
   font-weight: 640;
   letter-spacing: -0.025em;
 }
@@ -1974,7 +1976,7 @@ dialog::backdrop {
   padding: 0 10px;
   border-radius: 9px;
   color: var(--muted);
-  font-size: 10px;
+  font-size: 12.5px;
   font-weight: 600;
   white-space: nowrap;
   transition: color 0.18s ease, background 0.18s ease, box-shadow 0.18s ease;
@@ -1993,7 +1995,7 @@ dialog::backdrop {
 .lsr-studio .segmented-small button {
   height: 25px;
   padding: 0 9px;
-  font-size: 9.5px;
+  font-size: 12px;
 }
 
 .lsr-studio .record-preview {
@@ -2087,7 +2089,7 @@ dialog::backdrop {
   background: rgba(10, 12, 18, 0.74);
   backdrop-filter: blur(10px);
   color: #d9dde6;
-  font-size: 8.5px;
+  font-size: 11px;
   font-weight: 600;
   display: inline-flex;
   align-items: center;
@@ -2133,7 +2135,7 @@ dialog::backdrop {
   border-radius: 6px;
   background: rgba(251, 90, 116, 0.9);
   color: #fff;
-  font-size: 8px;
+  font-size: 11px;
   font-weight: 700;
   display: inline-flex;
   align-items: center;
@@ -2217,13 +2219,13 @@ dialog::backdrop {
   align-items: center;
   justify-content: space-between;
   gap: 6px;
-  font-size: 8.5px;
+  font-size: 11px;
   color: var(--subtle);
 }
 
 .lsr-studio .audio-labels .mono {
   color: #b8bfce;
-  font-size: 8.5px;
+  font-size: 11px;
 }
 
 .lsr-studio .level-meter {
@@ -2260,7 +2262,7 @@ dialog::backdrop {
   align-items: center;
   gap: 8px;
   color: #fff;
-  font-size: 11.5px;
+  font-size: 13.5px;
   font-weight: 650;
   border: 1px solid rgba(255, 255, 255, 0.18);
   background: linear-gradient(180deg, #ff6b82 0%, #ef3f60 52%, #d92d50 100%);
@@ -2318,7 +2320,7 @@ dialog::backdrop {
 }
 
 .lsr-studio .countdown-glyph {
-  font-size: 8px;
+  font-size: 11px;
   font-weight: 700;
   letter-spacing: 0.02em;
 }
@@ -2348,7 +2350,7 @@ dialog::backdrop {
 
 .lsr-studio .inspector-head h3 {
   margin-top: 2px;
-  font-size: 13px;
+  font-size: 15px;
   font-weight: 620;
   letter-spacing: -0.015em;
 }
@@ -2360,7 +2362,7 @@ dialog::backdrop {
 }
 
 .lsr-studio .field-label {
-  font-size: 9.5px;
+  font-size: 12px;
   font-weight: 600;
   color: var(--subtle);
   letter-spacing: 0.02em;
@@ -2376,7 +2378,7 @@ dialog::backdrop {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  font-size: 10.5px;
+  font-size: 12.5px;
   font-weight: 550;
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
 }
@@ -2403,7 +2405,7 @@ dialog::backdrop {
   background: rgba(255, 255, 255, 0.04);
   color: #aab1c1;
   font-family: var(--mono);
-  font-size: 8.5px;
+  font-size: 11px;
   font-weight: 550;
   display: inline-flex;
   align-items: center;
@@ -2426,12 +2428,12 @@ dialog::backdrop {
 }
 
 .lsr-studio .region-row strong {
-  font-size: 10.5px;
+  font-size: 12.5px;
   font-weight: 600;
 }
 
 .lsr-studio .region-row small {
-  font-size: 9px;
+  font-size: 11.5px;
   color: var(--muted);
 }
 
@@ -2484,16 +2486,14 @@ dialog::backdrop {
 }
 
 .lsr-studio .row-copy strong {
-  font-size: 10.5px;
+  font-size: 12.5px;
   font-weight: 600;
 }
 
 .lsr-studio .row-copy small {
-  font-size: 9px;
+  font-size: 11.5px;
+  line-height: 1.4;
   color: var(--muted);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 
 .lsr-studio .toggle {
@@ -2555,12 +2555,12 @@ dialog::backdrop {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  font-size: 9.5px;
+  font-size: 12px;
   color: var(--muted);
 }
 
 .lsr-studio .estimate-row .mono {
-  font-size: 8.5px;
+  font-size: 11px;
   color: #aab1c1;
 }
 
@@ -2633,7 +2633,7 @@ dialog::backdrop {
 .lsr-studio .segmented-tabs button span {
   margin-left: 3px;
   font-family: var(--mono);
-  font-size: 8.5px;
+  font-size: 11px;
   opacity: 0.68;
 }
 
@@ -2667,7 +2667,7 @@ dialog::backdrop {
   border: 0;
   outline: 0;
   background: transparent;
-  font-size: 10.5px;
+  font-size: 12.5px;
   color: var(--text);
 }
 
@@ -2729,7 +2729,7 @@ dialog::backdrop {
 }
 
 .lsr-studio .clip-thumb .fake-app {
-  font-size: 5px;
+  font-size: 8px;
 }
 
 .lsr-studio .clip-copy {
@@ -2753,7 +2753,7 @@ dialog::backdrop {
   border-radius: 6px;
   display: inline-flex;
   align-items: center;
-  font-size: 8px;
+  font-size: 11px;
   font-weight: 700;
   letter-spacing: 0.02em;
 }
@@ -2785,14 +2785,14 @@ dialog::backdrop {
 
 .lsr-studio .clip-size {
   font-family: var(--mono);
-  font-size: 8px;
+  font-size: 11px;
   color: var(--subtle);
   flex-shrink: 0;
 }
 
 .lsr-studio .clip-name {
   font-family: var(--mono);
-  font-size: 9px;
+  font-size: 11.5px;
   color: #d7dbe5;
   white-space: nowrap;
   overflow: hidden;
@@ -2803,7 +2803,7 @@ dialog::backdrop {
   display: flex;
   align-items: center;
   gap: 4px;
-  font-size: 8.5px;
+  font-size: 11px;
   color: var(--subtle);
 }
 
@@ -2816,7 +2816,7 @@ dialog::backdrop {
   margin: auto 0;
   padding: 24px 10px;
   text-align: center;
-  font-size: 10.5px;
+  font-size: 12.5px;
   line-height: 1.5;
   color: var(--muted);
 }
@@ -2848,7 +2848,7 @@ dialog::backdrop {
   align-items: center;
   justify-content: center;
   gap: 5px;
-  font-size: 8.5px;
+  font-size: 11px;
   font-weight: 650;
   letter-spacing: 0.02em;
   opacity: 0;
@@ -2931,7 +2931,7 @@ dialog::backdrop {
 }
 
 .lsr-studio .preview-title-line h2 {
-  font-size: 13px;
+  font-size: 15px;
   font-weight: 630;
   letter-spacing: -0.018em;
   white-space: nowrap;
@@ -2946,7 +2946,7 @@ dialog::backdrop {
   border: 1px solid rgba(255, 255, 255, 0.085);
   background: rgba(255, 255, 255, 0.055);
   color: #aeb5c5;
-  font-size: 8px;
+  font-size: 11px;
   font-weight: 650;
   display: inline-flex;
   align-items: center;
@@ -2955,7 +2955,7 @@ dialog::backdrop {
 
 .lsr-studio .preview-filename {
   font-family: var(--mono);
-  font-size: 9px;
+  font-size: 11.5px;
   color: var(--muted);
   white-space: nowrap;
   overflow: hidden;
@@ -2986,7 +2986,7 @@ dialog::backdrop {
   align-items: center;
   gap: 5px;
   color: #dfe2ea;
-  font-size: 9.5px;
+  font-size: 12px;
   font-weight: 600;
   white-space: nowrap;
   transition: background 0.18s ease;
@@ -3046,7 +3046,7 @@ dialog::backdrop {
 }
 
 .lsr-studio .player-label {
-  font-size: 9.5px;
+  font-size: 12px;
   font-weight: 600;
   color: #aab1c1;
   white-space: nowrap;
@@ -3056,7 +3056,7 @@ dialog::backdrop {
 
 .lsr-studio .player-meta {
   font-family: var(--mono);
-  font-size: 8px;
+  font-size: 11px;
   color: var(--subtle);
   white-space: nowrap;
   flex-shrink: 0;
@@ -3069,7 +3069,7 @@ dialog::backdrop {
   border: 1px solid rgba(251, 90, 116, 0.24);
   background: rgba(251, 90, 116, 0.11);
   color: #ffc0ca;
-  font-size: 8px;
+  font-size: 11px;
   font-weight: 650;
   display: inline-flex;
   align-items: center;
@@ -3169,7 +3169,7 @@ dialog::backdrop {
   gap: 7px;
   background: linear-gradient(180deg, transparent, rgba(0, 0, 0, 0.74));
   color: #eceef4;
-  font-size: 8px;
+  font-size: 11px;
 }
 
 .lsr-studio .video-controls button {
@@ -3263,7 +3263,7 @@ dialog::backdrop {
   border: 1px solid rgba(255, 255, 255, 0.12);
   background: rgba(12, 14, 20, 0.92);
   color: #eef0f5;
-  font-size: 11px;
+  font-size: 13px;
   font-weight: 550;
   box-shadow: 0 18px 44px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.08);
   backdrop-filter: blur(18px);
@@ -3292,7 +3292,7 @@ dialog::backdrop {
 
   .lsr-studio .preview-actions .split-button button {
     padding: 0 7px;
-    font-size: 9px;
+    font-size: 11.5px;
   }
 
   .lsr-studio .preview-actions .button-compact {
@@ -3333,7 +3333,7 @@ dialog::backdrop {
 
   .lsr-studio .hero-description {
     margin-top: 8px;
-    font-size: 12px;
+    font-size: 14px;
   }
 
   .lsr-studio .hero-actions {
@@ -3584,8 +3584,8 @@ dialog::backdrop {
 .lsr-studio {
   --bg: #07080b;
   --text: #f5f6f8;
-  --muted: #9298a8;
-  --subtle: #646b7a;
+  --muted: #a9b0c2;
+  --subtle: #8991a4;
   --line: rgba(255, 255, 255, 0.085);
   --line-strong: rgba(255, 255, 255, 0.15);
   --rose: #fb5a74;
@@ -3593,8 +3593,8 @@ dialog::backdrop {
   --violet: #8b5cf6;
   --sky: #38bdf8;
   --amber: #f59e0b;
-  --font: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "Inter", "Segoe UI", sans-serif;
-  --mono: "SF Mono", ui-monospace, "JetBrains Mono", Menlo, monospace;
+  --font: "Inter Variable", "Inter", -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", sans-serif;
+  --mono: "JetBrains Mono Variable", "JetBrains Mono", "SF Mono", ui-monospace, Menlo, Consolas, monospace;
   position: relative;
   width: 100vw;
   height: 100vh;
@@ -3602,6 +3602,8 @@ dialog::backdrop {
   background: var(--bg);
   color: var(--text);
   font-family: var(--font);
+  font-optical-sizing: auto;
+  font-weight: 450;
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
 }
@@ -3654,7 +3656,7 @@ dialog::backdrop {
   align-items: center;
   justify-content: center;
   color: var(--muted);
-  font-size: 12px;
+  font-size: 14px;
 }
 
 .lsr-banner {
@@ -3669,7 +3671,7 @@ dialog::backdrop {
   border-radius: 14px;
   background: linear-gradient(160deg, rgba(245, 158, 11, 0.13), rgba(245, 158, 11, 0.05));
   color: #f2cd83;
-  font-size: 10.5px;
+  font-size: 12.5px;
   line-height: 1.45;
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.07);
   backdrop-filter: blur(18px);
@@ -3709,7 +3711,7 @@ dialog::backdrop {
   border: 1px solid rgba(245, 158, 11, 0.32);
   background: rgba(245, 158, 11, 0.12);
   color: #f6dca7;
-  font-size: 10px;
+  font-size: 12.5px;
   font-weight: 600;
   display: inline-flex;
   align-items: center;
@@ -3730,7 +3732,7 @@ dialog::backdrop {
 
 .lsr-banner-link {
   color: inherit;
-  font-size: 10.5px;
+  font-size: 12.5px;
   font-weight: 600;
   text-decoration: underline;
   text-underline-offset: 2px;
@@ -3748,7 +3750,7 @@ dialog::backdrop {
   border: 1px solid rgba(255, 255, 255, 0.12);
   background: rgba(12, 14, 20, 0.92);
   color: #eef0f5;
-  font-size: 11px;
+  font-size: 13px;
   font-weight: 550;
   box-shadow: 0 18px 44px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.08);
   backdrop-filter: blur(18px);
@@ -3782,7 +3784,7 @@ dialog::backdrop {
   background: rgba(16, 18, 26, 0.94);
   box-shadow: 0 20px 48px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.1);
   backdrop-filter: blur(24px);
-  font-size: 11px;
+  font-size: 13px;
 }
 
 .lsr-context-menu button {
@@ -3842,7 +3844,7 @@ dialog::backdrop {
 
 .lsr-drop-card strong {
   display: block;
-  font-size: 15px;
+  font-size: 17px;
   font-weight: 620;
   letter-spacing: -0.02em;
 }
@@ -3850,7 +3852,7 @@ dialog::backdrop {
 .lsr-drop-card span {
   display: block;
   margin-top: 4px;
-  font-size: 11px;
+  font-size: 13px;
   color: var(--muted);
 }
 
@@ -3914,14 +3916,14 @@ dialog::backdrop {
 }
 
 .lsr-modal-heading h2 {
-  font-size: 14px;
+  font-size: 16px;
   font-weight: 630;
   letter-spacing: -0.02em;
 }
 
 .lsr-modal-heading p {
   margin-top: 2px;
-  font-size: 10.5px;
+  font-size: 12.5px;
   color: var(--muted);
   line-height: 1.45;
 }
@@ -3931,7 +3933,7 @@ dialog::backdrop {
   min-height: 0;
   overflow-y: auto;
   padding: 17px 20px;
-  font-size: 11.5px;
+  font-size: 13.5px;
 }
 
 .lsr-modal-footer {
@@ -4004,13 +4006,13 @@ dialog::backdrop {
 }
 
 .lsr-snip-empty h2 {
-  font-size: 16px;
+  font-size: 18px;
   font-weight: 630;
   letter-spacing: -0.02em;
 }
 
 .lsr-snip-empty p {
-  font-size: 11px;
+  font-size: 13px;
   line-height: 1.55;
   color: var(--muted);
 }
@@ -4021,7 +4023,7 @@ dialog::backdrop {
   border: 1px solid rgba(255, 255, 255, 0.12);
   background: rgba(0, 0, 0, 0.22);
   font-family: var(--mono);
-  font-size: 9.5px;
+  font-size: 12px;
   color: #dfe2ea;
 }
 
@@ -4069,7 +4071,7 @@ dialog::backdrop {
   border-radius: 8px;
   display: inline-flex;
   align-items: center;
-  font-size: 9.5px;
+  font-size: 12px;
   font-weight: 650;
   color: #ffc0ca;
   background: rgba(251, 90, 116, 0.13);
@@ -4084,7 +4086,7 @@ dialog::backdrop {
 }
 
 .lsr-context-hint {
-  font-size: 10px;
+  font-size: 12.5px;
   color: var(--muted);
   white-space: nowrap;
 }
@@ -4096,7 +4098,7 @@ dialog::backdrop {
   border: 1px solid rgba(255, 255, 255, 0.1);
   background: rgba(255, 255, 255, 0.045);
   color: #e7e9ef;
-  font-size: 10px;
+  font-size: 12.5px;
   font-weight: 600;
   display: inline-flex;
   align-items: center;
@@ -4132,7 +4134,7 @@ dialog::backdrop {
   display: inline-flex;
   align-items: center;
   gap: 7px;
-  font-size: 9.5px;
+  font-size: 12px;
   color: var(--muted);
 }
 
@@ -4194,7 +4196,7 @@ dialog::backdrop {
   border: 1px solid rgba(251, 90, 116, 0.9);
   background: rgba(8, 10, 16, 0.96);
   color: #fff;
-  font-size: 13px;
+  font-size: 15px;
   box-shadow: 0 12px 28px rgba(0, 0, 0, 0.45);
 }
 
@@ -4213,7 +4215,7 @@ dialog::backdrop {
   background: rgba(12, 14, 20, 0.88);
   box-shadow: 0 14px 34px rgba(0, 0, 0, 0.42);
   backdrop-filter: blur(18px);
-  font-size: 10px;
+  font-size: 12.5px;
   color: #e9ebf1;
   white-space: nowrap;
 }
@@ -4275,7 +4277,7 @@ dialog::backdrop {
 
 .lsr-record-live-time {
   font-family: var(--mono);
-  font-size: 19px;
+  font-size: 21px;
   font-weight: 700;
   letter-spacing: -0.03em;
   font-variant-numeric: tabular-nums;
@@ -4287,7 +4289,7 @@ dialog::backdrop {
   align-items: center;
   gap: 5px;
   margin-top: 2px;
-  font-size: 9px;
+  font-size: 11.5px;
   color: var(--muted);
 }
 
@@ -4324,7 +4326,7 @@ dialog::backdrop {
   border: 1px solid rgba(255, 255, 255, 0.085);
   background: rgba(10, 12, 18, 0.72);
   color: var(--muted);
-  font-size: 9.5px;
+  font-size: 12px;
   line-height: 1.45;
   backdrop-filter: blur(12px);
 }
@@ -4335,7 +4337,7 @@ dialog::backdrop {
   border-radius: 11px;
   border: 1px solid rgba(255, 255, 255, 0.075);
   background: rgba(5, 7, 11, 0.3);
-  font-size: 9.5px;
+  font-size: 12px;
   line-height: 1.5;
   color: var(--muted);
 }
@@ -4368,7 +4370,7 @@ dialog::backdrop {
 }
 
 .lsr-field-label {
-  font-size: 9.5px;
+  font-size: 12px;
   font-weight: 600;
   color: var(--subtle);
   letter-spacing: 0.02em;
@@ -4385,13 +4387,13 @@ dialog::backdrop {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  font-size: 9.5px;
+  font-size: 12px;
   color: var(--muted);
 }
 
 .lsr-range-head .mono {
   color: #b8bfce;
-  font-size: 9px;
+  font-size: 11.5px;
 }
 
 .lsr-range-row input[type="range"] {
@@ -4407,7 +4409,7 @@ dialog::backdrop {
   margin-top: 8px;
   padding-top: 8px;
   border-top: 1px solid rgba(255, 255, 255, 0.065);
-  font-size: 9.5px;
+  font-size: 12px;
   color: var(--muted);
 }
 
@@ -4424,7 +4426,7 @@ dialog::backdrop {
 }
 
 .lsr-record-stage .record-button.is-recording kbd {
-  font-size: 8px;
+  font-size: 11px;
 }
 
 .lsr-record-controls-hidden {
@@ -4478,14 +4480,14 @@ dialog::backdrop {
 }
 
 .lsr-preview-empty h2 {
-  font-size: 15px;
+  font-size: 17px;
   font-weight: 630;
   letter-spacing: -0.02em;
 }
 
 .lsr-preview-empty p {
   max-width: 340px;
-  font-size: 11px;
+  font-size: 13px;
   line-height: 1.55;
   color: var(--muted);
 }
@@ -4521,7 +4523,7 @@ dialog::backdrop {
   border-radius: 13px;
   border: 1px solid rgba(255, 255, 255, 0.08);
   background: rgba(255, 255, 255, 0.032);
-  font-size: 10px;
+  font-size: 12.5px;
   color: var(--muted);
 }
 
@@ -4681,7 +4683,7 @@ dialog::backdrop {
 
 .lsr-settings-brand-copy strong {
   display: block;
-  font-size: 12.5px;
+  font-size: 14.5px;
   font-weight: 630;
   letter-spacing: -0.015em;
 }
@@ -4690,7 +4692,7 @@ dialog::backdrop {
   display: block;
   margin-top: 1px;
   font-family: var(--mono);
-  font-size: 8.5px;
+  font-size: 11px;
   color: var(--subtle);
 }
 
@@ -4710,7 +4712,7 @@ dialog::backdrop {
   gap: 8px;
   border: 1px solid transparent;
   color: var(--muted);
-  font-size: 11px;
+  font-size: 13px;
   font-weight: 600;
   text-align: left;
   transition: color 0.18s ease, background 0.18s ease, border-color 0.18s ease;
@@ -4740,7 +4742,7 @@ dialog::backdrop {
   border: 1px solid rgba(255, 255, 255, 0.07);
   background: rgba(255, 255, 255, 0.025);
   color: var(--subtle);
-  font-size: 9px;
+  font-size: 11.5px;
   line-height: 1.5;
 }
 
@@ -4763,14 +4765,14 @@ dialog::backdrop {
 }
 
 .lsr-settings-top h2 {
-  font-size: 14px;
+  font-size: 16px;
   font-weight: 630;
   letter-spacing: -0.02em;
 }
 
 .lsr-settings-top p {
   margin-top: 2px;
-  font-size: 10px;
+  font-size: 12.5px;
   color: var(--muted);
 }
 
@@ -4779,7 +4781,7 @@ dialog::backdrop {
   min-height: 0;
   overflow-y: auto;
   padding: 16px 20px 20px;
-  font-size: 11px;
+  font-size: 13px;
 }
 
 .lsr-settings-content > * + * {
@@ -4791,7 +4793,7 @@ dialog::backdrop {
   align-items: center;
   gap: 6px;
   margin-bottom: 8px;
-  font-size: 9px;
+  font-size: 11.5px;
   font-weight: 700;
   letter-spacing: 0.14em;
   text-transform: uppercase;
@@ -4830,7 +4832,7 @@ dialog::backdrop {
 
 .lsr-field > span,
 .lsr-field-label {
-  font-size: 9.5px;
+  font-size: 12px;
   font-weight: 600;
   color: var(--subtle);
   letter-spacing: 0.02em;
@@ -4845,7 +4847,7 @@ dialog::backdrop {
   border: 1px solid rgba(255, 255, 255, 0.085);
   background: rgba(6, 8, 13, 0.4);
   color: var(--text);
-  font-size: 10.5px;
+  font-size: 12.5px;
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.035);
   transition: border-color 0.18s ease, background 0.18s ease;
 }
@@ -4864,7 +4866,7 @@ dialog::backdrop {
 .lsr-select {
   appearance: none;
   padding-right: 28px;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%239298a8' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%23a9b0c2' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
   background-repeat: no-repeat;
   background-position: right 9px center;
 }
@@ -4893,7 +4895,7 @@ dialog::backdrop {
   white-space: nowrap;
   text-overflow: ellipsis;
   font-family: var(--mono);
-  font-size: 9.5px;
+  font-size: 12px;
   color: var(--muted);
 }
 
@@ -4921,7 +4923,7 @@ dialog::backdrop {
 .lsr-row-copy strong,
 .lsr-row-title {
   display: block;
-  font-size: 10.5px;
+  font-size: 12.5px;
   font-weight: 600;
   color: #e7e9ef;
 }
@@ -4930,7 +4932,7 @@ dialog::backdrop {
 .lsr-row-desc {
   display: block;
   margin-top: 2px;
-  font-size: 9px;
+  font-size: 11.5px;
   line-height: 1.5;
   color: var(--muted);
 }
@@ -4967,7 +4969,7 @@ dialog::backdrop {
 }
 
 .lsr-settings-note {
-  font-size: 9px;
+  font-size: 11.5px;
   line-height: 1.55;
   color: var(--subtle);
 }
@@ -4990,7 +4992,7 @@ dialog::backdrop {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 10px;
+  font-size: 12.5px;
   color: #ff8d9f;
 }
 
@@ -5003,7 +5005,7 @@ dialog::backdrop {
   display: inline-flex;
   align-items: center;
   font-family: var(--mono);
-  font-size: 9px;
+  font-size: 11.5px;
   font-weight: 550;
   color: #dfe2ea;
 }
@@ -5036,7 +5038,7 @@ dialog::backdrop {
 
 .lsr-hotkey-hint {
   margin-top: 5px;
-  font-size: 9px;
+  font-size: 11.5px;
   color: #e7c27d;
 }
 
@@ -5049,7 +5051,7 @@ dialog::backdrop {
   border-radius: 10px;
   border: 1px solid rgba(255, 255, 255, 0.065);
   background: rgba(255, 255, 255, 0.022);
-  font-size: 10px;
+  font-size: 12.5px;
   color: var(--muted);
 }
 
@@ -5075,7 +5077,7 @@ dialog::backdrop {
 
 .lsr-about-copy strong {
   display: block;
-  font-size: 11.5px;
+  font-size: 13.5px;
   font-weight: 620;
 }
 
@@ -5083,7 +5085,7 @@ dialog::backdrop {
   display: block;
   margin-top: 1px;
   font-family: var(--mono);
-  font-size: 8.5px;
+  font-size: 11px;
   color: var(--subtle);
 }
 
@@ -5098,7 +5100,7 @@ dialog::backdrop {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  font-size: 10px;
+  font-size: 12.5px;
   font-weight: 550;
   color: #dfe2ea;
   transition: border-color 0.18s ease, background 0.18s ease;
@@ -5124,7 +5126,7 @@ dialog::backdrop {
   border: 1px solid rgba(255, 255, 255, 0.085);
   background: rgba(5, 7, 11, 0.48);
   font-family: var(--mono);
-  font-size: 9.5px;
+  font-size: 12px;
   line-height: 1.6;
   overflow-wrap: anywhere;
   color: #dfe2ea;
@@ -5155,7 +5157,7 @@ dialog::backdrop {
   flex-wrap: wrap;
   align-items: center;
   gap: 7px;
-  font-size: 10px;
+  font-size: 12.5px;
   font-weight: 600;
 }
 
@@ -5190,7 +5192,7 @@ dialog::backdrop {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  font-size: 8.5px;
+  font-size: 11px;
   color: var(--muted);
   white-space: nowrap;
 }
@@ -5219,7 +5221,7 @@ dialog::backdrop {
   flex-direction: column;
   gap: 4px;
   font-family: var(--mono);
-  font-size: 8.5px;
+  font-size: 11px;
   line-height: 1.5;
   color: var(--subtle);
   overflow-wrap: anywhere;
@@ -5267,7 +5269,7 @@ dialog::backdrop {
 }
 
 .lsr-token-name strong {
-  font-size: 10.5px;
+  font-size: 12.5px;
   font-weight: 620;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -5279,7 +5281,7 @@ dialog::backdrop {
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 4px 12px;
   margin-top: 8px;
-  font-size: 8.8px;
+  font-size: 11px;
   line-height: 1.45;
   color: var(--muted);
 }
@@ -5295,14 +5297,14 @@ dialog::backdrop {
   padding: 2px 6px;
   border-radius: 6px;
   background: rgba(255, 255, 255, 0.055);
-  font-size: 8px;
+  font-size: 11px;
   color: var(--muted);
 }
 
 .lsr-token-path {
   margin-top: 6px;
   font-family: var(--mono);
-  font-size: 8px;
+  font-size: 11px;
   color: var(--subtle);
   overflow-wrap: anywhere;
 }
@@ -5320,7 +5322,7 @@ dialog::backdrop {
   grid-template-columns: auto minmax(0, 1fr);
   gap: 2px 10px;
   padding: 7px 10px;
-  font-size: 9px;
+  font-size: 11.5px;
 }
 
 .lsr-audit-row + .lsr-audit-row {
@@ -5347,7 +5349,7 @@ dialog::backdrop {
   border: 1px solid rgba(245, 158, 11, 0.35);
   background: rgba(245, 158, 11, 0.09);
   color: #e7c27d;
-  font-size: 10px;
+  font-size: 12.5px;
   line-height: 1.5;
 }
 
@@ -5373,7 +5375,7 @@ dialog::backdrop {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  font-size: 10.5px;
+  font-size: 12.5px;
   font-weight: 550;
   color: var(--text);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.035);
@@ -5427,7 +5429,7 @@ dialog::backdrop {
   padding: 7px 8px;
   border-radius: 9px;
   text-align: left;
-  font-size: 10.5px;
+  font-size: 12.5px;
   color: #dfe2ea;
   transition: background 0.15s ease;
 }
@@ -5445,7 +5447,7 @@ dialog::backdrop {
 .lsr-select-option small {
   display: block;
   margin-top: 1px;
-  font-size: 8.5px;
+  font-size: 11px;
   color: var(--subtle);
 }
 
@@ -5505,7 +5507,7 @@ dialog::backdrop {
 
 .lsr-save-dialog p {
   margin-top: 8px;
-  font-size: 10.5px;
+  font-size: 12.5px;
   line-height: 1.55;
   color: var(--muted);
 }
@@ -5531,14 +5533,14 @@ dialog::backdrop {
 }
 
 .lsr-mcp-approval-head h2 {
-  font-size: 14px;
+  font-size: 16px;
   font-weight: 630;
   letter-spacing: -0.02em;
 }
 
 .lsr-mcp-approval-head p {
   margin-top: 2px;
-  font-size: 10px;
+  font-size: 12.5px;
   color: var(--muted);
 }
 
@@ -5550,7 +5552,7 @@ dialog::backdrop {
   gap: 10px;
   overflow-y: auto;
   padding: 15px 20px;
-  font-size: 10.5px;
+  font-size: 12.5px;
 }
 
 .lsr-approval-block {
@@ -5561,7 +5563,7 @@ dialog::backdrop {
 }
 
 .lsr-approval-block-label {
-  font-size: 8.5px;
+  font-size: 11px;
   font-weight: 700;
   letter-spacing: 0.12em;
   text-transform: uppercase;
@@ -5570,7 +5572,7 @@ dialog::backdrop {
 
 .lsr-approval-block-value {
   margin-top: 4px;
-  font-size: 10.5px;
+  font-size: 12.5px;
   font-weight: 600;
   color: #e7e9ef;
 }
@@ -5578,7 +5580,7 @@ dialog::backdrop {
 .lsr-approval-block .mono-line {
   margin-top: 4px;
   font-family: var(--mono);
-  font-size: 9px;
+  font-size: 11.5px;
   line-height: 1.5;
   color: var(--muted);
   overflow-wrap: anywhere;
@@ -5625,7 +5627,7 @@ dialog::backdrop {
   border: 1px solid rgba(255, 255, 255, 0.08);
   background: rgba(255, 255, 255, 0.03);
   text-align: left;
-  font-size: 9.5px;
+  font-size: 12px;
   font-weight: 600;
   color: #dfe2ea;
   transition: border-color 0.18s ease, background 0.18s ease;
@@ -5648,7 +5650,7 @@ dialog::backdrop {
 }
 
 .lsr-framing-option small {
-  font-size: 8.5px;
+  font-size: 11px;
   font-weight: 500;
   color: var(--muted);
 }
@@ -5675,7 +5677,7 @@ dialog::backdrop {
 }
 
 .lsr-inspector-muted {
-  font-size: 9px;
+  font-size: 11.5px;
   color: var(--muted);
 }
 
@@ -5776,7 +5778,7 @@ dialog::backdrop {
   border: 1px solid rgba(255, 255, 255, 0.14);
   background: rgba(12, 14, 20, 0.72);
   color: #f2f4f8;
-  font-size: 10px;
+  font-size: 12.5px;
   font-weight: 650;
   letter-spacing: 0.02em;
   white-space: nowrap;
@@ -5822,7 +5824,7 @@ dialog::backdrop {
   border: 1px solid rgba(255, 255, 255, 0.12);
   background: rgba(12, 14, 20, 0.82);
   color: #e9ebf1;
-  font-size: 10.5px;
+  font-size: 12.5px;
   font-weight: 600;
   line-height: 1.35;
   text-align: center;
@@ -5859,7 +5861,7 @@ dialog::backdrop {
   gap: 6px;
   border: 1px solid transparent;
   color: #b8bfce;
-  font-size: 10.5px;
+  font-size: 12.5px;
   font-weight: 600;
   white-space: nowrap;
   transition: background 0.16s ease, color 0.16s ease, border-color 0.16s ease;
@@ -5900,7 +5902,7 @@ dialog::backdrop {
   border: 1px solid rgba(255, 255, 255, 0.12);
   background: rgba(12, 14, 20, 0.86);
   color: #f4f5f8;
-  font-size: 10.5px;
+  font-size: 12.5px;
   box-shadow: 0 18px 48px rgba(0, 0, 0, 0.48), inset 0 1px 0 rgba(255, 255, 255, 0.12);
   backdrop-filter: blur(24px) saturate(140%);
   -webkit-backdrop-filter: blur(24px) saturate(140%);
@@ -5908,7 +5910,7 @@ dialog::backdrop {
 
 .guide-action-bar .guide-meta {
   font-family: "SF Mono", ui-monospace, Menlo, monospace;
-  font-size: 10px;
+  font-size: 12.5px;
   color: #cfd4df;
   white-space: nowrap;
 }
@@ -5920,7 +5922,7 @@ dialog::backdrop {
   padding-left: 8px;
   border-left: 1px solid rgba(255, 255, 255, 0.12);
   color: #ffc0ca;
-  font-size: 10px;
+  font-size: 12.5px;
   white-space: nowrap;
 }
 
@@ -5934,7 +5936,7 @@ dialog::backdrop {
   border: 1px solid rgba(255, 255, 255, 0.1);
   background: rgba(255, 255, 255, 0.055);
   color: #e7e9ef;
-  font-size: 10.5px;
+  font-size: 12.5px;
   font-weight: 600;
   white-space: nowrap;
   transition: background 0.16s ease, border-color 0.16s ease, transform 0.16s ease;
@@ -6017,7 +6019,7 @@ dialog::backdrop {
   gap: 4px;
   padding: 5px 8px;
   font-family: "SF Mono", ui-monospace, Menlo, monospace;
-  font-size: 9px;
+  font-size: 11.5px;
   color: #dfe2ea;
 }
 
@@ -6078,12 +6080,12 @@ dialog::backdrop {
 }
 
 .lsr-empty-item-copy strong {
-  font-size: 11px;
+  font-size: 13px;
   font-weight: 620;
 }
 
 .lsr-empty-item-copy span {
-  font-size: 9.5px;
+  font-size: 12px;
   color: var(--muted);
   line-height: 1.45;
 }
@@ -6287,7 +6289,7 @@ dialog::backdrop {
   padding: 20px;
   text-align: center;
   color: var(--muted);
-  font-size: 10px;
+  font-size: 12.5px;
   line-height: 1.45;
   background:
     radial-gradient(70% 70% at 70% 24%, rgba(251, 90, 116, 0.13), transparent 66%),

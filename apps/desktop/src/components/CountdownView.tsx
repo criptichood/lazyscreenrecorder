@@ -16,7 +16,7 @@ export function CountdownView({ initialValue }: { initialValue: number }) {
         <span className="font-mono text-7xl font-black leading-none tracking-tight text-white">
           {count}
         </span>
-        <span className="mt-2 text-[11px] font-semibold uppercase tracking-widest text-rose-400">
+        <span className="mt-2 text-[13px] font-semibold uppercase tracking-widest text-rose-400">
           Recording
         </span>
       </div>

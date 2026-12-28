@@ -288,8 +288,8 @@ export function HomeWorkspace({
                 <Video className="h-4 w-4" />
               </span>
               <div>
-                <div className="text-[11.5px] font-semibold">No recordings waiting for review</div>
-                <p className="mt-1 text-[10px] leading-relaxed text-[var(--muted)]">
+                <div className="text-[13.5px] font-semibold">No recordings waiting for review</div>
+                <p className="mt-1 text-[12.5px] leading-relaxed text-[var(--muted)]">
                   Stop a recording and it will appear here, ready to export.
                 </p>
               </div>

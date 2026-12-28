@@ -294,7 +294,7 @@ export function ReviewWorkspace({
                 value={mobileOffsetRatio}
                 onChange={(e) => onMobileOffsetRatioChange(Number(e.target.value))}
               />
-              <span className="font-mono text-[9.5px] text-[var(--muted)]">
+              <span className="font-mono text-[12px] text-[var(--muted)]">
                 {mobileOffsetRatio === 0
                   ? "Center (0%)"
                   : `${mobileOffsetRatio > 0 ? "+" : ""}${Math.round(mobileOffsetRatio * 100)}%`}

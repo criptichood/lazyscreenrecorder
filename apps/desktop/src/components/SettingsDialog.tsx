@@ -47,7 +47,7 @@ const IS_MAC = navigator.userAgent.includes("Mac");
 function HotkeyKeys({ value }: { value: string }) {
   const tokens = formatHotkeyTokens(value, IS_MAC);
   if (tokens.length === 0) {
-    return <span className="text-[10px] text-[var(--muted)]">Not set</span>;
+    return <span className="text-[12.5px] text-[var(--muted)]">Not set</span>;
   }
   return (
     <span className="inline-flex items-center gap-1">
@@ -124,13 +124,13 @@ function HotkeyRecorder({
           className={`lsr-hotkey-button ${recording ? "is-recording" : ""}`}
         >
           {recording ? (
-            <span className="text-[10.5px] font-medium text-rose-300">
+            <span className="text-[12.5px] font-medium text-rose-300">
               Press your shortcut… (Esc to cancel)
             </span>
           ) : (
             <HotkeyKeys value={value} />
           )}
-          <span className="shrink-0 text-[9.5px] text-[var(--subtle)]">
+          <span className="shrink-0 text-[12px] text-[var(--subtle)]">
             {recording ? "Recording" : "Click to change"}
           </span>
         </button>

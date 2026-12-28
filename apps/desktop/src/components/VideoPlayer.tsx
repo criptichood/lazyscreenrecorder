@@ -256,7 +256,7 @@ export function VideoPlayer({
         <div className="flex shrink-0 items-center justify-between gap-3 border-b border-white/10 bg-black/90 px-4 py-2.5">
           <div className="flex min-w-0 items-center gap-2">
             {badge && (
-              <span className="shrink-0 rounded-md bg-white/10 px-1.5 py-0.5 text-[10px] font-semibold text-white/90">
+              <span className="shrink-0 rounded-md bg-white/10 px-1.5 py-0.5 text-[12.5px] font-semibold text-white/90">
                 {badge}
               </span>
             )}
@@ -270,7 +270,7 @@ export function VideoPlayer({
                 type="button"
                 onClick={handleDetach}
                 title="Open in separate player window"
-                className="inline-flex items-center gap-1.5 rounded-lg border border-white/15 px-2.5 py-1.5 text-[11px] font-medium text-white/90 hover:bg-white/10"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-white/15 px-2.5 py-1.5 text-[13px] font-medium text-white/90 hover:bg-white/10"
               >
                 <PictureInPicture2 className="h-3.5 w-3.5" />
                 Pop out
@@ -279,7 +279,7 @@ export function VideoPlayer({
             <button
               type="button"
               onClick={() => void exitExpanded()}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-white/10 px-2.5 py-1.5 text-[11px] font-medium text-white hover:bg-white/20"
+              className="inline-flex items-center gap-1.5 rounded-lg bg-white/10 px-2.5 py-1.5 text-[13px] font-medium text-white hover:bg-white/20"
             >
               <Minimize2 className="h-3.5 w-3.5" />
               Exit Fullscreen
@@ -364,7 +364,7 @@ export function VideoPlayer({
           )}
 
           {badge && !expanded && (
-            <span className="pointer-events-none absolute left-2 top-2 rounded-md bg-black/65 px-1.5 py-0.5 text-[10px] font-semibold text-white/90 backdrop-blur">
+            <span className="pointer-events-none absolute left-2 top-2 rounded-md bg-black/65 px-1.5 py-0.5 text-[12.5px] font-semibold text-white/90 backdrop-blur">
               {badge}
             </span>
           )}
@@ -379,7 +379,7 @@ export function VideoPlayer({
                 }}
                 title="Expand to fullscreen"
                 aria-label="Expand to fullscreen"
-                className="inline-flex items-center gap-1 rounded-lg bg-black/65 px-1.5 py-1 text-[10px] font-medium text-white/90 backdrop-blur transition hover:bg-black/85"
+                className="inline-flex items-center gap-1 rounded-lg bg-black/65 px-1.5 py-1 text-[12.5px] font-medium text-white/90 backdrop-blur transition hover:bg-black/85"
               >
                 <Maximize2 className="h-3 w-3" />
                 Expand
@@ -393,7 +393,7 @@ export function VideoPlayer({
                   }}
                   title="Open in separate player window"
                   aria-label="Open in separate player window"
-                  className="inline-flex items-center gap-1 rounded-lg bg-black/65 px-1.5 py-1 text-[10px] font-medium text-white/90 backdrop-blur transition hover:bg-black/85"
+                  className="inline-flex items-center gap-1 rounded-lg bg-black/65 px-1.5 py-1 text-[12.5px] font-medium text-white/90 backdrop-blur transition hover:bg-black/85"
                 >
                   <PictureInPicture2 className="h-3 w-3" />
                   Pop out
@@ -417,7 +417,7 @@ export function VideoPlayer({
         >
           {playing ? <Pause className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}
         </button>
-        <span className="w-9 text-right font-mono text-[10px] tabular-nums text-white/70">
+        <span className="w-9 text-right font-mono text-[12.5px] tabular-nums text-white/70">
           {formatPlaybackTime(current)}
         </span>
         <input
@@ -431,7 +431,7 @@ export function VideoPlayer({
           aria-label="Seek"
           className="h-1 min-w-0 flex-1 cursor-pointer accent-rose-500 disabled:cursor-default disabled:opacity-40"
         />
-        <span className="w-9 font-mono text-[10px] tabular-nums text-white/70">
+        <span className="w-9 font-mono text-[12.5px] tabular-nums text-white/70">
           {formatPlaybackTime(duration)}
         </span>
         <button

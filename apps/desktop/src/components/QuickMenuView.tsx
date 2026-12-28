@@ -123,7 +123,7 @@ export function QuickMenuView() {
             </div>
             <div>
               <div className="text-xs font-semibold tracking-tight">Quick Actions</div>
-              <div className="text-[10px] text-slate-400">Esc to close · click outside to dismiss</div>
+              <div className="text-[12.5px] text-slate-400">Esc to close · click outside to dismiss</div>
             </div>
           </div>
         </div>
@@ -149,12 +149,12 @@ export function QuickMenuView() {
                 </span>
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-xs font-semibold">{action.label}</span>
-                  <span className="block truncate text-[10px] text-slate-400">
+                  <span className="block truncate text-[12.5px] text-slate-400">
                     {action.description}
                   </span>
                 </span>
                 {action.hotkey && (
-                  <kbd className="shrink-0 rounded-md border border-white/15 bg-white/5 px-1.5 py-0.5 font-mono text-[10px] text-slate-300">
+                  <kbd className="shrink-0 rounded-md border border-white/15 bg-white/5 px-1.5 py-0.5 font-mono text-[12.5px] text-slate-300">
                     {formatHotkeyLabel(action.hotkey, IS_MAC)}
                   </kbd>
                 )}
