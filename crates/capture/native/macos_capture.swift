@@ -301,6 +301,8 @@ final class ExitCodeBox {
 }
 
 let args = CommandLine.arguments
+let application = NSApplication.shared
+application.setActivationPolicy(.prohibited)
 let box = ExitCodeBox()
 let semaphore = DispatchSemaphore(value: 0)
 Task {
