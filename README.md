@@ -129,6 +129,80 @@ The Rust workspace (`lsr-core`, `lsr-capture`, `lsr-media`, `lsr-cli`) is compil
 
 ---
 
+## Windows and Linux Runtime Requirements
+
+**FFmpeg is not bundled in the current Windows or Linux installers.** The app installs and captures screenshots without it, but recording, audio export, Dual-Mode export, and video thumbnails require an external FFmpeg executable that includes the `libx264` encoder.
+
+### Windows
+
+Required package: **FFmpeg with `libx264`**
+
+Install it with one of these options:
+
+```powershell
+winget install --id Gyan.FFmpeg -e
+# or
+choco install ffmpeg
+```
+
+Verify that FFmpeg and `libx264` are available:
+
+```powershell
+ffmpeg -version
+ffmpeg -hide_banner -encoders | findstr libx264
+```
+
+The app searches for FFmpeg in this order:
+
+1. The `LSR_FFMPEG` environment variable
+2. `ffmpeg.exe` next to `LazyScreenRecorder.exe`
+3. `ffmpeg.exe` on `PATH`
+
+To use an explicit path for the current PowerShell session:
+
+```powershell
+$env:LSR_FFMPEG = "C:\ffmpeg\bin\ffmpeg.exe"
+```
+
+To persist it for your Windows user:
+
+```powershell
+[Environment]::SetEnvironmentVariable("LSR_FFMPEG", "C:\ffmpeg\bin\ffmpeg.exe", "User")
+```
+
+Restart LazyScreenRecorder after changing the environment or installing FFmpeg.
+
+### Linux
+
+Install FFmpeg from your distribution package manager and verify `libx264`:
+
+```bash
+sudo apt install ffmpeg
+ffmpeg -hide_banner -encoders | grep libx264
+```
+
+Set `LSR_FFMPEG` if FFmpeg is installed outside `PATH`:
+
+```bash
+export LSR_FFMPEG=/usr/bin/ffmpeg
+```
+
+### What happens when FFmpeg is missing
+
+- **Snip, screenshot capture, annotation, and MCP screenshots** still work without FFmpeg.
+- **Start recording** fails with an error explaining that FFmpeg is required. No video or audio file is produced.
+- **Dual export** fails until FFmpeg is available.
+- **Video thumbnails** fall back to placeholder previews in Home and Library.
+- **Separate audio export** and **Dual-Mode mouse-follow export** require FFmpeg.
+- Recording currently uses FFmpeg software encoding with `libx264`; Windows Media Foundation, NVENC, QuickSync, AMF, and VAAPI selection are not implemented yet.
+- Audio device failures are logged to `recorder_last.log` in the OS cache directory (`%LOCALAPPDATA%\LazyScreenRecorder\recorder_last.log` on Windows, `~/.cache/LazyScreenRecorder/recorder_last.log` on Linux). If a microphone or system-audio device cannot be opened, recording continues video-only.
+- On Windows, system audio uses WASAPI loopback and microphones use WASAPI capture through CPAL. No third-party virtual audio cable is required when the default output device supports loopback.
+- On Linux, audio uses PipeWire, PulseAudio, or ALSA through CPAL. System audio requires a working output loopback or monitor source; PipeWire and PulseAudio are recommended.
+- On Wayland, screen capture may prompt for desktop sharing through the portal, and Dual-Mode mouse-follow tracking keeps the mobile crop centered because global cursor access is compositor-dependent.
+- The current Windows installers bundle `lsr-mcp.exe` for local MCP control, but they do not bundle FFmpeg and are not yet code-signed, so Windows SmartScreen may show a warning.
+
+---
+
 ## Quick Start
 
 1. Download an installer from [**Releases**](https://github.com/criptichood/lazyscreenrecorder/releases) once a `v*` release has been published, or build locally with `make build-dmg` (macOS).
