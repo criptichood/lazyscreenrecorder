@@ -280,7 +280,7 @@ All tools are disabled unless MCP is enabled, the token is valid, and its scopes
 | `list_displays` | metadata | Displays with IDs, logical bounds, physical resolution, scale |
 | `list_windows` | metadata | On-screen windows with ID, title, owner, bounds, display ID |
 | `list_audio_inputs` | metadata | Microphones/devices for recording setup |
-| `take_screenshot` | screenshot | Capture display, window, or region; returns MCP image content + staged metadata/path |
+| `take_screenshot` | screenshot | Capture display, window, or region with optional target-relative `crop` and optional `zoom` (1x to 4x); returns MCP image content + staged metadata/path |
 | `start_recording` | record_screen (+ record_audio) | Start recording with target, framing mode, cursor/countdown options, bounded audio flags |
 | `get_recording_state` | metadata / manage_recordings | Phase, pinned telemetry summary, whether agent or user initiated |
 | `stop_recording` | manage_recordings | Finalize and return staged recording metadata/path(s) |

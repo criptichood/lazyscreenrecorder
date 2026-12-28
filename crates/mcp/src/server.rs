@@ -1717,6 +1717,8 @@ mod tests {
         let args = ToolArguments::TakeScreenshot(crate::protocol::TakeScreenshotArgs {
             target: crate::protocol::CaptureTarget::Window { window_id: 42 },
             hide_self: false,
+            crop: None,
+            zoom: Some(2.0),
         });
         assert_eq!(describe_call(ToolName::TakeScreenshot, &args), "window 42");
         let empty = ToolArguments::GetStatus(crate::protocol::EmptyArgs {});

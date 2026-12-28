@@ -177,7 +177,7 @@ LazyScreenRecorder can act as a local-only Model Context Protocol server so an e
 4. Start your MCP client (or reconnect the server). On first use of a token, LazyScreenRecorder brings up an approval dialog showing the token label, bridge path, signing identifier/designated requirement, parent MCP client process, and PID/UID. Approve only if you started that client. Approval binds the token to that bridge and parent client; if either changes, connections are rejected until you rotate the token and re-approve.
 5. Available tools are filtered by the token scopes and enforced again on the app side:
    - `get_status`, `list_displays`, `list_windows`, `list_audio_inputs`, `get_recording_state`
-   - `take_screenshot` (display, window via native ScreenCaptureKit, or region; returns image content plus a staged PNG path)
+   - `take_screenshot` (display, window via native ScreenCaptureKit, or region; optional `crop` captures a section relative to the target in logical pixels, and optional `zoom` from 1x to 4x upscales it for close inspection; returns image content plus a staged PNG path)
    - `start_recording`, `stop_recording`, `cancel_recording`, `list_staged_recordings` (agent-owned recordings only; user recordings cannot be hijacked)
 
 Agent-initiated screenshots show a visible toast; agent recording pills display an **Agent** badge (and the Recorder banner says **Agent controlled**). The user can stop an agent recording from the pill, tray, or Settings → MCP. MCP never selects browser tabs; use browser automation to select a tab, then capture its window/display/region. MCP does not save/export files to user-chosen folders; results stay in LazyScreenRecorder staging and the user saves via the app UI.

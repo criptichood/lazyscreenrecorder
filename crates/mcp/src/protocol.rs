@@ -9,6 +9,7 @@ pub const IPC_PROTOCOL_VERSION: u32 = 1;
 pub const MAX_IPC_MESSAGE_BYTES: usize = 256 * 1024;
 pub const MAX_REQUEST_ID_CHARS: usize = 128;
 pub const MAX_REGION_DIMENSION: u32 = 16_384;
+pub const MAX_SCREENSHOT_ZOOM: f64 = 4.0;
 pub const MAX_COUNTDOWN_SECONDS: u8 = 10;
 pub const DEFAULT_MAX_RECORDING_DURATION_SECONDS: u32 = 300;
 pub const MAX_RECORDING_DURATION_SECONDS: u32 = 1_800;
@@ -254,17 +255,37 @@ fn default_max_recording_duration() -> u32 {
     DEFAULT_MAX_RECORDING_DURATION_SECONDS
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct TakeScreenshotArgs {
     pub target: CaptureTarget,
     #[serde(default)]
     pub hide_self: bool,
+    #[serde(default)]
+    pub crop: Option<IpcRect>,
+    #[serde(default)]
+    pub zoom: Option<f64>,
 }
 
 impl TakeScreenshotArgs {
     pub fn validate(&self) -> Result<(), ProtocolError> {
-        self.target.validate()
+        self.target.validate()?;
+        if let Some(crop) = &self.crop {
+            crop.validate()?;
+            if crop.x < 0 || crop.y < 0 {
+                return Err(ProtocolError::InvalidRequest(
+                    "crop x and y must not be negative".into(),
+                ));
+            }
+        }
+        if let Some(zoom) = self.zoom {
+            if !zoom.is_finite() || !(1.0..=MAX_SCREENSHOT_ZOOM).contains(&zoom) {
+                return Err(ProtocolError::InvalidRequest(format!(
+                    "zoom must be between 1.0 and {MAX_SCREENSHOT_ZOOM}"
+                )));
+            }
+        }
+        Ok(())
     }
 }
 
@@ -398,7 +419,7 @@ impl IpcHelloResponse {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum ToolArguments {
     GetStatus(EmptyArgs),
     ListDisplays(EmptyArgs),
@@ -771,8 +792,23 @@ mod tests {
                 },
             },
             hide_self: false,
+            crop: None,
+            zoom: Some(2.0),
         };
         assert!(shot.validate().is_ok());
+
+        let with_crop = TakeScreenshotArgs {
+            target: CaptureTarget::Window { window_id: 7 },
+            hide_self: false,
+            crop: Some(IpcRect {
+                x: 10,
+                y: 20,
+                width: 300,
+                height: 200,
+            }),
+            zoom: None,
+        };
+        assert!(with_crop.validate().is_ok());
 
         let invalid_rect = TakeScreenshotArgs {
             target: CaptureTarget::Region {
@@ -785,6 +821,8 @@ mod tests {
                 },
             },
             hide_self: false,
+            crop: None,
+            zoom: None,
         };
         assert!(invalid_rect.validate().is_err());
 
@@ -799,8 +837,45 @@ mod tests {
                 },
             },
             hide_self: false,
+            crop: None,
+            zoom: None,
         };
         assert!(too_wide.validate().is_err());
+
+        let mut negative_crop = with_crop.clone();
+        negative_crop.crop = Some(IpcRect {
+            x: -1,
+            y: 0,
+            width: 10,
+            height: 10,
+        });
+        assert!(negative_crop.validate().is_err());
+
+        let mut too_zoomed = with_crop.clone();
+        too_zoomed.zoom = Some(MAX_SCREENSHOT_ZOOM + 0.1);
+        assert!(too_zoomed.validate().is_err());
+
+        let mut low_zoom = with_crop;
+        low_zoom.zoom = Some(0.5);
+        assert!(low_zoom.validate().is_err());
+
+        let parsed_shot: TakeScreenshotArgs = serde_json::from_value(serde_json::json!({
+            "target": {"kind": "window", "window_id": 7},
+            "crop": {"x": 10, "y": 20, "width": 300, "height": 200},
+            "zoom": 2.5
+        }))
+        .unwrap();
+        assert_eq!(parsed_shot.zoom, Some(2.5));
+        assert_eq!(
+            parsed_shot.crop,
+            Some(IpcRect {
+                x: 10,
+                y: 20,
+                width: 300,
+                height: 200
+            })
+        );
+        assert!(parsed_shot.validate().is_ok());
 
         let recording: StartRecordingArgs = serde_json::from_value(serde_json::json!({
             "target": {"kind": "display", "display_id": 1}

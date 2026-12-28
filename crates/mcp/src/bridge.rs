@@ -8,7 +8,7 @@ use serde_json::{json, Value};
 use crate::protocol::{
     IpcError, IpcErrorCode, IpcHelloResponse, IpcRequest, IpcResponse, TokenScopes, ToolName,
     IPC_PROTOCOL_VERSION, MAX_MIC_DEVICE_ID_CHARS, MAX_RECORDING_DURATION_SECONDS,
-    MAX_REGION_DIMENSION,
+    MAX_REGION_DIMENSION, MAX_SCREENSHOT_ZOOM,
 };
 use crate::store::default_socket_path;
 use crate::token::{is_valid_token_format, zeroize_bytes, zeroize_string};
@@ -369,6 +369,25 @@ fn screenshot_schema() -> Value {
                 "type": "boolean",
                 "default": false,
                 "description": "Hide LazyScreenRecorder windows while capturing."
+            },
+            "crop": {
+                "type": "object",
+                "description": "Optional region relative to the captured target in logical pixels. Use it to capture only a sidebar, header, footer, or error area.",
+                "properties": {
+                    "x": {"type": "integer", "minimum": 0},
+                    "y": {"type": "integer", "minimum": 0},
+                    "width": {"type": "integer", "minimum": 1, "maximum": MAX_REGION_DIMENSION},
+                    "height": {"type": "integer", "minimum": 1, "maximum": MAX_REGION_DIMENSION}
+                },
+                "required": ["x", "y", "width", "height"],
+                "additionalProperties": false
+            },
+            "zoom": {
+                "type": "number",
+                "minimum": 1.0,
+                "maximum": MAX_SCREENSHOT_ZOOM,
+                "default": 1.0,
+                "description": "Optional upscale factor applied after capture and optional crop for closer inspection."
             }
         },
         "required": ["target"],
@@ -436,7 +455,7 @@ fn all_tool_specs() -> Vec<ToolSpec> {
         },
         ToolSpec {
             tool: ToolName::TakeScreenshot,
-            description: "Capture a display, window, or region as a staged PNG. Window capture uses native ScreenCaptureKit and rejects protected content. Requires screenshot scope.",
+            description: "Capture a display, window, or region as a staged PNG. Window capture uses native ScreenCaptureKit and rejects protected content. Optional crop captures a section relative to the target, and optional zoom upscales it for close inspection. Requires screenshot scope.",
             input_schema: screenshot_schema(),
         },
         ToolSpec {

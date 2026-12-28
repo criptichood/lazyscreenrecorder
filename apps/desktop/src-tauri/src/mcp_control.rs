@@ -1,13 +1,14 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use lsr_capture::CaptureError;
+use lsr_capture::{CaptureError, CaptureFrame};
 use lsr_core::geometry::{DisplayInfo, Rect};
 use lsr_core::presets::{FramingMode, QualityPresetId};
 use lsr_core::settings::{EncoderPreference, SeparateAudioFormat};
 use lsr_mcp::{
-    CaptureTarget as McpCaptureTarget, RecordingFraming, StartRecordingArgs, TakeScreenshotArgs,
-    ToolArguments, ToolCallContext, ToolExecutionError, ToolExecutor, ToolName,
+    CaptureTarget as McpCaptureTarget, IpcRect, RecordingFraming, StartRecordingArgs,
+    TakeScreenshotArgs, ToolArguments, ToolCallContext, ToolExecutionError, ToolExecutor,
+    ToolName,
 };
 use lsr_media::{CompletedRecording, MediaError, RecordingConfig, StagingManager};
 use lsr_services::{
@@ -112,9 +113,12 @@ impl DesktopToolExecutor {
             ));
         }
         let target_summary = describe_target(&args.target);
+        let crop = args.crop;
+        let zoom = args.zoom.unwrap_or(1.0);
+        let hide_self = args.hide_self;
         let target = to_service_target(args.target);
         let mut restore_main = false;
-        if args.hide_self {
+        if hide_self {
             if let Some(main) = self.app.get_webview_window("main") {
                 if main.is_visible().unwrap_or(false) {
                     let _ = main.hide();
@@ -124,7 +128,7 @@ impl DesktopToolExecutor {
             }
         }
         let outcome = (|| -> Result<Value, ToolExecutionError> {
-            let frame = self
+            let source_frame = self
                 .capture
                 .capture_target(target)
                 .map_err(map_capture_error)?;
@@ -133,6 +137,8 @@ impl DesktopToolExecutor {
                     "The capture was cancelled.".into(),
                 ));
             }
+            let cropped_frame = apply_screenshot_crop(&source_frame, crop)?;
+            let frame = apply_screenshot_zoom(&cropped_frame, zoom)?;
             let staging = StagingManager::default_dir().map_err(map_media_error)?;
             let path = staging
                 .allocate_capture_path("mcp_screenshot")
@@ -150,13 +156,25 @@ impl DesktopToolExecutor {
             let safe_path = staging
                 .verify_staged_file(&path)
                 .map_err(map_media_error)?;
+            let crop_json = crop.map(|rect| {
+                json!({
+                    "x": rect.x,
+                    "y": rect.y,
+                    "width": rect.width,
+                    "height": rect.height,
+                })
+            });
             Ok(json!({
                 "path": safe_path.display().to_string(),
                 "width": frame.width,
                 "height": frame.height,
+                "source_width": source_frame.width,
+                "source_height": source_frame.height,
                 "scale_factor": frame.scale_factor,
                 "display_id": frame.display_id,
                 "target": target_summary.clone(),
+                "crop": crop_json,
+                "zoom": zoom,
                 "mime_type": "image/png",
             }))
         })();
@@ -166,9 +184,14 @@ impl DesktopToolExecutor {
             }
         }
         if outcome.is_ok() {
+            let zoom_note = if zoom > 1.0 {
+                format!(" at {}x zoom", trim_zoom_factor(zoom))
+            } else {
+                String::new()
+            };
             let _ = self.app.emit(
                 "app-toast",
-                format!("MCP agent captured a screenshot of {target_summary}."),
+                format!("MCP agent captured a screenshot of {target_summary}{zoom_note}."),
             );
         }
         outcome
@@ -610,6 +633,82 @@ impl DesktopToolExecutor {
             crate::refresh_mcp_tray(&self.app);
         }
     }
+}
+
+const MAX_SCREENSHOT_OUTPUT_DIMENSION: u64 = 8192;
+const MAX_SCREENSHOT_OUTPUT_PIXELS: u64 = 16_000_000;
+
+fn trim_zoom_factor(zoom: f64) -> String {
+    let text = format!("{zoom:.2}");
+    text.trim_end_matches('0').trim_end_matches('.').to_string()
+}
+
+fn apply_screenshot_crop(
+    frame: &CaptureFrame,
+    crop: Option<IpcRect>,
+) -> Result<CaptureFrame, ToolExecutionError> {
+    let Some(crop) = crop else {
+        return Ok(frame.clone());
+    };
+    let scale = frame.scale_factor.max(1.0);
+    let phys_x = (crop.x as f64 * scale).round().max(0.0) as u32;
+    let phys_y = (crop.y as f64 * scale).round().max(0.0) as u32;
+    let phys_w = ((crop.width as f64 * scale).round() as u32).max(1);
+    let phys_h = ((crop.height as f64 * scale).round() as u32).max(1);
+    if phys_x >= frame.width
+        || phys_y >= frame.height
+        || phys_x.saturating_add(phys_w) > frame.width
+        || phys_y.saturating_add(phys_h) > frame.height
+    {
+        let logical_w = (frame.width as f64 / scale).round().max(1.0) as u32;
+        let logical_h = (frame.height as f64 / scale).round().max(1.0) as u32;
+        return Err(ToolExecutionError::InvalidRequest(format!(
+            "crop rectangle is outside the captured target ({logical_w}x{logical_h} logical pixels)"
+        )));
+    }
+    frame
+        .crop(Rect {
+            x: phys_x as i32,
+            y: phys_y as i32,
+            width: phys_w,
+            height: phys_h,
+        })
+        .map_err(|error| {
+            ToolExecutionError::InvalidRequest(format!("Could not crop screenshot: {error}"))
+        })
+}
+
+fn apply_screenshot_zoom(
+    frame: &CaptureFrame,
+    zoom: f64,
+) -> Result<CaptureFrame, ToolExecutionError> {
+    if zoom <= 1.0 {
+        return Ok(frame.clone());
+    }
+    let out_w = (frame.width as f64 * zoom).round().max(1.0) as u64;
+    let out_h = (frame.height as f64 * zoom).round().max(1.0) as u64;
+    if out_w > MAX_SCREENSHOT_OUTPUT_DIMENSION
+        || out_h > MAX_SCREENSHOT_OUTPUT_DIMENSION
+        || out_w.saturating_mul(out_h) > MAX_SCREENSHOT_OUTPUT_PIXELS
+    {
+        return Err(ToolExecutionError::InvalidRequest(format!(
+            "zoomed screenshot would be {out_w}x{out_h}, above the {MAX_SCREENSHOT_OUTPUT_DIMENSION}px / {} megapixel limit. Crop a smaller region or lower the zoom.",
+            MAX_SCREENSHOT_OUTPUT_PIXELS / 1_000_000
+        )));
+    }
+    let rgba = image::RgbaImage::from_raw(frame.width, frame.height, frame.rgba.clone()).ok_or_else(
+        || ToolExecutionError::Internal("Could not read captured screenshot pixels.".into()),
+    )?;
+    let resized = image::DynamicImage::ImageRgba8(rgba)
+        .resize_exact(out_w as u32, out_h as u32, image::imageops::FilterType::CatmullRom)
+        .to_rgba8();
+    Ok(CaptureFrame {
+        width: out_w as u32,
+        height: out_h as u32,
+        scale_factor: frame.scale_factor,
+        display_id: frame.display_id,
+        rgba: resized.into_raw(),
+    })
 }
 
 fn to_service_target(target: McpCaptureTarget) -> ServiceTarget {
