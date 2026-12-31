@@ -36,7 +36,8 @@ impl XcapBackend {
     }
 
     fn monitor_entries(&self) -> Result<Vec<MonitorEntry>, CaptureError> {
-        let monitors = Monitor::all().map_err(|err| backend_error("Could not enumerate displays", err))?;
+        let monitors =
+            Monitor::all().map_err(|err| backend_error("Could not enumerate displays", err))?;
         let mut entries = Vec::with_capacity(monitors.len());
         for (index, monitor) in monitors.into_iter().enumerate() {
             let width = monitor
@@ -57,12 +58,7 @@ impl XcapBackend {
                 .friendly_name()
                 .ok()
                 .filter(|name| !name.trim().is_empty())
-                .or_else(|| {
-                    monitor
-                        .name()
-                        .ok()
-                        .filter(|name| !name.trim().is_empty())
-                })
+                .or_else(|| monitor.name().ok().filter(|name| !name.trim().is_empty()))
                 .unwrap_or_else(|| format!("Display {}", index + 1));
             let is_primary = monitor.is_primary().unwrap_or(false);
             let raw_bounds = Rect {
@@ -160,12 +156,9 @@ impl CaptureBackend for XcapBackend {
             let Ok(id) = window.id() else {
                 continue;
             };
-            let (Ok(x), Ok(y), Ok(width), Ok(height)) = (
-                window.x(),
-                window.y(),
-                window.width(),
-                window.height(),
-            ) else {
+            let (Ok(x), Ok(y), Ok(width), Ok(height)) =
+                (window.x(), window.y(), window.width(), window.height())
+            else {
                 continue;
             };
             if width < 48 || height < 48 {
@@ -257,9 +250,7 @@ impl CaptureBackend for XcapBackend {
                 Self::entry_for_raw_point(&entries, center_x, center_y)
             })
             .unwrap_or(&entries[0]);
-        let image = window
-            .capture_image()
-            .map_err(window_capture_error)?;
+        let image = window.capture_image().map_err(window_capture_error)?;
         let (width, height) = image.dimensions();
         if width == 0 || height == 0 {
             return Err(CaptureError::Backend(

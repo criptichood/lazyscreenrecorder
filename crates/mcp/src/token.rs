@@ -212,7 +212,7 @@ pub(crate) fn hex_decode(hex: &str) -> Option<Vec<u8>> {
     }
     let bytes = hex.as_bytes();
     let mut out = Vec::with_capacity(bytes.len() / 2);
-    for pair in bytes.chunks_exact(2) {
+    for pair in bytes.as_chunks::<2>().0 {
         let high = hex_nibble(pair[0])?;
         let low = hex_nibble(pair[1])?;
         out.push((high << 4) | low);
@@ -257,7 +257,8 @@ pub fn is_valid_token_format(token: &str) -> bool {
     let Some(hex) = token.strip_prefix(TOKEN_PREFIX) else {
         return false;
     };
-    hex.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+    hex.bytes()
+        .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
 }
 
 pub(crate) fn hash_token(token: &str, salt: &[u8]) -> [u8; 32] {
@@ -318,15 +319,24 @@ mod tests {
 
         let mut empty_label = base.clone();
         empty_label.label = "   ".into();
-        assert!(matches!(empty_label.normalize(), Err(TokenError::InvalidLabel(_))));
+        assert!(matches!(
+            empty_label.normalize(),
+            Err(TokenError::InvalidLabel(_))
+        ));
 
         let mut too_long = base.clone();
         too_long.label = "x".repeat(MAX_LABEL_CHARS + 1);
-        assert!(matches!(too_long.normalize(), Err(TokenError::InvalidLabel(_))));
+        assert!(matches!(
+            too_long.normalize(),
+            Err(TokenError::InvalidLabel(_))
+        ));
 
         let mut control = base.clone();
         control.label = "bad\nlabel".into();
-        assert!(matches!(control.normalize(), Err(TokenError::InvalidLabel(_))));
+        assert!(matches!(
+            control.normalize(),
+            Err(TokenError::InvalidLabel(_))
+        ));
 
         let mut no_scope = base.clone();
         no_scope.scopes = TokenScopes {
@@ -336,7 +346,10 @@ mod tests {
             record_audio: false,
             manage_recordings: false,
         };
-        assert!(matches!(no_scope.normalize(), Err(TokenError::InvalidScopes(_))));
+        assert!(matches!(
+            no_scope.normalize(),
+            Err(TokenError::InvalidScopes(_))
+        ));
 
         let mut persistent_no_ttl = base.clone();
         persistent_no_ttl.persistent = true;
@@ -344,11 +357,17 @@ mod tests {
 
         let mut short_ttl = base.clone();
         short_ttl.ttl_seconds = Some(MIN_TTL_SECONDS - 1);
-        assert!(matches!(short_ttl.normalize(), Err(TokenError::InvalidLifetime(_))));
+        assert!(matches!(
+            short_ttl.normalize(),
+            Err(TokenError::InvalidLifetime(_))
+        ));
 
         let mut long_ttl = base.clone();
         long_ttl.ttl_seconds = Some(MAX_TTL_SECONDS + 1);
-        assert!(matches!(long_ttl.normalize(), Err(TokenError::InvalidLifetime(_))));
+        assert!(matches!(
+            long_ttl.normalize(),
+            Err(TokenError::InvalidLifetime(_))
+        ));
 
         let mut ninety_days = base.clone();
         ninety_days.ttl_seconds = Some(90 * 24 * 60 * 60);

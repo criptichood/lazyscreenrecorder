@@ -834,6 +834,7 @@ fn get_overlay_frame_png(
 }
 
 #[tauri::command]
+#[allow(clippy::too_many_arguments)]
 fn commit_region_snip(
     app: AppHandle,
     state: State<'_, AppState>,
@@ -2457,7 +2458,7 @@ fn list_saved_recordings(state: State<'_, AppState>) -> Result<Vec<OrphanedRecor
             has_motion: false,
         });
     }
-    out.sort_by(|a, b| b.modified_epoch_secs.cmp(&a.modified_epoch_secs));
+    out.sort_by_key(|a| std::cmp::Reverse(a.modified_epoch_secs));
     out.truncate(20);
     Ok(out)
 }
@@ -2814,6 +2815,7 @@ fn cancel_region_picker(app: AppHandle, state: State<'_, AppState>) -> Result<()
 }
 
 #[tauri::command]
+#[allow(clippy::too_many_arguments)]
 async fn export_dual_dialog(
     window: tauri::Window,
     state: State<'_, AppState>,
@@ -2902,6 +2904,7 @@ async fn export_dual_dialog(
 }
 
 #[tauri::command]
+#[allow(clippy::too_many_arguments)]
 async fn export_single_variant_dialog(
     window: tauri::Window,
     state: State<'_, AppState>,

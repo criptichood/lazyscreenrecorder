@@ -14,8 +14,7 @@ use crate::store::default_socket_path;
 use crate::token::{is_valid_token_format, zeroize_bytes, zeroize_string};
 
 pub const LATEST_MCP_PROTOCOL_VERSION: &str = "2025-06-18";
-pub const SUPPORTED_MCP_PROTOCOL_VERSIONS: [&str; 3] =
-    ["2025-06-18", "2025-03-26", "2024-11-05"];
+pub const SUPPORTED_MCP_PROTOCOL_VERSIONS: [&str; 3] = ["2025-06-18", "2025-03-26", "2024-11-05"];
 pub const MAX_MCP_STDIO_LINE_BYTES: usize = 512 * 1024;
 pub const MAX_MCP_OUTPUT_BYTES: usize = 48 * 1024 * 1024;
 pub const MAX_INLINE_SCREENSHOT_BYTES: u64 = 32 * 1024 * 1024;
@@ -184,10 +183,7 @@ struct LocalTransport {
 }
 
 impl LocalTransport {
-    fn connect(
-        socket_path: &Path,
-        token: &SecretToken,
-    ) -> Result<Self, BridgeError> {
+    fn connect(socket_path: &Path, token: &SecretToken) -> Result<Self, BridgeError> {
         use std::time::Duration;
 
         let mut stream =
@@ -502,14 +498,11 @@ fn visible_tools(scopes: TokenScopes) -> Vec<Value> {
 }
 
 fn parse_tool_name(name: &str) -> Option<ToolName> {
-    ToolName::ALL
-        .into_iter()
-        .find(|tool| tool.as_str() == name)
+    ToolName::ALL.into_iter().find(|tool| tool.as_str() == name)
 }
 
 fn base64_encode(bytes: &[u8]) -> String {
-    const TABLE: &[u8; 64] =
-        b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
     for chunk in bytes.chunks(3) {
         let b0 = chunk[0];
@@ -548,9 +541,7 @@ fn load_screenshot(path: &str) -> ScreenshotLoad {
     let metadata = match std::fs::metadata(path) {
         Ok(metadata) => metadata,
         Err(_) => {
-            return ScreenshotLoad::Missing(
-                "The staged screenshot file could not be read.".into(),
-            )
+            return ScreenshotLoad::Missing("The staged screenshot file could not be read.".into())
         }
     };
     if !metadata.is_file() {
@@ -564,17 +555,15 @@ fn load_screenshot(path: &str) -> ScreenshotLoad {
             ScreenshotLoad::Inline(bytes)
         }
         Ok(_) => ScreenshotLoad::TooLarge,
-        Err(_) => ScreenshotLoad::Missing(
-            "The staged screenshot file could not be read.".into(),
-        ),
+        Err(_) => ScreenshotLoad::Missing("The staged screenshot file could not be read.".into()),
     }
 }
 
 fn render_tool_result(tool: ToolName, result: Value) -> Value {
     if tool == ToolName::TakeScreenshot {
         if let Some(path) = result.get("path").and_then(Value::as_str) {
-            let metadata_text = serde_json::to_string_pretty(&result)
-                .unwrap_or_else(|_| "{}".into());
+            let metadata_text =
+                serde_json::to_string_pretty(&result).unwrap_or_else(|_| "{}".into());
             match load_screenshot(path) {
                 ScreenshotLoad::Inline(bytes) => {
                     let mime = result
@@ -609,9 +598,7 @@ fn render_tool_result(tool: ToolName, result: Value) -> Value {
                     });
                 }
                 ScreenshotLoad::Missing(message) => {
-                    return tool_error(&format!(
-                        "{message} The screenshot is saved at {path}."
-                    ));
+                    return tool_error(&format!("{message} The screenshot is saved at {path}."));
                 }
             }
         }
@@ -632,10 +619,7 @@ enum CallOutcome {
     Disconnected(String),
 }
 
-fn handle_tool_call<T: ToolTransport>(
-    transport: &mut T,
-    params: &Value,
-) -> CallOutcome {
+fn handle_tool_call<T: ToolTransport>(transport: &mut T, params: &Value) -> CallOutcome {
     let Some(object) = params.as_object() else {
         return CallOutcome::ProtocolError {
             code: -32602,
@@ -672,12 +656,8 @@ fn handle_tool_call<T: ToolTransport>(
     }
     match transport.call(tool, arguments) {
         Ok(result) => CallOutcome::Result(render_tool_result(tool, result)),
-        Err(BridgeCallError::Server(error)) => {
-            CallOutcome::Result(tool_error(&error.message))
-        }
-        Err(BridgeCallError::Request(message)) => {
-            CallOutcome::Result(tool_error(&message))
-        }
+        Err(BridgeCallError::Server(error)) => CallOutcome::Result(tool_error(&error.message)),
+        Err(BridgeCallError::Request(message)) => CallOutcome::Result(tool_error(&message)),
         Err(BridgeCallError::Disconnected(message)) => CallOutcome::Disconnected(message),
     }
 }
@@ -685,9 +665,7 @@ fn handle_tool_call<T: ToolTransport>(
 fn negotiate_version(params: &Value) -> String {
     let requested = params.get("protocolVersion").and_then(Value::as_str);
     match requested {
-        Some(version) if SUPPORTED_MCP_PROTOCOL_VERSIONS.contains(&version) => {
-            version.to_string()
-        }
+        Some(version) if SUPPORTED_MCP_PROTOCOL_VERSIONS.contains(&version) => version.to_string(),
         _ => LATEST_MCP_PROTOCOL_VERSION.to_string(),
     }
 }
@@ -731,12 +709,7 @@ fn write_result<W: Write>(output: &mut W, id: Value, result: Value) -> io::Resul
     output.flush()
 }
 
-fn write_error<W: Write>(
-    output: &mut W,
-    id: Value,
-    code: i64,
-    message: &str,
-) -> io::Result<()> {
+fn write_error<W: Write>(output: &mut W, id: Value, code: i64, message: &str) -> io::Result<()> {
     let bytes = serde_json::to_vec(&json!({
         "jsonrpc": "2.0",
         "id": id,
@@ -839,13 +812,23 @@ pub(crate) fn serve_mcp_stdio<R: BufRead, W: Write, T: ToolTransport>(
         }
         if object.get("jsonrpc").and_then(Value::as_str) != Some("2.0") {
             if id_present {
-                write_error(&mut *output, id.unwrap_or(Value::Null), -32600, "Invalid Request")?;
+                write_error(
+                    &mut *output,
+                    id.unwrap_or(Value::Null),
+                    -32600,
+                    "Invalid Request",
+                )?;
             }
             continue;
         }
         let Some(method) = object.get("method").and_then(Value::as_str) else {
             if id_present {
-                write_error(&mut *output, id.unwrap_or(Value::Null), -32600, "Invalid Request")?;
+                write_error(
+                    &mut *output,
+                    id.unwrap_or(Value::Null),
+                    -32600,
+                    "Invalid Request",
+                )?;
             }
             continue;
         };
@@ -906,8 +889,8 @@ pub(crate) fn serve_mcp_stdio<R: BufRead, W: Write, T: ToolTransport>(
 
 fn run_bridge_inner() -> Result<ServeOutcome, BridgeError> {
     let token = resolve_token_from_env()?;
-    let socket_path = default_socket_path()
-        .map_err(|err| BridgeError::Protocol(err.to_string()))?;
+    let socket_path =
+        default_socket_path().map_err(|err| BridgeError::Protocol(err.to_string()))?;
     let mut transport = LocalTransport::connect(&socket_path, &token)?;
     drop(token);
     let stdin = io::stdin();
@@ -1042,7 +1025,10 @@ mod tests {
             use std::os::unix::fs::PermissionsExt;
             std::fs::set_permissions(&bad, std::fs::Permissions::from_mode(0o600)).unwrap();
         }
-        assert!(matches!(read_token_file(&bad), Err(BridgeError::InvalidToken)));
+        assert!(matches!(
+            read_token_file(&bad),
+            Err(BridgeError::InvalidToken)
+        ));
 
         #[cfg(unix)]
         {
@@ -1059,10 +1045,7 @@ mod tests {
     #[test]
     fn token_resolution_prefers_file_and_validates_env() {
         let token = format!("lsrmcp_{}", "b".repeat(64));
-        let dir = std::env::temp_dir().join(format!(
-            "lsr_bridge_resolve_{}",
-            std::process::id()
-        ));
+        let dir = std::env::temp_dir().join(format!("lsr_bridge_resolve_{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let file = dir.join("token");
@@ -1079,8 +1062,8 @@ mod tests {
         .unwrap();
         assert_eq!(loaded.expose(), token);
 
-        let env_token = resolve_token_values(None, Some(OsString::from(format!(" {token}\n"))))
-            .unwrap();
+        let env_token =
+            resolve_token_values(None, Some(OsString::from(format!(" {token}\n")))).unwrap();
         assert_eq!(env_token.expose(), token);
         assert!(matches!(
             resolve_token_values(None, Some(OsString::from("bad"))),
@@ -1142,7 +1125,13 @@ mod tests {
             .collect();
         assert_eq!(
             names,
-            vec!["get_status", "list_displays", "list_windows", "list_audio_inputs", "get_recording_state"]
+            vec![
+                "get_status",
+                "list_displays",
+                "list_windows",
+                "list_audio_inputs",
+                "get_recording_state"
+            ]
         );
         assert_eq!(messages[2]["result"]["isError"], true);
         let denial = messages[2]["result"]["content"][0]["text"]
@@ -1156,10 +1145,8 @@ mod tests {
 
     #[test]
     fn screenshot_result_returns_image_and_metadata_content() {
-        let dir = std::env::temp_dir().join(format!(
-            "lsr_bridge_screenshot_{}",
-            std::process::id()
-        ));
+        let dir =
+            std::env::temp_dir().join(format!("lsr_bridge_screenshot_{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let png_path = dir.join("shot.png");
@@ -1182,10 +1169,7 @@ mod tests {
         let content = messages[1]["result"]["content"].as_array().unwrap();
         assert_eq!(content[0]["type"], "image");
         assert_eq!(content[0]["mimeType"], "image/png");
-        assert_eq!(
-            content[0]["data"].as_str().unwrap(),
-            base64_encode(bytes)
-        );
+        assert_eq!(content[0]["data"].as_str().unwrap(), base64_encode(bytes));
         assert_eq!(content[1]["type"], "text");
         assert!(content[1]["text"].as_str().unwrap().contains("shot.png"));
         let _ = std::fs::remove_dir_all(&dir);
@@ -1250,7 +1234,10 @@ mod tests {
             "{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"tools/call\",\"params\":{}}\n"
         );
         let (messages, _) = run_session(input, &mut transport);
-        assert_eq!(messages[0]["result"]["protocolVersion"], LATEST_MCP_PROTOCOL_VERSION);
+        assert_eq!(
+            messages[0]["result"]["protocolVersion"],
+            LATEST_MCP_PROTOCOL_VERSION
+        );
         assert_eq!(messages[1]["error"]["code"], -32602);
         assert_eq!(messages[2]["error"]["code"], -32602);
         assert_eq!(messages[3]["error"]["code"], -32602);
@@ -1261,7 +1248,9 @@ mod tests {
     fn unix_transport_connects_to_local_server_and_forwards_calls() {
         use crate::peer::{PeerError, PeerIdentity, PeerVerifier};
         use crate::runtime::McpRuntime;
-        use crate::server::{ControlServer, ServerConfig, ToolCallContext, ToolExecutionError, ToolExecutor};
+        use crate::server::{
+            ControlServer, ServerConfig, ToolCallContext, ToolExecutionError, ToolExecutor,
+        };
         use crate::token::CreateTokenParams;
         use std::sync::atomic::{AtomicU64, Ordering};
         use std::sync::{Arc, Mutex};
@@ -1271,7 +1260,10 @@ mod tests {
             peer: PeerIdentity,
         }
         impl PeerVerifier for TestVerifier {
-            fn verify(&self, _stream: &crate::transport::LocalStream) -> Result<PeerIdentity, PeerError> {
+            fn verify(
+                &self,
+                _stream: &crate::transport::LocalStream,
+            ) -> Result<PeerIdentity, PeerError> {
                 Ok(self.peer.clone())
             }
         }
@@ -1354,7 +1346,10 @@ mod tests {
             .as_str()
             .unwrap()
             .contains("get_status"));
-        assert_eq!(executor.called.lock().unwrap().as_slice(), &[ToolName::GetStatus]);
+        assert_eq!(
+            executor.called.lock().unwrap().as_slice(),
+            &[ToolName::GetStatus]
+        );
         drop(transport);
         handle.stop();
         let _ = std::fs::remove_dir_all(&dir);

@@ -9,7 +9,6 @@ pub mod token;
 mod transport;
 
 pub use audit::{AuditEntry, AuditLog};
-pub use transport::LocalStream;
 pub use bridge::run_bridge;
 pub use peer::{evaluate_peer, ApprovedClient, PeerAuthDecision, PeerError, PeerIdentity};
 pub use peer::{PeerVerifier, SystemPeerVerifier};
@@ -31,6 +30,7 @@ pub use server::{
     MAX_AUDIT_ENTRIES,
 };
 pub use store::{default_runtime_dir, default_socket_path, default_tokens_path, TokenStore};
+pub use transport::LocalStream;
 pub fn endpoint_display(socket_path: &std::path::Path) -> String {
     transport::endpoint_display(socket_path)
 }

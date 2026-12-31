@@ -110,7 +110,12 @@ mod tests {
     fn audit_log_is_bounded() {
         let mut log = AuditLog::new(3);
         for i in 0..5 {
-            log.record(Some("Agent"), "tool_call", Some(&format!("display {}", i)), "ok");
+            log.record(
+                Some("Agent"),
+                "tool_call",
+                Some(&format!("display {}", i)),
+                "ok",
+            );
         }
         let entries = log.entries();
         assert_eq!(entries.len(), 3);
@@ -124,7 +129,12 @@ mod tests {
     fn audit_redacts_tokens_and_control_characters() {
         let token = format!("lsrmcp_{}", "a".repeat(64));
         let mut log = AuditLog::new(4);
-        log.record(Some("Agent\nName"), "auth", Some(&format!("bad {token}")), &format!("got {token}"));
+        log.record(
+            Some("Agent\nName"),
+            "auth",
+            Some(&format!("bad {token}")),
+            &format!("got {token}"),
+        );
         let entry = &log.entries()[0];
         assert_eq!(entry.token_label.as_deref(), Some("Agent Name"));
         assert!(!entry.outcome.contains("lsrmcp_"));

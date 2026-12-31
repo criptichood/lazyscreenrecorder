@@ -31,7 +31,10 @@ pub enum RecordingServiceError {
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum RecordingOrigin {
     User,
-    Agent { token_id: String, session_id: String },
+    Agent {
+        token_id: String,
+        session_id: String,
+    },
 }
 
 impl RecordingOrigin {
@@ -378,10 +381,11 @@ impl RecordingService {
             .active
             .lock()
             .map_err(|_| RecordingServiceError::StateUnavailable)?;
-        let recording = active
-            .as_mut()
-            .ok_or(RecordingServiceError::NotRecording)?;
-        recording.recording.pause().map_err(RecordingServiceError::Media)
+        let recording = active.as_mut().ok_or(RecordingServiceError::NotRecording)?;
+        recording
+            .recording
+            .pause()
+            .map_err(RecordingServiceError::Media)
     }
 
     pub fn resume(&self) -> Result<(), RecordingServiceError> {
@@ -390,9 +394,7 @@ impl RecordingService {
             .active
             .lock()
             .map_err(|_| RecordingServiceError::StateUnavailable)?;
-        let recording = active
-            .as_mut()
-            .ok_or(RecordingServiceError::NotRecording)?;
+        let recording = active.as_mut().ok_or(RecordingServiceError::NotRecording)?;
         recording
             .recording
             .resume()
@@ -405,9 +407,7 @@ impl RecordingService {
             .active
             .lock()
             .map_err(|_| RecordingServiceError::StateUnavailable)?;
-        let recording = active
-            .as_mut()
-            .ok_or(RecordingServiceError::NotRecording)?;
+        let recording = active.as_mut().ok_or(RecordingServiceError::NotRecording)?;
         recording
             .recording
             .set_mic_muted(muted)
@@ -420,9 +420,7 @@ impl RecordingService {
             .active
             .lock()
             .map_err(|_| RecordingServiceError::StateUnavailable)?;
-        let recording = active
-            .as_mut()
-            .ok_or(RecordingServiceError::NotRecording)?;
+        let recording = active.as_mut().ok_or(RecordingServiceError::NotRecording)?;
         recording
             .recording
             .set_mouse_follow_paused(paused)
@@ -491,9 +489,18 @@ mod tests {
     #[test]
     fn inactive_service_rejects_lifecycle_calls() {
         let service = RecordingService::new();
-        assert!(matches!(service.stop(), Err(RecordingServiceError::NotRecording)));
-        assert!(matches!(service.pause(), Err(RecordingServiceError::NotRecording)));
-        assert!(matches!(service.resume(), Err(RecordingServiceError::NotRecording)));
+        assert!(matches!(
+            service.stop(),
+            Err(RecordingServiceError::NotRecording)
+        ));
+        assert!(matches!(
+            service.pause(),
+            Err(RecordingServiceError::NotRecording)
+        ));
+        assert!(matches!(
+            service.resume(),
+            Err(RecordingServiceError::NotRecording)
+        ));
         assert!(matches!(
             service.set_mic_muted(true),
             Err(RecordingServiceError::NotRecording)

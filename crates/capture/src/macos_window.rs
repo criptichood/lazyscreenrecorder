@@ -32,15 +32,12 @@ fn ensure_helper_binary() -> Result<PathBuf, CaptureError> {
         if let Some(dir) = exe.parent() {
             let bundled = dir.join("lsr-macos-capture");
             if bundled.is_file() {
-                lsr_core::macos_code_sign::verify_bundled_executable(
-                    &bundled,
-                    "lsr-macos-capture",
-                )
-                .map_err(|message| {
-                    CaptureError::Backend(format!(
-                        "The bundled macOS window capture helper is invalid: {message}"
-                    ))
-                })?;
+                lsr_core::macos_code_sign::verify_bundled_executable(&bundled, "lsr-macos-capture")
+                    .map_err(|message| {
+                        CaptureError::Backend(format!(
+                            "The bundled macOS window capture helper is invalid: {message}"
+                        ))
+                    })?;
                 return Ok(bundled);
             }
         }
@@ -67,7 +64,11 @@ fn compile_dev_helper() -> Result<PathBuf, CaptureError> {
         .join("LazyScreenRecorder")
         .join("bin");
     std::fs::create_dir_all(&cache_base)?;
-    let hash_tag = format!("v{}_{:016x}", lsr_core::APP_VERSION, source_hash(SWIFT_SOURCE));
+    let hash_tag = format!(
+        "v{}_{:016x}",
+        lsr_core::APP_VERSION,
+        source_hash(SWIFT_SOURCE)
+    );
     let bin_path = cache_base.join(format!("lsr-macos-capture-{hash_tag}"));
     if bin_path.is_file() {
         return Ok(bin_path);
@@ -163,11 +164,7 @@ pub fn capture_window(window_id: u32, display_id: u32) -> Result<CaptureFrame, C
         .join("LazyScreenRecorder")
         .join("window_capture");
     std::fs::create_dir_all(&capture_dir)?;
-    let output_path = capture_dir.join(format!(
-        "window_{}_{}.png",
-        std::process::id(),
-        seq
-    ));
+    let output_path = capture_dir.join(format!("window_{}_{}.png", std::process::id(), seq));
     let _ = std::fs::remove_file(&output_path);
     let outcome = (|| -> Result<CaptureFrame, CaptureError> {
         let output = Command::new(&helper)

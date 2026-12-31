@@ -103,7 +103,10 @@ impl ActiveDesktopRecording {
             FramingMode::CustomRegion => "region",
             FramingMode::DualMode => "dual",
         };
-        let session_id = format!("{mode_tag}_{}", chrono::Local::now().format("%Y%m%d_%H%M%S"));
+        let session_id = format!(
+            "{mode_tag}_{}",
+            chrono::Local::now().format("%Y%m%d_%H%M%S")
+        );
         let (video_path, mut audio_path) = staging.allocate_session_paths(&session_id)?;
         if matches!(config.separate_audio_format, SeparateAudioFormat::Wav) {
             audio_path.set_extension("wav");
@@ -167,7 +170,9 @@ impl ActiveDesktopRecording {
                 }
                 result
             })
-            .map_err(|err| MediaError::Encoder(format!("Could not start recording thread: {err}")))?;
+            .map_err(|err| {
+                MediaError::Encoder(format!("Could not start recording thread: {err}"))
+            })?;
 
         match ready_rx.recv_timeout(Duration::from_secs(35)) {
             Ok(Ok(())) => Ok(Self {
@@ -303,7 +308,10 @@ fn run_worker(
         .filter(|value| value.is_finite() && *value > 0.0)
         .unwrap_or(1.0);
     let (logical_width, logical_height) = if cfg!(target_os = "windows") {
-        ((monitor_width_raw / scale_factor).round().max(1.0), (monitor_height_raw / scale_factor).round().max(1.0))
+        (
+            (monitor_width_raw / scale_factor).round().max(1.0),
+            (monitor_height_raw / scale_factor).round().max(1.0),
+        )
     } else {
         (monitor_width_raw.max(1.0), monitor_height_raw.max(1.0))
     };
@@ -441,13 +449,14 @@ fn run_worker(
     } else {
         0
     };
-    let mut motion = MotionTracker::new(config.mouse_follow && is_dual, output_width, output_height, mobile_width);
-    let cursor_mapper = CursorMapper::new(
-        monitor_x_raw,
-        scale_factor,
-        logical_width,
-        config.crop_rect,
+    let mut motion = MotionTracker::new(
+        config.mouse_follow && is_dual,
+        output_width,
+        output_height,
+        mobile_width,
     );
+    let cursor_mapper =
+        CursorMapper::new(monitor_x_raw, scale_factor, logical_width, config.crop_rect);
 
     let _ = ready_tx.send(Ok(()));
 
@@ -540,7 +549,11 @@ fn run_worker(
             let snapshot = {
                 let mut guard = match telemetry.lock() {
                     Ok(guard) => guard,
-                    Err(_) => break Err(MediaError::Encoder("Recording telemetry lock failed".into())),
+                    Err(_) => {
+                        break Err(MediaError::Encoder(
+                            "Recording telemetry lock failed".into(),
+                        ))
+                    }
                 };
                 guard.phase = phase;
                 guard.elapsed_ms = elapsed_ms;
@@ -578,11 +591,12 @@ fn run_worker(
 
     if frames_written == 0 {
         cleanup_temps(&[&work_video, &mic_path, &sys_path]);
-        return Err(MediaError::Encoder("Recorder captured no video frames".into()));
+        return Err(MediaError::Encoder(
+            "Recorder captured no video frames".into(),
+        ));
     }
 
-    let duration_secs =
-        (frames_written as f64 / f64::from(fps.max(1))).max(0.05);
+    let duration_secs = (frames_written as f64 / f64::from(fps.max(1))).max(0.05);
     let finalize_result = finalize_recording(
         &ffmpeg,
         &work_video,
@@ -597,7 +611,9 @@ fn run_worker(
 
     let sidecar = motion_sidecar_path(&video_path);
     let follow_saved = motion.save(&sidecar);
-    let size_bytes = std::fs::metadata(&video_path).map(|meta| meta.len()).unwrap_or(0);
+    let size_bytes = std::fs::metadata(&video_path)
+        .map(|meta| meta.len())
+        .unwrap_or(0);
     if size_bytes == 0 {
         return Err(MediaError::Encoder("Recording output is empty".into()));
     }
@@ -681,15 +697,24 @@ fn frame_crop_px(
     };
     let scale_x = f64::from(frame_width) / logical_width.max(1.0);
     let scale_y = f64::from(frame_height) / logical_height.max(1.0);
-    let x = (f64::from(rect.x) * scale_x).round().clamp(0.0, f64::from(frame_width.saturating_sub(1))) as u32;
-    let y = (f64::from(rect.y) * scale_y).round().clamp(0.0, f64::from(frame_height.saturating_sub(1))) as u32;
+    let x = (f64::from(rect.x) * scale_x)
+        .round()
+        .clamp(0.0, f64::from(frame_width.saturating_sub(1))) as u32;
+    let y = (f64::from(rect.y) * scale_y)
+        .round()
+        .clamp(0.0, f64::from(frame_height.saturating_sub(1))) as u32;
     let width = (f64::from(rect.width) * scale_x)
         .round()
         .clamp(2.0, f64::from(frame_width.saturating_sub(x).max(2))) as u32;
     let height = (f64::from(rect.height) * scale_y)
         .round()
         .clamp(2.0, f64::from(frame_height.saturating_sub(y).max(2))) as u32;
-    (x, y, width.min(frame_width.saturating_sub(x)).max(1), height.min(frame_height.saturating_sub(y)).max(1))
+    (
+        x,
+        y,
+        width.min(frame_width.saturating_sub(x)).max(1),
+        height.min(frame_height.saturating_sub(y)).max(1),
+    )
 }
 
 fn prepare_frame(
@@ -810,11 +835,14 @@ fn finalize_recording(
             .copied()
             .find(|track| track.is_mic)
             .or_else(|| live_tracks.first().copied())
-            .ok_or_else(|| MediaError::Encoder("No audio track available for separate export".into()))?;
+            .ok_or_else(|| {
+                MediaError::Encoder("No audio track available for separate export".into())
+            })?;
         if separate_path.exists() {
             let _ = std::fs::remove_file(separate_path);
         }
-        let mut filter = "aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo".to_string();
+        let mut filter =
+            "aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo".to_string();
         if sep_track.is_mic {
             let gain = config.mic_gain.clamp(0.0, 2.5);
             if (gain - 1.0).abs() > 0.001 {

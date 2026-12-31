@@ -67,7 +67,11 @@ pub(crate) fn run_ffmpeg(ffmpeg: &Path, args: &[String]) -> Result<Output, Media
     Ok(output)
 }
 
-pub(crate) fn run_ffmpeg_checked(ffmpeg: &Path, args: &[String], context: &str) -> Result<Output, MediaError> {
+pub(crate) fn run_ffmpeg_checked(
+    ffmpeg: &Path,
+    args: &[String],
+    context: &str,
+) -> Result<Output, MediaError> {
     run_ffmpeg(ffmpeg, args).map_err(|err| match err {
         MediaError::Encoder(detail) => MediaError::Encoder(format!("{context}: {detail}")),
         other => other,
@@ -161,10 +165,9 @@ pub fn generate_video_thumbnail_png(video_path: &Path) -> Result<Vec<u8>, MediaE
             "png".into(),
             "pipe:1".into(),
         ];
-        let output = Command::new(&ffmpeg)
-            .args(&args)
-            .output()
-            .map_err(|err| MediaError::Encoder(format!("Could not generate video thumbnail: {err}")))?;
+        let output = Command::new(&ffmpeg).args(&args).output().map_err(|err| {
+            MediaError::Encoder(format!("Could not generate video thumbnail: {err}"))
+        })?;
         if output.status.success() && !output.stdout.is_empty() {
             return Ok(output.stdout);
         }

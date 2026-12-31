@@ -126,7 +126,9 @@ pub(crate) fn open_mic_track(
         write_f32_samples(&sink_cb, &processed);
     };
     let (stream, sample_rate, channels) = open_raw_input(&device, false, handler)?;
-    stream.play().map_err(|err| format!("Could not start microphone stream: {err}"))?;
+    stream
+        .play()
+        .map_err(|err| format!("Could not start microphone stream: {err}"))?;
     Ok(OpenAudioTrack {
         stream,
         sample_rate,
@@ -229,11 +231,7 @@ enum MicCommand {
 }
 
 impl ActiveMicMonitor {
-    pub fn start<F>(
-        device_id: Option<&str>,
-        gain: f64,
-        on_sample: F,
-    ) -> Result<Self, MediaError>
+    pub fn start<F>(device_id: Option<&str>, gain: f64, on_sample: F) -> Result<Self, MediaError>
     where
         F: Fn(MicMonitorSample) + Send + 'static,
     {
@@ -290,7 +288,8 @@ impl ActiveMicMonitor {
                     }
                 };
                 if let Err(err) = stream.play() {
-                    let _ = ready_tx.send(Err(format!("Could not start microphone monitor: {err}")));
+                    let _ =
+                        ready_tx.send(Err(format!("Could not start microphone monitor: {err}")));
                     return;
                 }
                 let _ = ready_tx.send(Ok(()));
@@ -302,7 +301,9 @@ impl ActiveMicMonitor {
                 }
                 drop(stream);
             })
-            .map_err(|err| MediaError::Encoder(format!("Could not start microphone monitor thread: {err}")))?;
+            .map_err(|err| {
+                MediaError::Encoder(format!("Could not start microphone monitor thread: {err}"))
+            })?;
 
         match ready_rx.recv_timeout(Duration::from_secs(6)) {
             Ok(Ok(())) => Ok(Self {
@@ -369,7 +370,10 @@ fn create_sink(path: &Path) -> Result<Arc<Mutex<BufWriter<File>>>, String> {
             .map_err(|err| format!("Could not create audio workspace: {err}"))?;
     }
     let file = File::create(path).map_err(|err| format!("Could not create audio file: {err}"))?;
-    Ok(Arc::new(Mutex::new(BufWriter::with_capacity(64 * 1024, file))))
+    Ok(Arc::new(Mutex::new(BufWriter::with_capacity(
+        64 * 1024,
+        file,
+    ))))
 }
 
 fn open_raw_input<H>(
@@ -410,7 +414,9 @@ where
             | SampleFormat::I8
             | SampleFormat::U8
     ) {
-        return Err(format!("Unsupported audio sample format: {sample_format:?}"));
+        return Err(format!(
+            "Unsupported audio sample format: {sample_format:?}"
+        ));
     }
     let channels = supported.channels();
     let sample_rate = supported.sample_rate();
@@ -470,11 +476,7 @@ fn convert_data(data: &Data, out: &mut Vec<f32>) -> bool {
             let Some(values) = data.as_slice::<i32>() else {
                 return false;
             };
-            out.extend(
-                values
-                    .iter()
-                    .map(|value| *value as f32 / 2_147_483_648.0),
-            );
+            out.extend(values.iter().map(|value| *value as f32 / 2_147_483_648.0));
         }
         SampleFormat::U32 => {
             let Some(values) = data.as_slice::<u32>() else {
@@ -496,11 +498,7 @@ fn convert_data(data: &Data, out: &mut Vec<f32>) -> bool {
             let Some(values) = data.as_slice::<u8>() else {
                 return false;
             };
-            out.extend(
-                values
-                    .iter()
-                    .map(|value| (*value as f32 - 128.0) / 128.0),
-            );
+            out.extend(values.iter().map(|value| (*value as f32 - 128.0) / 128.0));
         }
         _ => return false,
     }

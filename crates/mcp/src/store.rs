@@ -7,9 +7,9 @@ use serde::{Deserialize, Serialize};
 use crate::peer::ApprovedClient;
 use crate::token::{
     constant_time_eq, generate_token, hash_token, hex_decode, hex_encode, is_valid_token_format,
-    random_bytes, random_hex, unix_now_secs, zeroize_bytes, AuthenticatedToken,
-    CreateTokenParams, CreatedToken, StoredToken, TokenError, TokenMetadata, MAX_LABEL_CHARS,
-    SALT_BYTES, TOKEN_STORE_SCHEMA_VERSION,
+    random_bytes, random_hex, unix_now_secs, zeroize_bytes, AuthenticatedToken, CreateTokenParams,
+    CreatedToken, StoredToken, TokenError, TokenMetadata, MAX_LABEL_CHARS, SALT_BYTES,
+    TOKEN_STORE_SCHEMA_VERSION,
 };
 
 const VERIFIER_BYTES: usize = 32;
@@ -51,10 +51,9 @@ impl TokenStore {
     }
 
     pub fn load(path: PathBuf) -> Result<Self, TokenError> {
-        ensure_private_dir(
-            path.parent()
-                .ok_or_else(|| TokenError::InvalidStore("token store has no parent directory".into()))?,
-        )?;
+        ensure_private_dir(path.parent().ok_or_else(|| {
+            TokenError::InvalidStore("token store has no parent directory".into())
+        })?)?;
         let meta = match fs::symlink_metadata(&path) {
             Ok(meta) => meta,
             Err(err) if err.kind() == io::ErrorKind::NotFound => {
@@ -221,7 +220,11 @@ impl TokenStore {
     }
 
     pub fn purge_session_tokens(&mut self) -> Result<usize, TokenError> {
-        let count = self.tokens.iter().filter(|record| record.session_only).count();
+        let count = self
+            .tokens
+            .iter()
+            .filter(|record| record.session_only)
+            .count();
         if count == 0 {
             return Ok(0);
         }
@@ -272,12 +275,10 @@ impl TokenStore {
 
         let mut matched_index = None;
         for (index, record) in self.tokens.iter().enumerate() {
-            let salt = hex_decode(&record.salt_hex).ok_or_else(|| {
-                TokenError::InvalidStore("malformed token salt".into())
-            })?;
-            let expected = hex_decode(&record.verifier_hex).ok_or_else(|| {
-                TokenError::InvalidStore("malformed token verifier".into())
-            })?;
+            let salt = hex_decode(&record.salt_hex)
+                .ok_or_else(|| TokenError::InvalidStore("malformed token salt".into()))?;
+            let expected = hex_decode(&record.verifier_hex)
+                .ok_or_else(|| TokenError::InvalidStore("malformed token verifier".into()))?;
             if salt.len() != SALT_BYTES || expected.len() != VERIFIER_BYTES {
                 return Err(TokenError::InvalidStore(
                     "malformed token verifier lengths".into(),
@@ -406,9 +407,7 @@ fn validate_stored_token(record: &StoredToken) -> Result<(), TokenError> {
         return Err(TokenError::InvalidStore("invalid token label".into()));
     }
     if !record.scopes.any() {
-        return Err(TokenError::InvalidStore(
-            "token has no scopes".into(),
-        ));
+        return Err(TokenError::InvalidStore("token has no scopes".into()));
     }
     let salt = hex_decode(&record.salt_hex)
         .ok_or_else(|| TokenError::InvalidStore("malformed token salt".into()))?;
@@ -521,19 +520,28 @@ mod tests {
         assert!(created.metadata.session_only);
         assert_eq!(created.metadata.label, "Agent A");
         assert_eq!(store.len(), 1);
-        assert!(store.verify_token_at("not-a-token", 1_000).unwrap().is_none());
+        assert!(store
+            .verify_token_at("not-a-token", 1_000)
+            .unwrap()
+            .is_none());
         assert!(store
             .verify_token_at(&format!("{TOKEN_PREFIX}{}", "0".repeat(64)), 1_000)
             .unwrap()
             .is_none());
-        let auth = store.verify_token_at(&created.token, 1_010).unwrap().unwrap();
+        let auth = store
+            .verify_token_at(&created.token, 1_010)
+            .unwrap()
+            .unwrap();
         assert_eq!(auth.token_id, created.metadata.id);
         assert_eq!(auth.label, "Agent A");
         assert!(auth.allows(crate::protocol::McpScope::Screenshot));
         assert!(!auth.allows(crate::protocol::McpScope::RecordAudio));
         let listed = store.list_metadata(1_010);
         assert_eq!(listed[0].last_used_at, Some(1_010));
-        assert!(store.verify_token_at(&created.token, 1_020).unwrap().is_some());
+        assert!(store
+            .verify_token_at(&created.token, 1_020)
+            .unwrap()
+            .is_some());
     }
 
     #[test]
@@ -569,12 +577,21 @@ mod tests {
 
         let mut store = TokenStore::load(path.clone()).unwrap();
         assert_eq!(store.len(), 1);
-        assert!(store.verify_token_at(&session.token, now).unwrap().is_none());
+        assert!(store
+            .verify_token_at(&session.token, now)
+            .unwrap()
+            .is_none());
         let fresh = store
             .create_token_at(params("Fresh", true, Some(600)), now)
             .unwrap();
-        assert!(store.verify_token_at(&created.token, now + 1).unwrap().is_some());
-        assert!(store.verify_token_at(&fresh.token, now + 1).unwrap().is_some());
+        assert!(store
+            .verify_token_at(&created.token, now + 1)
+            .unwrap()
+            .is_some());
+        assert!(store
+            .verify_token_at(&fresh.token, now + 1)
+            .unwrap()
+            .is_some());
         let _ = fs::remove_dir_all(path.parent().unwrap());
     }
 
@@ -615,9 +632,15 @@ mod tests {
         let expiring = store
             .create_token_at(params("Expiring", false, Some(60)), 100)
             .unwrap();
-        assert!(store.verify_token_at(&expiring.token, 159).unwrap().is_some());
+        assert!(store
+            .verify_token_at(&expiring.token, 159)
+            .unwrap()
+            .is_some());
         assert_eq!(store.purge_expired(160).unwrap(), 1);
-        assert!(store.verify_token_at(&expiring.token, 160).unwrap().is_none());
+        assert!(store
+            .verify_token_at(&expiring.token, 160)
+            .unwrap()
+            .is_none());
 
         let persistent = store
             .create_token_at(params("Persistent", true, Some(60)), 1_000)
@@ -625,7 +648,10 @@ mod tests {
         let session = store
             .create_token_at(params("Session", false, None), 1_000)
             .unwrap();
-        let auth = store.verify_token_at(&persistent.token, 1_001).unwrap().unwrap();
+        let auth = store
+            .verify_token_at(&persistent.token, 1_001)
+            .unwrap()
+            .unwrap();
         let peer = PeerIdentity {
             uid: 501,
             pid: 1,
@@ -639,32 +665,43 @@ mod tests {
         store
             .set_approved_client(&auth.token_id, Some(approved.clone()))
             .unwrap();
-        let auth2 = store.verify_token_at(&persistent.token, 1_002).unwrap().unwrap();
+        let auth2 = store
+            .verify_token_at(&persistent.token, 1_002)
+            .unwrap()
+            .unwrap();
         assert_eq!(auth2.approved_client, Some(approved.clone()));
 
         let rotated = store.rotate_token_at(&auth.token_id, 1_010).unwrap();
         assert_ne!(rotated.token, persistent.token);
         assert_eq!(rotated.metadata.expires_at, Some(1_070));
         assert!(rotated.metadata.approved_client.is_none());
-        assert!(store.verify_token_at(&persistent.token, 1_010).unwrap().is_none());
-        let rotated_auth = store.verify_token_at(&rotated.token, 1_010).unwrap().unwrap();
+        assert!(store
+            .verify_token_at(&persistent.token, 1_010)
+            .unwrap()
+            .is_none());
+        let rotated_auth = store
+            .verify_token_at(&rotated.token, 1_010)
+            .unwrap()
+            .unwrap();
         assert_eq!(rotated_auth.revision, 2);
         assert_eq!(
             evaluate_peer(rotated_auth.approved_client.as_ref(), &peer, 501),
             PeerAuthDecision::FirstUseApprovalRequired
         );
         assert!(matches!(
-            store.set_approved_client_at_revision(
-                &rotated.metadata.id,
-                1,
-                Some(approved.clone())
-            ),
+            store.set_approved_client_at_revision(&rotated.metadata.id, 1, Some(approved.clone())),
             Err(TokenError::TokenChanged)
         ));
 
         assert_eq!(store.purge_session_tokens().unwrap(), 1);
-        assert!(store.verify_token_at(&session.token, 1_010).unwrap().is_none());
-        assert!(store.verify_token_at(&rotated.token, 1_010).unwrap().is_some());
+        assert!(store
+            .verify_token_at(&session.token, 1_010)
+            .unwrap()
+            .is_none());
+        assert!(store
+            .verify_token_at(&rotated.token, 1_010)
+            .unwrap()
+            .is_some());
 
         assert!(store.revoke_token(&rotated.metadata.id).unwrap());
         assert!(!store.revoke_token(&rotated.metadata.id).unwrap());
@@ -673,7 +710,10 @@ mod tests {
             .create_token_at(params("Again", false, None), 2_000)
             .unwrap();
         assert_eq!(store.revoke_all().unwrap(), 1);
-        assert!(store.verify_token_at(&again.token, 2_000).unwrap().is_none());
+        assert!(store
+            .verify_token_at(&again.token, 2_000)
+            .unwrap()
+            .is_none());
     }
 
     #[test]
@@ -689,7 +729,10 @@ mod tests {
         fs::write(&path, b"not json").unwrap();
         #[cfg(unix)]
         make_private(&path);
-        assert!(matches!(TokenStore::load(path.clone()), Err(TokenError::Json(_))));
+        assert!(matches!(
+            TokenStore::load(path.clone()),
+            Err(TokenError::Json(_))
+        ));
 
         fs::write(
             &path,

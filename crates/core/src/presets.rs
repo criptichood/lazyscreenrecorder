@@ -42,12 +42,60 @@ pub fn presets_for_source(source_w: u32, source_h: u32) -> Vec<QualityPreset> {
     let portrait_crop = dual_mode_portrait_crop(source_w, source_h, 0.0);
 
     let specs = [
-        (QualityPresetId::YouTube4k, "YouTube 4K", 3840, 2160, false, 35, 50),
-        (QualityPresetId::YouTube1440p, "YouTube 1440p QHD", 2560, 1440, false, 16, 24),
-        (QualityPresetId::YouTube1080p, "YouTube 1080p HD", 1920, 1080, false, 8, 12),
-        (QualityPresetId::Compact720p, "720p Compact", 1280, 720, false, 5, 6),
-        (QualityPresetId::Mobile1080p, "Mobile 1080p (9:16)", 1080, 1920, true, 8, 12),
-        (QualityPresetId::Mobile720p, "Mobile 720p (9:16)", 720, 1280, true, 5, 6),
+        (
+            QualityPresetId::YouTube4k,
+            "YouTube 4K",
+            3840,
+            2160,
+            false,
+            35,
+            50,
+        ),
+        (
+            QualityPresetId::YouTube1440p,
+            "YouTube 1440p QHD",
+            2560,
+            1440,
+            false,
+            16,
+            24,
+        ),
+        (
+            QualityPresetId::YouTube1080p,
+            "YouTube 1080p HD",
+            1920,
+            1080,
+            false,
+            8,
+            12,
+        ),
+        (
+            QualityPresetId::Compact720p,
+            "720p Compact",
+            1280,
+            720,
+            false,
+            5,
+            6,
+        ),
+        (
+            QualityPresetId::Mobile1080p,
+            "Mobile 1080p (9:16)",
+            1080,
+            1920,
+            true,
+            8,
+            12,
+        ),
+        (
+            QualityPresetId::Mobile720p,
+            "Mobile 720p (9:16)",
+            720,
+            1280,
+            true,
+            5,
+            6,
+        ),
     ];
 
     specs

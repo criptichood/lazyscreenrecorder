@@ -62,9 +62,7 @@ impl Drop for OwnedCf {
     }
 }
 
-unsafe fn signing_info(
-    code: SecStaticCodeRef,
-) -> Option<CFDictionary<CFString, CFType>> {
+unsafe fn signing_info(code: SecStaticCodeRef) -> Option<CFDictionary<CFString, CFType>> {
     let mut info: CFDictionaryRef = ptr::null();
     if SecCodeCopySigningInformation(code, SEC_CS_SIGNING_INFORMATION, &mut info) != 0
         || info.is_null()
@@ -74,10 +72,7 @@ unsafe fn signing_info(
     Some(CFDictionary::wrap_under_create_rule(info))
 }
 
-unsafe fn string_value(
-    info: &CFDictionary<CFString, CFType>,
-    key: CFStringRef,
-) -> Option<String> {
+unsafe fn string_value(info: &CFDictionary<CFString, CFType>, key: CFStringRef) -> Option<String> {
     let key = CFString::wrap_under_get_rule(key);
     info.find(&key)
         .and_then(|value| value.downcast::<CFString>())
@@ -124,10 +119,7 @@ unsafe fn self_signing_info() -> Result<CFDictionary<CFString, CFType>, String> 
         .ok_or_else(|| "LazyScreenRecorder signing information is unavailable".to_string())
 }
 
-pub fn verify_bundled_executable(
-    path: &Path,
-    expected_identifier: &str,
-) -> Result<(), String> {
+pub fn verify_bundled_executable(path: &Path, expected_identifier: &str) -> Result<(), String> {
     let meta = std::fs::symlink_metadata(path)
         .map_err(|_| "the bundled executable is missing".to_string())?;
     if meta.file_type().is_symlink() || !meta.file_type().is_file() {
@@ -146,11 +138,7 @@ pub fn verify_bundled_executable(
             return Err(format!("code signature could not be read ({status})"));
         }
         let static_guard = OwnedCf(static_code);
-        let status = SecStaticCodeCheckValidity(
-            static_guard.0,
-            SEC_CS_DEFAULT_FLAGS,
-            ptr::null(),
-        );
+        let status = SecStaticCodeCheckValidity(static_guard.0, SEC_CS_DEFAULT_FLAGS, ptr::null());
         if status != 0 {
             return Err(format!("code signature is not valid ({status})"));
         }
@@ -159,9 +147,7 @@ pub fn verify_bundled_executable(
         let identifier = string_value(&helper_info, kSecCodeInfoIdentifier)
             .ok_or_else(|| "code signing identifier is missing".to_string())?;
         if identifier != expected_identifier {
-            return Err(format!(
-                "unexpected code signing identifier '{identifier}'"
-            ));
+            return Err(format!("unexpected code signing identifier '{identifier}'"));
         }
         let helper_certificate = leaf_certificate(&helper_info);
         let self_info = self_signing_info()?;
@@ -170,7 +156,7 @@ pub fn verify_bundled_executable(
             (Some(helper), Some(current)) => {
                 if helper != current {
                     return Err(
-                        "code signing certificate does not match LazyScreenRecorder".to_string(),
+                        "code signing certificate does not match LazyScreenRecorder".to_string()
                     );
                 }
             }
@@ -207,10 +193,8 @@ mod tests {
         let _ = std::fs::remove_file(&missing);
         assert!(verify_bundled_executable(&missing, "lsr-test-helper").is_err());
 
-        let temp = std::env::temp_dir().join(format!(
-            "lsr_unsigned_helper_test_{}",
-            std::process::id()
-        ));
+        let temp =
+            std::env::temp_dir().join(format!("lsr_unsigned_helper_test_{}", std::process::id()));
         std::fs::write(&temp, b"not a signed executable").unwrap();
         assert!(verify_bundled_executable(&temp, "lsr-test-helper").is_err());
         let _ = std::fs::remove_file(&temp);

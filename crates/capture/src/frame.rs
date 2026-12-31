@@ -135,7 +135,7 @@ impl CaptureFrame {
             png::ColorType::Rgba => slice.to_vec(),
             png::ColorType::Rgb => {
                 let mut out = Vec::with_capacity((info.width * info.height * 4) as usize);
-                for px in slice.chunks_exact(3) {
+                for px in slice.as_chunks::<3>().0 {
                     out.extend_from_slice(&[px[0], px[1], px[2], 255]);
                 }
                 out
@@ -149,7 +149,7 @@ impl CaptureFrame {
             }
             png::ColorType::GrayscaleAlpha => {
                 let mut out = Vec::with_capacity((info.width * info.height * 4) as usize);
-                for px in slice.chunks_exact(2) {
+                for px in slice.as_chunks::<2>().0 {
                     out.extend_from_slice(&[px[0], px[0], px[0], px[1]]);
                 }
                 out

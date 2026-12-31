@@ -155,7 +155,11 @@ mod tests {
         let path = dir.join("settings.json");
         let _ = fs::remove_file(&path);
         fs::create_dir_all(&dir).unwrap();
-        fs::write(&path, r#"{"schema_version":1,"snip_hotkey":"Cmd+Option+S"}"#).unwrap();
+        fs::write(
+            &path,
+            r#"{"schema_version":1,"snip_hotkey":"Cmd+Option+S"}"#,
+        )
+        .unwrap();
 
         let loaded = load_settings_from(&path).unwrap();
         let defaults = AppSettings::default();

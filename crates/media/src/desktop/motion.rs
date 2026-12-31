@@ -78,8 +78,7 @@ fn global_cursor_position() -> Option<(f64, f64)> {
 
 #[cfg(target_os = "linux")]
 fn global_cursor_position() -> Option<(f64, f64)> {
-    if std::env::var_os("WAYLAND_DISPLAY").is_some()
-        || std::env::var_os("WAYLAND_SOCKET").is_some()
+    if std::env::var_os("WAYLAND_DISPLAY").is_some() || std::env::var_os("WAYLAND_SOCKET").is_some()
     {
         return None;
     }
@@ -139,10 +138,7 @@ pub(crate) fn next_follow_position(
     next.clamp(0.0, 1.0)
 }
 
-pub(crate) fn simplify_motion_keyframes(
-    points: &[(f64, f64)],
-    tolerance: f64,
-) -> Vec<(f64, f64)> {
+pub(crate) fn simplify_motion_keyframes(points: &[(f64, f64)], tolerance: f64) -> Vec<(f64, f64)> {
     if points.len() <= 2 {
         return points.to_vec();
     }
@@ -250,13 +246,7 @@ impl MotionTracker {
             self.position = initial_follow_position(cursor_u.unwrap_or(0.5), self.portrait_frac);
             self.initialized = true;
         } else if let Some(u) = cursor_u {
-            self.position = next_follow_position(
-                self.position,
-                u,
-                self.portrait_frac,
-                dt,
-                paused,
-            );
+            self.position = next_follow_position(self.position, u, self.portrait_frac, dt, paused);
         }
         self.position = self.position.clamp(0.0, 1.0);
         if self.keyframes.is_empty()

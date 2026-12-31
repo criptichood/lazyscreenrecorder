@@ -18,9 +18,9 @@ use serde::Serialize;
 
 #[cfg(target_os = "macos")]
 use crate::{
-    motion_sidecar_path, AudioInputDevice, CompletedRecording, DualExportRequest,
-    DualExportResult, EncoderCapability, MediaError, MicMonitorSample, RecordingConfig,
-    RecordingPhase, RecordingTelemetry, StagingManager,
+    motion_sidecar_path, AudioInputDevice, CompletedRecording, DualExportRequest, DualExportResult,
+    EncoderCapability, MediaError, MicMonitorSample, RecordingConfig, RecordingPhase,
+    RecordingTelemetry, StagingManager,
 };
 
 #[cfg(all(target_os = "macos", debug_assertions))]
@@ -228,7 +228,10 @@ impl ActiveMacOsRecording {
             FramingMode::CustomRegion => "region",
             FramingMode::DualMode => "dual",
         };
-        let session_id = format!("{mode_tag}_{}", chrono::Local::now().format("%Y%m%d_%H%M%S"));
+        let session_id = format!(
+            "{mode_tag}_{}",
+            chrono::Local::now().format("%Y%m%d_%H%M%S")
+        );
         let (video_path, mut audio_path) = staging.allocate_session_paths(&session_id)?;
         if matches!(config.separate_audio_format, SeparateAudioFormat::Wav) {
             audio_path.set_extension("wav");
@@ -272,7 +275,10 @@ impl ActiveMacOsRecording {
             let _ = std::fs::create_dir_all(parent);
         }
         if let Ok(mut log_file) = std::fs::File::create(&log_path) {
-            let _ = writeln!(log_file, "=== LazyScreenRecorder helper session {session_id} ===");
+            let _ = writeln!(
+                log_file,
+                "=== LazyScreenRecorder helper session {session_id} ==="
+            );
             let _ = writeln!(log_file, "config: {job_json}");
             let _ = log_file.flush();
         }
@@ -351,10 +357,8 @@ impl ActiveMacOsRecording {
                         let t = RecordingTelemetry {
                             phase,
                             elapsed_ms: val.get("elapsed_ms").and_then(|v| v.as_u64()).unwrap_or(0),
-                            mic_level: val
-                                .get("mic_level")
-                                .and_then(|v| v.as_f64())
-                                .unwrap_or(0.0) as f32,
+                            mic_level: val.get("mic_level").and_then(|v| v.as_f64()).unwrap_or(0.0)
+                                as f32,
                             system_level: val
                                 .get("system_level")
                                 .and_then(|v| v.as_f64())
@@ -410,10 +414,7 @@ impl ActiveMacOsRecording {
                             width: val.get("width").and_then(|v| v.as_u64()).unwrap_or(0) as u32,
                             height: val.get("height").and_then(|v| v.as_u64()).unwrap_or(0) as u32,
                             fps: val.get("fps").and_then(|v| v.as_u64()).unwrap_or(60) as u32,
-                            size_bytes: val
-                                .get("size_bytes")
-                                .and_then(|v| v.as_u64())
-                                .unwrap_or(0),
+                            size_bytes: val.get("size_bytes").and_then(|v| v.as_u64()).unwrap_or(0),
                             active_encoder: val
                                 .get("active_encoder")
                                 .and_then(|v| v.as_str())
@@ -477,7 +478,11 @@ impl ActiveMacOsRecording {
     }
 
     pub fn set_mouse_follow_paused(&mut self, paused: bool) -> Result<(), MediaError> {
-        let cmd = if paused { "pause_follow" } else { "resume_follow" };
+        let cmd = if paused {
+            "pause_follow"
+        } else {
+            "resume_follow"
+        };
         writeln!(self.stdin, "{{\"cmd\":\"{cmd}\"}}")?;
         self.stdin.flush()?;
         Ok(())
@@ -580,11 +585,7 @@ impl Drop for ActiveMicMonitor {
 
 #[cfg(target_os = "macos")]
 impl ActiveMicMonitor {
-    pub fn start<F>(
-        device_id: Option<&str>,
-        gain: f64,
-        on_sample: F,
-    ) -> Result<Self, MediaError>
+    pub fn start<F>(device_id: Option<&str>, gain: f64, on_sample: F) -> Result<Self, MediaError>
     where
         F: Fn(MicMonitorSample) + Send + 'static,
     {
@@ -728,8 +729,14 @@ pub fn export_dual_outputs(req: &DualExportRequest) -> Result<DualExportResult, 
             .unwrap_or(&req.mobile_output_path)
             .to_string(),
         audio_path: None,
-        desktop_bytes: val.get("desktop_bytes").and_then(|v| v.as_u64()).unwrap_or(0),
-        mobile_bytes: val.get("mobile_bytes").and_then(|v| v.as_u64()).unwrap_or(0),
+        desktop_bytes: val
+            .get("desktop_bytes")
+            .and_then(|v| v.as_u64())
+            .unwrap_or(0),
+        mobile_bytes: val
+            .get("mobile_bytes")
+            .and_then(|v| v.as_u64())
+            .unwrap_or(0),
         elapsed_ms: val.get("elapsed_ms").and_then(|v| v.as_u64()).unwrap_or(0),
     })
 }

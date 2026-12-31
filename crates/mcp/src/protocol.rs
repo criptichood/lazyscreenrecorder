@@ -507,10 +507,7 @@ fn parse_empty_arguments(tool: ToolName, value: Value) -> Result<EmptyArgs, Prot
         return Ok(EmptyArgs::default());
     }
     serde_json::from_value(value).map_err(|err| {
-        ProtocolError::InvalidRequest(format!(
-            "invalid arguments for {}: {err}",
-            tool.as_str()
-        ))
+        ProtocolError::InvalidRequest(format!("invalid arguments for {}: {err}", tool.as_str()))
     })
 }
 
@@ -519,10 +516,7 @@ fn parse_json_arguments<T: DeserializeOwned>(
     value: Value,
 ) -> Result<T, ProtocolError> {
     serde_json::from_value(value).map_err(|err| {
-        ProtocolError::InvalidRequest(format!(
-            "invalid arguments for {}: {err}",
-            tool.as_str()
-        ))
+        ProtocolError::InvalidRequest(format!("invalid arguments for {}: {err}", tool.as_str()))
     })
 }
 
@@ -532,18 +526,14 @@ fn parse_arguments(tool: ToolName, value: Value) -> Result<ToolArguments, Protoc
         ToolName::ListDisplays => {
             parse_empty_arguments(tool, value).map(ToolArguments::ListDisplays)
         }
-        ToolName::ListWindows => {
-            parse_empty_arguments(tool, value).map(ToolArguments::ListWindows)
-        }
+        ToolName::ListWindows => parse_empty_arguments(tool, value).map(ToolArguments::ListWindows),
         ToolName::ListAudioInputs => {
             parse_empty_arguments(tool, value).map(ToolArguments::ListAudioInputs)
         }
-        ToolName::TakeScreenshot => {
-            parse_json_arguments::<TakeScreenshotArgs>(tool, value).map(ToolArguments::TakeScreenshot)
-        }
-        ToolName::StartRecording => {
-            parse_json_arguments::<StartRecordingArgs>(tool, value).map(ToolArguments::StartRecording)
-        }
+        ToolName::TakeScreenshot => parse_json_arguments::<TakeScreenshotArgs>(tool, value)
+            .map(ToolArguments::TakeScreenshot),
+        ToolName::StartRecording => parse_json_arguments::<StartRecordingArgs>(tool, value)
+            .map(ToolArguments::StartRecording),
         ToolName::GetRecordingState => {
             parse_empty_arguments(tool, value).map(ToolArguments::GetRecordingState)
         }
@@ -637,10 +627,7 @@ pub fn encode_frame<T: Serialize>(value: &T) -> Result<Vec<u8>, ProtocolError> {
     Ok(out)
 }
 
-pub fn write_frame<W: Write, T: Serialize>(
-    writer: &mut W,
-    value: &T,
-) -> Result<(), ProtocolError> {
+pub fn write_frame<W: Write, T: Serialize>(writer: &mut W, value: &T) -> Result<(), ProtocolError> {
     let frame = encode_frame(value)?;
     writer.write_all(&frame)?;
     writer.flush()?;
@@ -663,9 +650,7 @@ pub fn read_frame<R: Read>(reader: &mut R) -> Result<Option<Value>, ProtocolErro
     reader.read_exact(&mut len_buf[1..])?;
     let len = u32::from_be_bytes(len_buf) as usize;
     if len == 0 {
-        return Err(ProtocolError::InvalidRequest(
-            "empty message frame".into(),
-        ));
+        return Err(ProtocolError::InvalidRequest("empty message frame".into()));
     }
     if len > MAX_IPC_MESSAGE_BYTES {
         return Err(ProtocolError::MessageTooLarge {
@@ -742,9 +727,18 @@ mod tests {
             assert_eq!(validated.required_scope(), tool.required_scope());
         }
         assert_eq!(ToolName::GetStatus.required_scope(), McpScope::Metadata);
-        assert_eq!(ToolName::TakeScreenshot.required_scope(), McpScope::Screenshot);
-        assert_eq!(ToolName::StartRecording.required_scope(), McpScope::RecordScreen);
-        assert_eq!(ToolName::StopRecording.required_scope(), McpScope::ManageRecordings);
+        assert_eq!(
+            ToolName::TakeScreenshot.required_scope(),
+            McpScope::Screenshot
+        );
+        assert_eq!(
+            ToolName::StartRecording.required_scope(),
+            McpScope::RecordScreen
+        );
+        assert_eq!(
+            ToolName::StopRecording.required_scope(),
+            McpScope::ManageRecordings
+        );
     }
 
     #[test]
@@ -757,16 +751,28 @@ mod tests {
         ));
 
         let req = request(ToolName::GetStatus, serde_json::json!({"extra": true}));
-        assert!(matches!(req.validate(), Err(ProtocolError::InvalidRequest(_))));
+        assert!(matches!(
+            req.validate(),
+            Err(ProtocolError::InvalidRequest(_))
+        ));
 
-        let req = request(ToolName::TakeScreenshot, serde_json::json!({
-            "target": {"kind": "display", "display_id": 1, "extra": true}
-        }));
-        assert!(matches!(req.validate(), Err(ProtocolError::InvalidRequest(_))));
+        let req = request(
+            ToolName::TakeScreenshot,
+            serde_json::json!({
+                "target": {"kind": "display", "display_id": 1, "extra": true}
+            }),
+        );
+        assert!(matches!(
+            req.validate(),
+            Err(ProtocolError::InvalidRequest(_))
+        ));
 
         let mut req = request(ToolName::GetStatus, serde_json::json!({}));
         req.request_id = "bad id!".into();
-        assert!(matches!(req.validate(), Err(ProtocolError::InvalidRequest(_))));
+        assert!(matches!(
+            req.validate(),
+            Err(ProtocolError::InvalidRequest(_))
+        ));
 
         let req = IpcRequest {
             protocol_version: IPC_PROTOCOL_VERSION,
@@ -923,7 +929,8 @@ mod tests {
         let req = request(ToolName::ListWindows, serde_json::json!({}));
         let frame = encode_frame(&req).unwrap();
         let mut cursor = io::Cursor::new(frame);
-        let decoded: IpcRequest = serde_json::from_value(read_frame(&mut cursor).unwrap().unwrap()).unwrap();
+        let decoded: IpcRequest =
+            serde_json::from_value(read_frame(&mut cursor).unwrap().unwrap()).unwrap();
         assert_eq!(decoded, req);
         assert!(read_frame(&mut cursor).unwrap().is_none());
 

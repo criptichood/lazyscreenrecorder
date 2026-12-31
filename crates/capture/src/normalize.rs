@@ -139,17 +139,7 @@ mod tests {
 
     #[test]
     fn linux_logical_monitor_coords_compute_physical_dimensions() {
-        let display = monitor_to_display(
-            9,
-            "DP-1".into(),
-            0,
-            0,
-            2560,
-            1440,
-            2.0,
-            false,
-            false,
-        );
+        let display = monitor_to_display(9, "DP-1".into(), 0, 0, 2560, 1440, 2.0, false, false);
         assert_eq!(display.logical_bounds.width, 2560);
         assert_eq!(display.logical_bounds.height, 1440);
         assert_eq!(display.physical_width, 5120);

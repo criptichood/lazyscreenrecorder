@@ -52,15 +52,13 @@ pub fn export_dual_outputs(req: &DualExportRequest) -> Result<DualExportResult, 
                 .filter(|k| k.t.is_finite() && k.pos.is_finite())
                 .map(|k| (k.t.max(0.0), k.pos.clamp(0.0, 1.0)))
                 .collect();
-            if let Some(expr) = motion_x_expression(&points, f64::from(mobile_crop_slack(req, mobile_crop.width))) {
+            if let Some(expr) = motion_x_expression(
+                &points,
+                f64::from(mobile_crop_slack(req, mobile_crop.width)),
+            ) {
                 format!(
                     "crop=w={}:h={}:x='{}':y={},scale={}:{}:flags=lanczos,format=yuv420p",
-                    mobile_crop.width,
-                    mobile_crop.height,
-                    expr,
-                    mobile_crop.y,
-                    mobile_w,
-                    mobile_h
+                    mobile_crop.width, mobile_crop.height, expr, mobile_crop.y, mobile_w, mobile_h
                 )
             } else {
                 mobile_static_filter(req, mobile_crop, mobile_w, mobile_h)
@@ -200,7 +198,10 @@ mod tests {
 
     #[test]
     fn motion_expression_handles_single_and_multi_segment_paths() {
-        assert_eq!(motion_x_expression(&[(0.0, 0.5)], 1000.0).as_deref(), Some("500.000"));
+        assert_eq!(
+            motion_x_expression(&[(0.0, 0.5)], 1000.0).as_deref(),
+            Some("500.000")
+        );
         let expr = motion_x_expression(&[(0.0, 0.0), (2.0, 1.0)], 1000.0).unwrap();
         assert!(expr.contains("if(lt(t,2.000)"));
         assert!(expr.contains("0.000+1000.000*t/2.000"));

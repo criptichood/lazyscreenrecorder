@@ -74,11 +74,7 @@ pub fn clamp_rect(r: Rect, bounds_w: u32, bounds_h: u32) -> Rect {
 /// `horizontal_offset_ratio` is in `[-1.0, 1.0]` where `0.0` is dead-center,
 /// `-1.0` is flush-left, and `1.0` is flush-right.
 /// Width & height are rounded down to even numbers for H.264 `yuv420p` compatibility.
-pub fn dual_mode_portrait_crop(
-    source_w: u32,
-    source_h: u32,
-    horizontal_offset_ratio: f64,
-) -> Rect {
+pub fn dual_mode_portrait_crop(source_w: u32, source_h: u32, horizontal_offset_ratio: f64) -> Rect {
     let even_h = source_h & !1;
     let ideal_w = ((even_h as f64) * 9.0 / 16.0).round() as u32;
     let crop_w = (ideal_w.min(source_w)) & !1;
@@ -171,12 +167,22 @@ mod tests {
             id: 1,
             name: "Retina".into(),
             is_primary: true,
-            logical_bounds: Rect { x: 0, y: 0, width: 1792, height: 1120 },
+            logical_bounds: Rect {
+                x: 0,
+                y: 0,
+                width: 1792,
+                height: 1120,
+            },
             physical_width: 3584,
             physical_height: 2240,
             scale_factor: 2.0,
         };
-        let phys = d.logical_region_to_physical(Rect { x: 100, y: 50, width: 2000, height: 500 });
+        let phys = d.logical_region_to_physical(Rect {
+            x: 100,
+            y: 50,
+            width: 2000,
+            height: 500,
+        });
         assert_eq!(phys.x, 200);
         assert_eq!(phys.y, 100);
         assert_eq!(phys.width, 3584 - 200);

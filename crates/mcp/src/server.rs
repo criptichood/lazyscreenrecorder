@@ -9,8 +9,8 @@ use thiserror::Error;
 use crate::peer::PeerIdentity;
 use crate::protocol::{IpcErrorCode, TokenScopes, ToolArguments, ToolName};
 
-pub use crate::audit::MAX_AUDIT_ENTRIES;
 use crate::audit::AuditEntry;
+pub use crate::audit::MAX_AUDIT_ENTRIES;
 
 pub const DEFAULT_MAX_CONNECTIONS: usize = 16;
 pub const DEFAULT_MAX_CONNECTIONS_PER_TOKEN: usize = 4;
@@ -242,10 +242,7 @@ impl ApprovalBroker {
             return ApprovalDecision::Cancelled;
         };
         loop {
-            let decision = state
-                .pending
-                .get(&id)
-                .and_then(|record| record.decision);
+            let decision = state.pending.get(&id).and_then(|record| record.decision);
             if let Some(decision) = decision {
                 state.pending.remove(&id);
                 return decision;
@@ -333,7 +330,6 @@ impl ApprovalBroker {
         items.sort_by_key(|info| info.id);
         items
     }
-
 }
 
 struct RateWindow {
@@ -554,16 +550,16 @@ mod local_impl {
         MAX_IPC_MESSAGE_BYTES,
     };
     use crate::runtime::McpRuntime;
-    use std::collections::HashMap;
-    use std::io::Read;
-    use std::path::Path;
-    use crate::transport::{
-        bind_listener, remove_listener_endpoint, shutdown_stream, LocalListener, LocalStream,
-    };
     #[cfg(unix)]
     use crate::transport::cleanup_stale_endpoint;
     #[cfg(windows)]
     use crate::transport::prepare_listener_path;
+    use crate::transport::{
+        bind_listener, remove_listener_endpoint, shutdown_stream, LocalListener, LocalStream,
+    };
+    use std::collections::HashMap;
+    use std::io::Read;
+    use std::path::Path;
     use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
     use std::sync::{mpsc, Arc, Mutex};
     use std::time::{Duration, Instant};
@@ -657,10 +653,7 @@ mod local_impl {
         #[cfg(unix)]
         if let Err(err) = {
             use std::os::unix::fs::PermissionsExt;
-            std::fs::set_permissions(
-                &config.socket_path,
-                std::fs::Permissions::from_mode(0o600),
-            )
+            std::fs::set_permissions(&config.socket_path, std::fs::Permissions::from_mode(0o600))
         } {
             let _ = remove_listener_endpoint(&config.socket_path);
             return Err(err.into());
@@ -868,12 +861,7 @@ mod local_impl {
         };
         let current_uid = crate::peer::current_user_id();
         if peer.uid != current_uid {
-            shared.audit_record(
-                None,
-                "auth_failed",
-                None,
-                "peer user mismatch",
-            );
+            shared.audit_record(None, "auth_failed", None, "peer user mismatch");
             reject_stream(
                 stream,
                 IpcErrorCode::Unauthorized,
@@ -915,7 +903,10 @@ mod local_impl {
                 shared.audit_record(None, "auth_failed", None, "invalid hello schema");
                 let _ = write_frame(
                     &mut stream,
-                    &IpcHelloResponse::error(IpcErrorCode::InvalidRequest, "Invalid connection message."),
+                    &IpcHelloResponse::error(
+                        IpcErrorCode::InvalidRequest,
+                        "Invalid connection message.",
+                    ),
                 );
                 cleanup_connection(&shared, conn_id, None);
                 return;
@@ -1071,7 +1062,9 @@ mod local_impl {
                     Some(&peer.bridge_path),
                     "waiting for user approval",
                 );
-                let decision = shared.approvals.wait(pending_id, shared.config.approval_timeout);
+                let decision = shared
+                    .approvals
+                    .wait(pending_id, shared.config.approval_timeout);
                 match decision {
                     ApprovalDecision::Approved => {
                         let approved = {
@@ -1181,10 +1174,7 @@ mod local_impl {
             Err(_) => {
                 let _ = write_frame(
                     &mut stream,
-                    &IpcHelloResponse::error(
-                        IpcErrorCode::Internal,
-                        "Could not create a session.",
-                    ),
+                    &IpcHelloResponse::error(IpcErrorCode::Internal, "Could not create a session."),
                 );
                 cleanup_connection(&shared, conn_id, Some(&token_id));
                 return;
@@ -1385,20 +1375,13 @@ mod local_impl {
             );
             let timed_out = matches!(result, Err(()));
             let (response, outcome) = match result {
-                Ok(Ok(value)) => (
-                    IpcResponse::ok(request_id, value),
-                    "ok".to_string(),
-                ),
+                Ok(Ok(value)) => (IpcResponse::ok(request_id, value), "ok".to_string()),
                 Ok(Err(err)) => (
                     IpcResponse::error(request_id, err.code(), err.message()),
                     format!("error: {}", err.message()),
                 ),
                 Err(()) => (
-                    IpcResponse::error(
-                        request_id,
-                        IpcErrorCode::Timeout,
-                        "Tool call timed out.",
-                    ),
+                    IpcResponse::error(request_id, IpcErrorCode::Timeout, "Tool call timed out."),
                     "timed out".to_string(),
                 ),
             };
@@ -1412,12 +1395,7 @@ mod local_impl {
                 break;
             }
             if timed_out {
-                shared.audit_record(
-                    Some(&token_label),
-                    "session_closed",
-                    None,
-                    "tool timed out",
-                );
+                shared.audit_record(Some(&token_label), "session_closed", None, "tool timed out");
                 break;
             }
         }
@@ -1427,9 +1405,7 @@ mod local_impl {
 
     fn protocol_error_message(err: &ProtocolError) -> String {
         match err {
-            ProtocolError::UnsupportedVersion { .. } => {
-                "Unsupported MCP protocol version.".into()
-            }
+            ProtocolError::UnsupportedVersion { .. } => "Unsupported MCP protocol version.".into(),
             ProtocolError::InvalidRequest(message) => message.clone(),
             ProtocolError::MessageTooLarge { .. } => "Request is too large.".into(),
             ProtocolError::Json(_) => "Invalid request.".into(),
@@ -1715,12 +1691,18 @@ mod tests {
         assert_eq!(broker.pending_infos().len(), 1);
         assert!(broker.resolve(id, true));
         assert!(!broker.resolve(id, false));
-        assert_eq!(broker.wait(id, Duration::from_millis(10)), ApprovalDecision::Approved);
+        assert_eq!(
+            broker.wait(id, Duration::from_millis(10)),
+            ApprovalDecision::Approved
+        );
         assert!(broker.pending_infos().is_empty());
 
         let id = broker.request("tok", "Agent", &peer, 2).unwrap();
         broker.cancel_token("tok");
-        assert_eq!(broker.wait(id, Duration::from_millis(10)), ApprovalDecision::Cancelled);
+        assert_eq!(
+            broker.wait(id, Duration::from_millis(10)),
+            ApprovalDecision::Cancelled
+        );
     }
 
     #[test]
@@ -1797,9 +1779,7 @@ mod unix_tests {
                 std::thread::sleep(Duration::from_millis(delay));
             }
             if context.cancellation.is_cancelled() {
-                return Err(ToolExecutionError::Forbidden(
-                    "Operation cancelled".into(),
-                ));
+                return Err(ToolExecutionError::Forbidden("Operation cancelled".into()));
             }
             self.calls
                 .lock()
@@ -2101,7 +2081,10 @@ mod unix_tests {
         assert_eq!(pending.len(), 1);
         assert_eq!(pending[0].token_id, harness.token_id);
         assert_eq!(pending[0].token_label, "Agent Test");
-        assert_eq!(pending[0].peer.bridge_identifier.as_deref(), Some("lsr-mcp"));
+        assert_eq!(
+            pending[0].peer.bridge_identifier.as_deref(),
+            Some("lsr-mcp")
+        );
         assert!(harness.handle.resolve_approval(pending[0].id, true));
         let (client, response) = hello_writer.join().unwrap();
         assert!(response.ok);
@@ -2230,8 +2213,7 @@ mod unix_tests {
         assert_eq!(harness.executor.calls.lock().unwrap().len(), 2);
         drop(client);
 
-        let audio_harness =
-            Harness::new("audio-scope", TokenScopes::standard(), true, |_| {});
+        let audio_harness = Harness::new("audio-scope", TokenScopes::standard(), true, |_| {});
         let mut client = connect(&audio_harness.socket);
         assert!(hello(&mut client, &audio_harness.token).ok);
         let reply = request(
@@ -2365,11 +2347,13 @@ mod unix_tests {
         }));
         writer.join().unwrap();
         assert!(!pending_harness.socket.exists());
-        assert!(pending_harness
-            .executor
-            .cancel_all_calls
-            .load(Ordering::SeqCst)
-            >= 1);
+        assert!(
+            pending_harness
+                .executor
+                .cancel_all_calls
+                .load(Ordering::SeqCst)
+                >= 1
+        );
 
         let timeout_harness = Harness::new("timeout", TokenScopes::standard(), true, |config| {
             config.request_timeout = Duration::from_millis(100);

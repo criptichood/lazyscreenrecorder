@@ -1,18 +1,18 @@
-pub mod macos_helper;
 #[cfg(any(target_os = "windows", target_os = "linux"))]
 pub mod desktop;
+pub mod macos_helper;
 pub mod staging;
 
-#[cfg(target_os = "macos")]
-pub use macos_helper::ActiveMacOsRecording as ActivePlatformRecording;
-#[cfg(not(target_os = "macos"))]
-pub use desktop::ActiveDesktopRecording as ActivePlatformRecording;
-#[cfg(target_os = "macos")]
-pub use macos_helper::ActiveMicMonitor as ActivePlatformMicMonitor;
-#[cfg(not(target_os = "macos"))]
-pub use desktop::ActiveMicMonitor as ActivePlatformMicMonitor;
 #[cfg(not(target_os = "macos"))]
 pub use desktop::generate_video_thumbnail_png;
+#[cfg(not(target_os = "macos"))]
+pub use desktop::ActiveDesktopRecording as ActivePlatformRecording;
+#[cfg(not(target_os = "macos"))]
+pub use desktop::ActiveMicMonitor as ActivePlatformMicMonitor;
+#[cfg(target_os = "macos")]
+pub use macos_helper::ActiveMacOsRecording as ActivePlatformRecording;
+#[cfg(target_os = "macos")]
+pub use macos_helper::ActiveMicMonitor as ActivePlatformMicMonitor;
 
 use lsr_core::geometry::Rect;
 use lsr_core::presets::{FramingMode, QualityPresetId};
@@ -321,7 +321,9 @@ mod tests {
             },
         ];
         assert_eq!(
-            select_best_encoder(&caps, EncoderPreference::Auto).unwrap().kind,
+            select_best_encoder(&caps, EncoderPreference::Auto)
+                .unwrap()
+                .kind,
             EncoderKind::VideoToolboxHw
         );
         assert_eq!(

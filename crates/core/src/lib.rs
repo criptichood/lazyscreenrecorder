@@ -43,7 +43,13 @@ mod tests {
     #[test]
     fn sanitizes_traversal_and_illegal_chars() {
         assert_eq!(sanitize_filename_stem("../../etc/passwd"), "____etc_passwd");
-        assert_eq!(sanitize_filename_stem("hello:world*?.png"), "hello_world__.png");
-        assert_eq!(sanitize_filename_stem("   ...  "), "LazyScreenRecorder_Capture");
+        assert_eq!(
+            sanitize_filename_stem("hello:world*?.png"),
+            "hello_world__.png"
+        );
+        assert_eq!(
+            sanitize_filename_stem("   ...  "),
+            "LazyScreenRecorder_Capture"
+        );
     }
 }

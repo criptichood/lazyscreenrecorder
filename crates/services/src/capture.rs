@@ -42,7 +42,11 @@ impl CaptureService {
         CaptureStatus {
             backend: self.backend.backend_name().to_string(),
             permissions: self.backend.permissions(),
-            display_count: self.backend.list_displays().map(|list| list.len()).unwrap_or(0),
+            display_count: self
+                .backend
+                .list_displays()
+                .map(|list| list.len())
+                .unwrap_or(0),
         }
     }
 
@@ -233,12 +237,15 @@ mod tests {
             Err(CaptureError::WindowNotFound(999))
         ));
         assert!(matches!(
-            service.capture_region(99, Rect {
-                x: 0,
-                y: 0,
-                width: 10,
-                height: 10,
-            }),
+            service.capture_region(
+                99,
+                Rect {
+                    x: 0,
+                    y: 0,
+                    width: 10,
+                    height: 10,
+                }
+            ),
             Err(CaptureError::DisplayNotFound(99))
         ));
     }

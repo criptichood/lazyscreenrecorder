@@ -87,19 +87,20 @@ mod windows_impl {
         ERROR_PIPE_CONNECTED, ERROR_PIPE_LISTENING, GENERIC_READ, GENERIC_WRITE, HANDLE, HLOCAL,
     };
     use windows::Win32::Security::Authorization::{
-        ConvertSidToStringSidW, ConvertStringSecurityDescriptorToSecurityDescriptorW, SDDL_REVISION_1,
+        ConvertSidToStringSidW, ConvertStringSecurityDescriptorToSecurityDescriptorW,
+        SDDL_REVISION_1,
     };
     use windows::Win32::Security::{
-        GetTokenInformation, TokenUser, PSECURITY_DESCRIPTOR, SECURITY_ATTRIBUTES, TOKEN_QUERY,
-        TOKEN_USER,
+        GetTokenInformation, TokenOwner, TokenUser, PSECURITY_DESCRIPTOR, SECURITY_ATTRIBUTES,
+        TOKEN_INFORMATION_CLASS, TOKEN_OWNER, TOKEN_QUERY, TOKEN_USER,
     };
     use windows::Win32::Storage::FileSystem::{
-        CreateFileW, FlushFileBuffers, ReadFile, WriteFile, FILE_ATTRIBUTE_NORMAL,
-        FILE_SHARE_NONE, OPEN_EXISTING, PIPE_ACCESS_DUPLEX,
+        CreateFileW, FlushFileBuffers, ReadFile, WriteFile, FILE_ATTRIBUTE_NORMAL, FILE_SHARE_NONE,
+        OPEN_EXISTING, PIPE_ACCESS_DUPLEX,
     };
     use windows::Win32::System::Pipes::{
-        ConnectNamedPipe, DisconnectNamedPipe, GetNamedPipeClientProcessId, PeekNamedPipe,
-        SetNamedPipeHandleState, CreateNamedPipeW, NAMED_PIPE_MODE, PIPE_READMODE_BYTE,
+        ConnectNamedPipe, CreateNamedPipeW, DisconnectNamedPipe, GetNamedPipeClientProcessId,
+        PeekNamedPipe, SetNamedPipeHandleState, NAMED_PIPE_MODE, PIPE_READMODE_BYTE,
         PIPE_TYPE_BYTE, PIPE_UNLIMITED_INSTANCES,
     };
     use windows::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
@@ -141,38 +142,50 @@ mod windows_impl {
         OsStr::new(value).encode_wide().chain(Some(0)).collect()
     }
 
-    pub(crate) fn current_user_sid_string() -> io::Result<String> {
+    fn token_sid_string(class: TOKEN_INFORMATION_CLASS) -> io::Result<String> {
         unsafe {
             let mut token = HANDLE::default();
             OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token).map_err(io_error)?;
             let mut needed = 0u32;
-            let _ = GetTokenInformation(token, TokenUser, None, 0, &mut needed);
+            let _ = GetTokenInformation(token, class, None, 0, &mut needed);
             if needed == 0 {
                 let _ = CloseHandle(token);
                 return Err(io::Error::new(
                     io::ErrorKind::Other,
-                    "could not query current user SID",
+                    "could not query token SID",
                 ));
             }
             let mut buffer = vec![0u8; needed as usize];
             let result = GetTokenInformation(
                 token,
-                TokenUser,
+                class,
                 Some(buffer.as_mut_ptr() as *mut core::ffi::c_void),
                 needed,
                 &mut needed,
             );
             let _ = CloseHandle(token);
             result.map_err(io_error)?;
-            let token_user = &*(buffer.as_ptr() as *const TOKEN_USER);
+            let sid = if class == TokenUser {
+                (*(buffer.as_ptr() as *const TOKEN_USER)).User.Sid
+            } else {
+                (*(buffer.as_ptr() as *const TOKEN_OWNER)).Owner
+            };
             let mut sid_string = PWSTR::null();
-            ConvertSidToStringSidW(token_user.User.Sid, &mut sid_string).map_err(io_error)?;
-            let text = sid_string.to_string().map_err(|_| {
-                io::Error::new(io::ErrorKind::Other, "could not format current user SID")
-            })?;
+            ConvertSidToStringSidW(sid, &mut sid_string).map_err(io_error)?;
+            let text = sid_string
+                .to_string()
+                .map_err(|_| io::Error::new(io::ErrorKind::Other, "could not format token SID"))?;
             let _ = LocalFree(Some(HLOCAL(sid_string.0 as *mut core::ffi::c_void)));
             Ok(text)
         }
+    }
+
+    pub(crate) fn current_user_sid_string() -> io::Result<String> {
+        token_sid_string(TokenUser)
+    }
+
+    fn current_owner_sid_string() -> io::Result<String> {
+        token_sid_string(TokenOwner)
     }
 
     pub(crate) fn current_user_id() -> u32 {
@@ -270,7 +283,10 @@ mod windows_impl {
                     .lock()
                     .map_err(|_| io::Error::new(io::ErrorKind::Other, "listener lock failed"))?;
                 guard.take().ok_or_else(|| {
-                    io::Error::new(io::ErrorKind::WouldBlock, "listener has no pending instance")
+                    io::Error::new(
+                        io::ErrorKind::WouldBlock,
+                        "listener has no pending instance",
+                    )
                 })?
             };
             let connected = match unsafe { ConnectNamedPipe(handle, None) } {
@@ -291,9 +307,7 @@ mod windows_impl {
                 if let Ok(mut guard) = self.current.lock() {
                     *guard = Some(handle);
                 }
-                let _ = self
-                    .nonblocking
-                    .load(std::sync::atomic::Ordering::SeqCst);
+                let _ = self.nonblocking.load(std::sync::atomic::Ordering::SeqCst);
                 return Err(io::Error::new(
                     io::ErrorKind::WouldBlock,
                     "no pending client connection",
@@ -404,9 +418,9 @@ mod windows_impl {
             let started = Instant::now();
             loop {
                 let mut available = 0u32;
-                if let Err(err) = unsafe {
-                    PeekNamedPipe(self.handle, None, 0, None, Some(&mut available), None)
-                } {
+                if let Err(err) =
+                    unsafe { PeekNamedPipe(self.handle, None, 0, None, Some(&mut available), None) }
+                {
                     let code = win32_code(err.code());
                     if code == ERROR_BROKEN_PIPE.0 || code == 233 {
                         return Ok(0);
@@ -510,9 +524,7 @@ mod windows_impl {
     }
 
     pub(crate) fn verify_private_path_owner(path: &Path) -> io::Result<()> {
-        use windows::Win32::Security::Authorization::{
-            GetNamedSecurityInfoW, SE_FILE_OBJECT,
-        };
+        use windows::Win32::Security::Authorization::{GetNamedSecurityInfoW, SE_FILE_OBJECT};
         use windows::Win32::Security::{
             GetSecurityDescriptorOwner, OWNER_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR, PSID,
         };
@@ -535,11 +547,8 @@ mod windows_impl {
             }
             let mut owner_from_descriptor = PSID::default();
             let mut defaulted = windows::core::BOOL::default();
-            let result = GetSecurityDescriptorOwner(
-                descriptor,
-                &mut owner_from_descriptor,
-                &mut defaulted,
-            );
+            let result =
+                GetSecurityDescriptorOwner(descriptor, &mut owner_from_descriptor, &mut defaulted);
             if result.is_err() {
                 let _ = LocalFree(Some(HLOCAL(descriptor.0)));
                 return Err(io::Error::new(
@@ -558,7 +567,13 @@ mod windows_impl {
             };
             let _ = LocalFree(Some(HLOCAL(descriptor.0)));
             let current_sid = current_user_sid_string()?;
-            if owner_string.as_deref() != Some(current_sid.as_str()) {
+            let current_owner = current_owner_sid_string().ok();
+            let matches_user = owner_string.as_deref() == Some(current_sid.as_str());
+            let matches_token_owner = matches!(
+                (owner_string.as_deref(), current_owner.as_deref()),
+                (Some(owner), Some(token_owner)) if owner == token_owner
+            );
+            if !matches_user && !matches_token_owner {
                 return Err(io::Error::new(
                     io::ErrorKind::PermissionDenied,
                     "path is not owned by the current user",
@@ -567,18 +582,16 @@ mod windows_impl {
             Ok(())
         }
     }
-
-
 }
 
+#[cfg(windows)]
+pub use windows_impl::LocalStream;
 #[cfg(windows)]
 pub(crate) use windows_impl::{
     bind_listener, connect_stream, current_user_id, current_user_sid_string, endpoint_display,
     prepare_listener_path, remove_listener_endpoint, shutdown_stream, verify_private_path_owner,
     LocalListener,
 };
-#[cfg(windows)]
-pub use windows_impl::LocalStream;
 
 #[cfg(not(any(unix, windows)))]
 compile_error!("LazyScreenRecorder MCP transport supports Unix and Windows targets");

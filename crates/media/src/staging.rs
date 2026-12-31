@@ -43,7 +43,10 @@ impl StagingManager {
         &self.dir
     }
 
-    pub fn allocate_session_paths(&self, session_id: &str) -> Result<(PathBuf, PathBuf), MediaError> {
+    pub fn allocate_session_paths(
+        &self,
+        session_id: &str,
+    ) -> Result<(PathBuf, PathBuf), MediaError> {
         fs::create_dir_all(&self.dir)?;
         let safe_id = lsr_core::sanitize_filename_stem(session_id);
         let video_path = self.dir.join(format!("rec_{safe_id}.mp4"));
@@ -85,7 +88,7 @@ impl StagingManager {
                 has_motion: motion_sidecar_path(&path).is_file(),
             });
         }
-        out.sort_by(|a, b| b.modified_epoch_secs.cmp(&a.modified_epoch_secs));
+        out.sort_by_key(|a| std::cmp::Reverse(a.modified_epoch_secs));
         Ok(out)
     }
 
@@ -107,9 +110,8 @@ impl StagingManager {
         let canon_dir = fs::canonicalize(&self.dir).map_err(|err| {
             MediaError::InvalidPath(format!("Failed to resolve staging directory: {err}"))
         })?;
-        let canon_file = fs::canonicalize(path.as_ref()).map_err(|err| {
-            MediaError::InvalidPath(format!("Staged file not found: {err}"))
-        })?;
+        let canon_file = fs::canonicalize(path.as_ref())
+            .map_err(|err| MediaError::InvalidPath(format!("Staged file not found: {err}")))?;
         if !canon_file.starts_with(&canon_dir) || !canon_file.is_file() {
             return Err(MediaError::InvalidPath(
                 "Refusing to read file outside LazyScreenRecorder staging directory".into(),

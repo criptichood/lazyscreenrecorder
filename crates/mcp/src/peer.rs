@@ -56,79 +56,81 @@ impl PeerVerifier for SystemPeerVerifier {
         }
         #[cfg(unix)]
         {
-        let (uid, pid) = unix_peer_credentials(stream)?;
-        let current_uid = crate::peer::current_user_id();
-        if uid != current_uid {
-            return Err(PeerError::InvalidPeer(
-                "peer is not owned by the current user".into(),
-            ));
-        }
-
-        let expected_path = std::fs::canonicalize(&self.expected_bridge_path)
-            .map_err(|_| PeerError::InvalidPeer("expected bridge executable is not installed".into()))?;
-        let peer_path = peer_executable_path(pid)?;
-        let canonical_peer_path = std::fs::canonicalize(&peer_path).map_err(|_| {
-            PeerError::InvalidPeer("peer executable path could not be resolved".into())
-        })?;
-        if canonical_peer_path != expected_path {
-            return Err(PeerError::InvalidPeer(
-                "peer executable does not match the bundled bridge path".into(),
-            ));
-        }
-
-        #[cfg(target_os = "macos")]
-        {
-            let verified = macos::verify_signed_peer(
-                pid,
-                &self.expected_bridge_identifier,
-            )?;
-            let (parent_name, parent_identifier) = macos::parent_identity(pid);
-            Ok(PeerIdentity {
-                uid,
-                pid: pid as u32,
-                bridge_path: canonical_peer_path.to_string_lossy().to_string(),
-                bridge_identifier: Some(verified.identifier),
-                bridge_requirement: Some(verified.requirement),
-                parent_name,
-                parent_identifier,
-            })
-        }
-
-        #[cfg(target_os = "linux")]
-        {
-            use std::os::unix::fs::MetadataExt;
-            let expected_meta = std::fs::metadata(&expected_path).map_err(|_| {
-                PeerError::InvalidPeer("expected bridge executable metadata is unavailable".into())
-            })?;
-            let peer_meta = std::fs::metadata(format!("/proc/{pid}/exe"))
-                .map_err(|err| PeerError::Credentials(err.to_string()))?;
-            if expected_meta.dev() != peer_meta.dev() || expected_meta.ino() != peer_meta.ino() {
+            let (uid, pid) = unix_peer_credentials(stream)?;
+            let current_uid = crate::peer::current_user_id();
+            if uid != current_uid {
                 return Err(PeerError::InvalidPeer(
-                    "peer executable does not match the installed bridge file".into(),
+                    "peer is not owned by the current user".into(),
                 ));
             }
-            let (parent_name, parent_identifier) = linux_parent_identity(pid);
-            Ok(PeerIdentity {
-                uid,
-                pid: pid as u32,
-                bridge_path: canonical_peer_path.to_string_lossy().to_string(),
-                bridge_identifier: Some(self.expected_bridge_identifier.clone()),
-                bridge_requirement: Some(format!(
-                    "linux-elf path={}",
-                    canonical_peer_path.to_string_lossy()
-                )),
-                parent_name,
-                parent_identifier,
-            })
-        }
 
-        #[cfg(all(unix, not(any(target_os = "macos", target_os = "linux"))))]
-        {
-            let _ = &canonical_peer_path;
-            Err(PeerError::Unavailable(
-                "peer verification is only available on macOS, Linux, and Windows".into(),
-            ))
-        }
+            let expected_path =
+                std::fs::canonicalize(&self.expected_bridge_path).map_err(|_| {
+                    PeerError::InvalidPeer("expected bridge executable is not installed".into())
+                })?;
+            let peer_path = peer_executable_path(pid)?;
+            let canonical_peer_path = std::fs::canonicalize(&peer_path).map_err(|_| {
+                PeerError::InvalidPeer("peer executable path could not be resolved".into())
+            })?;
+            if canonical_peer_path != expected_path {
+                return Err(PeerError::InvalidPeer(
+                    "peer executable does not match the bundled bridge path".into(),
+                ));
+            }
+
+            #[cfg(target_os = "macos")]
+            {
+                let verified = macos::verify_signed_peer(pid, &self.expected_bridge_identifier)?;
+                let (parent_name, parent_identifier) = macos::parent_identity(pid);
+                Ok(PeerIdentity {
+                    uid,
+                    pid: pid as u32,
+                    bridge_path: canonical_peer_path.to_string_lossy().to_string(),
+                    bridge_identifier: Some(verified.identifier),
+                    bridge_requirement: Some(verified.requirement),
+                    parent_name,
+                    parent_identifier,
+                })
+            }
+
+            #[cfg(target_os = "linux")]
+            {
+                use std::os::unix::fs::MetadataExt;
+                let expected_meta = std::fs::metadata(&expected_path).map_err(|_| {
+                    PeerError::InvalidPeer(
+                        "expected bridge executable metadata is unavailable".into(),
+                    )
+                })?;
+                let peer_meta = std::fs::metadata(format!("/proc/{pid}/exe"))
+                    .map_err(|err| PeerError::Credentials(err.to_string()))?;
+                if expected_meta.dev() != peer_meta.dev() || expected_meta.ino() != peer_meta.ino()
+                {
+                    return Err(PeerError::InvalidPeer(
+                        "peer executable does not match the installed bridge file".into(),
+                    ));
+                }
+                let (parent_name, parent_identifier) = linux_parent_identity(pid);
+                Ok(PeerIdentity {
+                    uid,
+                    pid: pid as u32,
+                    bridge_path: canonical_peer_path.to_string_lossy().to_string(),
+                    bridge_identifier: Some(self.expected_bridge_identifier.clone()),
+                    bridge_requirement: Some(format!(
+                        "linux-elf path={}",
+                        canonical_peer_path.to_string_lossy()
+                    )),
+                    parent_name,
+                    parent_identifier,
+                })
+            }
+
+            #[cfg(all(unix, not(any(target_os = "macos", target_os = "linux"))))]
+            {
+                let _ = &canonical_peer_path;
+                Err(PeerError::Unavailable(
+                    "peer verification is only available on macOS, Linux, and Windows".into(),
+                ))
+            }
         }
         #[cfg(not(any(unix, windows)))]
         {
@@ -246,11 +248,7 @@ fn peer_executable_path(pid: i32) -> Result<PathBuf, PeerError> {
     {
         let mut buf = vec![0u8; 4096];
         let len = unsafe {
-            libc::proc_pidpath(
-                pid,
-                buf.as_mut_ptr() as *mut libc::c_void,
-                buf.len() as u32,
-            )
+            libc::proc_pidpath(pid, buf.as_mut_ptr() as *mut libc::c_void, buf.len() as u32)
         };
         if len <= 0 {
             return Err(PeerError::Credentials(
@@ -387,18 +385,13 @@ mod macos {
 
     unsafe fn signing_identifier(code: SecCodeRef) -> Option<String> {
         let mut info: CFDictionaryRef = ptr::null();
-        if SecCodeCopySigningInformation(
-            code,
-            SEC_CS_DEFAULT_FLAGS,
-            &mut info,
-        ) != 0
+        if SecCodeCopySigningInformation(code, SEC_CS_DEFAULT_FLAGS, &mut info) != 0
             || info.is_null()
         {
             return None;
         }
-        let info = CFDictionary::<CFString, core_foundation::base::CFType>::wrap_under_create_rule(
-            info,
-        );
+        let info =
+            CFDictionary::<CFString, core_foundation::base::CFType>::wrap_under_create_rule(info);
         let key = CFString::wrap_under_get_rule(kSecCodeInfoIdentifier);
         info.find(&key)
             .and_then(|value| value.downcast::<CFString>())
@@ -407,25 +400,19 @@ mod macos {
 
     unsafe fn leaf_certificate(code: SecCodeRef) -> Option<Vec<u8>> {
         let mut info: CFDictionaryRef = ptr::null();
-        if SecCodeCopySigningInformation(
-            code,
-            SEC_CS_SIGNING_INFORMATION,
-            &mut info,
-        ) != 0
+        if SecCodeCopySigningInformation(code, SEC_CS_SIGNING_INFORMATION, &mut info) != 0
             || info.is_null()
         {
             return None;
         }
-        let info = CFDictionary::<CFString, core_foundation::base::CFType>::wrap_under_create_rule(
-            info,
-        );
+        let info =
+            CFDictionary::<CFString, core_foundation::base::CFType>::wrap_under_create_rule(info);
         let cert_key = CFString::wrap_under_get_rule(kSecCodeInfoCertificates);
         let certs = info.find(&cert_key)?.downcast::<CFArray>()?;
         if certs.is_empty() {
             return None;
         }
-        let cert_ptr =
-            CFArrayGetValueAtIndex(certs.as_concrete_TypeRef(), 0) as SecCertificateRef;
+        let cert_ptr = CFArrayGetValueAtIndex(certs.as_concrete_TypeRef(), 0) as SecCertificateRef;
         if cert_ptr.is_null() {
             return None;
         }
@@ -446,11 +433,7 @@ mod macos {
         }
         let static_guard = OwnedCf(static_code);
         let mut req: SecRequirementRef = ptr::null();
-        if SecCodeCopyDesignatedRequirement(
-            static_guard.0,
-            SEC_CS_DEFAULT_FLAGS,
-            &mut req,
-        ) != 0
+        if SecCodeCopyDesignatedRequirement(static_guard.0, SEC_CS_DEFAULT_FLAGS, &mut req) != 0
             || req.is_null()
         {
             return None;
@@ -561,9 +544,7 @@ mod windows_peer {
     use windows::core::PWSTR;
     use windows::Win32::Foundation::{CloseHandle, LocalFree, HANDLE, HLOCAL};
     use windows::Win32::Security::Authorization::ConvertSidToStringSidW;
-    use windows::Win32::Security::{
-        GetTokenInformation, TokenUser, TOKEN_QUERY, TOKEN_USER,
-    };
+    use windows::Win32::Security::{GetTokenInformation, TokenUser, TOKEN_QUERY, TOKEN_USER};
     use windows::Win32::System::Diagnostics::ToolHelp::{
         CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W,
         TH32CS_SNAPPROCESS,
@@ -583,8 +564,8 @@ mod windows_peer {
 
     fn process_path(pid: u32) -> Result<PathBuf, PeerError> {
         unsafe {
-            let handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid)
-                .map_err(io_error)?;
+            let handle =
+                OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).map_err(io_error)?;
             let mut buffer = vec![0u16; 32768];
             let mut len = buffer.len() as u32;
             let result = QueryFullProcessImageNameW(
@@ -601,8 +582,8 @@ mod windows_peer {
 
     fn process_sid_string(pid: u32) -> Result<String, PeerError> {
         unsafe {
-            let process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid)
-                .map_err(io_error)?;
+            let process =
+                OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).map_err(io_error)?;
             let mut token = HANDLE::default();
             if let Err(err) = OpenProcessToken(process, TOKEN_QUERY, &mut token) {
                 let _ = CloseHandle(process);
@@ -705,7 +686,8 @@ mod windows_peer {
             ));
         }
         let peer_sid = process_sid_string(pid)?;
-        let current_sid = current_user_sid_string().map_err(|err| PeerError::Credentials(err.to_string()))?;
+        let current_sid =
+            current_user_sid_string().map_err(|err| PeerError::Credentials(err.to_string()))?;
         if peer_sid != current_sid {
             return Err(PeerError::InvalidPeer(
                 "peer is not owned by the current Windows user".into(),
@@ -718,9 +700,7 @@ mod windows_peer {
             pid,
             bridge_path: normalized.clone(),
             bridge_identifier: Some(expected_bridge_identifier.to_string()),
-            bridge_requirement: Some(format!(
-                "windows-exe path={normalized} sid={peer_sid}"
-            )),
+            bridge_requirement: Some(format!("windows-exe path={normalized} sid={peer_sid}")),
             parent_name,
             parent_identifier,
         })
@@ -777,19 +757,16 @@ impl ApprovedClient {
     }
 
     pub fn matches_peer(&self, peer: &PeerIdentity) -> bool {
-        if self.bridge_path.is_empty() || self.bridge_identifier.is_empty() || self.bridge_requirement.is_empty() {
+        if self.bridge_path.is_empty()
+            || self.bridge_identifier.is_empty()
+            || self.bridge_requirement.is_empty()
+        {
             return false;
         }
         self.bridge_path == peer.bridge_path.trim()
-            && peer
-                .bridge_identifier
-                .as_deref()
-                .map(str::trim)
+            && peer.bridge_identifier.as_deref().map(str::trim)
                 == Some(self.bridge_identifier.as_str())
-            && peer
-                .bridge_requirement
-                .as_deref()
-                .map(str::trim)
+            && peer.bridge_requirement.as_deref().map(str::trim)
                 == Some(self.bridge_requirement.as_str())
             && normalized_optional(&peer.parent_name) == self.parent_name.as_deref()
             && normalized_optional(&peer.parent_identifier) == self.parent_identifier.as_deref()
@@ -828,7 +805,9 @@ mod tests {
             pid: 1234,
             bridge_path: "/Applications/LazyScreenRecorder.app/Contents/MacOS/lsr-mcp".into(),
             bridge_identifier: Some("lsr-mcp".into()),
-            bridge_requirement: Some("identifier \"lsr-mcp\" and certificate leaf = H\"abc\"".into()),
+            bridge_requirement: Some(
+                "identifier \"lsr-mcp\" and certificate leaf = H\"abc\"".into(),
+            ),
             parent_name: Some("OpenCode".into()),
             parent_identifier: Some("ai.opencode.desktop".into()),
         }
@@ -883,10 +862,7 @@ mod tests {
             evaluate_peer(None, &p, 501),
             PeerAuthDecision::FirstUseApprovalRequired
         );
-        assert_eq!(
-            evaluate_peer(None, &p, 502),
-            PeerAuthDecision::Mismatch
-        );
+        assert_eq!(evaluate_peer(None, &p, 502), PeerAuthDecision::Mismatch);
         let approved = ApprovedClient::from_peer(&p, 100).unwrap();
         assert_eq!(
             evaluate_peer(Some(&approved), &p, 501),
