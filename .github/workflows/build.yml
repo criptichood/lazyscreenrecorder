@@ -174,56 +174,6 @@ jobs:
           CI: "true"
         run: npx tauri build --target ${{ matrix.target }} --bundles nsis,msi --config '{"bundle":{"externalBin":["binaries/lsr-mcp","binaries/lsr-ffmpeg"]}}'
 
-      - name: Verify bundled FFmpeg and notices (Linux)
-        if: runner.os == 'Linux'
-        shell: bash
-        run: |
-          RELEASE_DIR="apps/desktop/src-tauri/target/${{ matrix.target }}/release"
-          test -x "$RELEASE_DIR/lsr-ffmpeg"
-          test -f "$RELEASE_DIR/licenses/FFmpeg-COPYING.GPLv3.txt"
-          test -f "$RELEASE_DIR/licenses/BtbN-FFmpeg-Builds-LICENSE.txt"
-          test -f "$RELEASE_DIR/licenses/THIRD-PARTY-NOTICES.md"
-          BUNDLE_DIR="$RELEASE_DIR/bundle"
-          DEB="$(find "$BUNDLE_DIR/deb" -name '*.deb' -print -quit)"
-          APPIMAGE="$(find "$BUNDLE_DIR/appimage" -name '*.AppImage' -print -quit)"
-          test -n "$DEB"
-          test -n "$APPIMAGE"
-          APPIMAGE="$PWD/$APPIMAGE"
-          DEB_CONTENTS="$(dpkg-deb --contents "$DEB")"
-          if ! grep -q 'lsr-ffmpeg' <<< "$DEB_CONTENTS"; then
-            echo "Linux deb package is missing lsr-ffmpeg"
-            exit 1
-          fi
-          if ! grep -q 'FFmpeg-COPYING.GPLv3.txt' <<< "$DEB_CONTENTS"; then
-            echo "Linux deb package is missing FFmpeg license"
-            exit 1
-          fi
-          TMP_DIR="$(mktemp -d)"
-          trap 'rm -rf "$TMP_DIR"' EXIT
-          if ! (cd "$TMP_DIR" && "$APPIMAGE" --appimage-extract >/dev/null); then
-            echo "Failed to extract Linux AppImage"
-            exit 1
-          fi
-          if ! test -n "$(find "$TMP_DIR/squashfs-root" -type f -name 'lsr-ffmpeg' -print -quit)"; then
-            echo "Linux AppImage is missing lsr-ffmpeg"
-            exit 1
-          fi
-          if ! test -n "$(find "$TMP_DIR/squashfs-root" -type f -name 'FFmpeg-COPYING.GPLv3.txt' -print -quit)"; then
-            echo "Linux AppImage is missing FFmpeg license"
-            exit 1
-          fi
-
-      - name: Verify bundled FFmpeg and notices (Windows)
-        if: runner.os == 'Windows'
-        shell: bash
-        run: |
-          RELEASE_DIR="apps/desktop/src-tauri/target/${{ matrix.target }}/release"
-          test -f "$RELEASE_DIR/lsr-ffmpeg.exe"
-          "$RELEASE_DIR/lsr-ffmpeg.exe" -version | head -n 2
-          test -f "$RELEASE_DIR/licenses/FFmpeg-COPYING.GPLv3.txt"
-          test -f "$RELEASE_DIR/licenses/BtbN-FFmpeg-Builds-LICENSE.txt"
-          test -f "$RELEASE_DIR/licenses/THIRD-PARTY-NOTICES.md"
-
       - name: Collect Linux / Windows release artifacts
         if: runner.os != 'macOS'
         shell: bash
@@ -244,6 +194,61 @@ jobs:
           name: ${{ matrix.artifact_name }}
           path: dist-artifacts/*
           if-no-files-found: error
+
+      - name: Verify bundled FFmpeg and notices (Linux)
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          RELEASE_DIR="apps/desktop/src-tauri/target/${{ matrix.target }}/release"
+          test -x "$RELEASE_DIR/lsr-ffmpeg"
+          test -f "$RELEASE_DIR/licenses/FFmpeg-COPYING.GPLv3.txt"
+          test -f "$RELEASE_DIR/licenses/BtbN-FFmpeg-Builds-LICENSE.txt"
+          test -f "$RELEASE_DIR/licenses/THIRD-PARTY-NOTICES.md"
+          BUNDLE_DIR="$RELEASE_DIR/bundle"
+          DEB="$(find "$BUNDLE_DIR/deb" -name '*.deb' -print -quit)"
+          APPIMAGE="$(find "$BUNDLE_DIR/appimage" -name '*.AppImage' -print -quit)"
+          test -n "$DEB"
+          test -n "$APPIMAGE"
+          APPIMAGE="$PWD/$APPIMAGE"
+          DEB_CONTENTS="$(dpkg-deb --contents "$DEB")"
+          if ! grep -q 'usr/bin/lsr-ffmpeg$' <<< "$DEB_CONTENTS"; then
+            echo "Linux deb package is missing usr/bin/lsr-ffmpeg"
+            grep -E 'ffmpeg|FFmpeg' <<< "$DEB_CONTENTS" || true
+            exit 1
+          fi
+          if ! grep -q 'FFmpeg-COPYING.GPLv3.txt' <<< "$DEB_CONTENTS"; then
+            echo "Linux deb package is missing FFmpeg license"
+            exit 1
+          fi
+          TMP_DIR="$(mktemp -d)"
+          trap 'rm -rf "$TMP_DIR"' EXIT
+          if ! (cd "$TMP_DIR" && "$APPIMAGE" --appimage-extract >/dev/null); then
+            echo "Failed to extract Linux AppImage"
+            exit 1
+          fi
+          if ! test -f "$TMP_DIR/squashfs-root/usr/bin/lsr-ffmpeg"; then
+            echo "Linux AppImage is missing usr/bin/lsr-ffmpeg"
+            echo "AppImage usr/bin:"
+            find "$TMP_DIR/squashfs-root/usr/bin" -maxdepth 1 -mindepth 1 -ls 2>/dev/null || true
+            echo "AppImage ffmpeg paths:"
+            find "$TMP_DIR/squashfs-root" -iname '*ffmpeg*' -print 2>/dev/null || true
+            exit 1
+          fi
+          if ! test -n "$(find "$TMP_DIR/squashfs-root" -type f -name 'FFmpeg-COPYING.GPLv3.txt' -print -quit)"; then
+            echo "Linux AppImage is missing FFmpeg license"
+            exit 1
+          fi
+
+      - name: Verify bundled FFmpeg and notices (Windows)
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          RELEASE_DIR="apps/desktop/src-tauri/target/${{ matrix.target }}/release"
+          test -f "$RELEASE_DIR/lsr-ffmpeg.exe"
+          "$RELEASE_DIR/lsr-ffmpeg.exe" -version | head -n 2
+          test -f "$RELEASE_DIR/licenses/FFmpeg-COPYING.GPLv3.txt"
+          test -f "$RELEASE_DIR/licenses/BtbN-FFmpeg-Builds-LICENSE.txt"
+          test -f "$RELEASE_DIR/licenses/THIRD-PARTY-NOTICES.md"
 
   release:
     needs: [rust-test, frontend-check, desktop-build]
