@@ -105,9 +105,9 @@ pub(crate) fn find_ffmpeg() -> Result<PathBuf, MediaError> {
     }
 
     let names: &[&str] = if cfg!(target_os = "windows") {
-        &["ffmpeg.exe", "ffmpeg"]
+        &["lsr-ffmpeg.exe", "ffmpeg.exe", "ffmpeg"]
     } else {
-        &["ffmpeg"]
+        &["lsr-ffmpeg", "ffmpeg"]
     };
 
     if let Ok(exe) = std::env::current_exe() {
@@ -133,7 +133,7 @@ pub(crate) fn find_ffmpeg() -> Result<PathBuf, MediaError> {
     }
 
     Err(MediaError::Encoder(
-        "FFmpeg is required for Windows/Linux recording, export, and thumbnails. Install ffmpeg and add it to PATH, or set LSR_FFMPEG to the executable path.".into(),
+        "FFmpeg is required for Windows/Linux recording, export, and thumbnails. Reinstall LazyScreenRecorder, install ffmpeg and add it to PATH, or set LSR_FFMPEG to the executable path.".into(),
     ))
 }
 

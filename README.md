@@ -12,7 +12,7 @@
 [![Platforms](https://img.shields.io/badge/platforms-macOS%20%7C%20Linux%20%7C%20Windows-blue?style=flat-square)](https://github.com/criptichood/lazyscreenrecorder/releases/latest)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green?style=flat-square)](LICENSE)
 
-[**Download Latest Release**](https://github.com/criptichood/lazyscreenrecorder/releases/latest) · [Screenshots](#screenshots) · [Features](#features) · [Quick Start](#quick-start) · [Build from Source](#build-from-source) · [License](#license)
+[**Download Latest Release**](https://github.com/criptichood/lazyscreenrecorder/releases/latest) · [Screenshots](#screenshots) · [Features](#features) · [Quick Start](#quick-start) · [Build from Source](#build-from-source) · [Contributing](#contributing) · [License](#license)
 
 </div>
 
@@ -88,28 +88,21 @@ Get installers from [**GitHub Releases**](https://github.com/criptichood/lazyscr
 | Platform | Installer | Notes |
 | --- | --- | --- |
 | **macOS** (Apple Silicon & Intel) | `.dmg` | Requires macOS 13 or later |
-| **Linux** (x64) | `.deb` / `.AppImage` | Requires FFmpeg with `libx264` for recording and export |
-| **Windows** (x64) | NSIS `-setup.exe` / `.msi` | Requires FFmpeg with `libx264` for recording and export |
+| **Linux** (x64) | `.deb` / `.AppImage` | Bundled FFmpeg included |
+| **Windows** (x64) | NSIS `-setup.exe` / `.msi` | Bundled FFmpeg included |
 
-### Windows and Linux FFmpeg Requirement
+### Bundled FFmpeg (Windows and Linux)
 
-FFmpeg is **not bundled** in the current Windows or Linux installers. Screenshot capture and annotation work without it. Recording, audio export, Dual-Mode export, and video thumbnails require FFmpeg with `libx264`.
+Windows and Linux installers include a statically built `lsr-ffmpeg` executable alongside the app. Screenshot capture and annotation work without FFmpeg. Recording, audio export, Dual-Mode export, and video thumbnails use the bundled binary automatically.
 
-**Windows**
+FFmpeg is found in this order:
 
-```powershell
-winget install --id Gyan.FFmpeg -e
-ffmpeg -hide_banner -encoders | findstr libx264
-```
+1. `LSR_FFMPEG` explicit override
+2. Bundled `lsr-ffmpeg` next to the app executable
+3. Sibling `ffmpeg`
+4. System `ffmpeg` on `PATH`
 
-**Linux**
-
-```bash
-sudo apt install ffmpeg
-ffmpeg -hide_banner -encoders | grep libx264
-```
-
-FFmpeg is found in this order: `LSR_FFMPEG`, next to the app executable, then `PATH`. Set `LSR_FFMPEG` if your FFmpeg is elsewhere:
+Hardware H.264 encoders exposed by FFmpeg are probed and used according to the Video encoder preference, with automatic fallback to `libx264` if an encoder is unavailable or fails to initialize. Set `LSR_FFMPEG` if you want to use a different FFmpeg build:
 
 ```powershell
 $env:LSR_FFMPEG = "C:\ffmpeg\bin\ffmpeg.exe"
@@ -119,7 +112,9 @@ $env:LSR_FFMPEG = "C:\ffmpeg\bin\ffmpeg.exe"
 export LSR_FFMPEG=/usr/bin/ffmpeg
 ```
 
-Without FFmpeg, recording and export show a clear error, and video thumbnails fall back to placeholders. On Windows, installers bundle `lsr-mcp.exe` but are not yet code-signed, so SmartScreen may show a warning. On Wayland, screen capture may use the desktop portal, and Dual Mode keeps the mobile crop centered when global cursor access is unavailable. Recording device errors are written to `recorder_last.log` in the OS cache directory.
+Source builds can use a system FFmpeg with `libx264` or set `LSR_FFMPEG`. Release CI stages the pinned FFmpeg GPL build with SHA-256 verification through `scripts/stage-ffmpeg.sh`. See [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) and the bundled license files for FFmpeg and build-source licensing details.
+
+On Windows, installers bundle `lsr-mcp.exe` and `lsr-ffmpeg.exe`, but the binaries are not yet code-signed, so SmartScreen may show a warning. On Wayland, screen capture may use the desktop portal, and Dual Mode keeps the mobile crop centered when global cursor access is unavailable. Recording device errors are written to `recorder_last.log` in the OS cache directory.
 
 ---
 
@@ -225,18 +220,28 @@ To publish a release, update the version in `Cargo.toml`, `apps/desktop/package.
 
 ## Known Limitations
 
-- Windows and Linux installers do not bundle FFmpeg, and hardware encoder selection is not implemented yet.
+- Hardware H.264 encoding depends on the GPU, driver, and encoders exposed by the bundled FFmpeg build; LazyScreenRecorder falls back to `libx264` automatically.
 - Dual Mode cursor tracking on Wayland depends on the compositor; without global cursor access the mobile crop stays centered.
 - AI features, Smart Cuts, transcription, timeline trimming, and automatic editing are not implemented.
 - CI macOS builds are ad-hoc signed, so TCC permissions must be re-granted after installing a new build, and MCP peer verification fails closed on those builds.
-- Windows installers bundle `lsr-mcp.exe` but the binaries are not code-signed, so SmartScreen may warn.
+- Windows installers bundle `lsr-mcp.exe` and `lsr-ffmpeg.exe`, but the binaries are not code-signed, so SmartScreen may warn.
 - Auto-update is not implemented.
+
+---
+
+## Contributing
+
+Contributions are welcome. Read [CONTRIBUTING.md](CONTRIBUTING.md) for development setup, project structure, testing requirements, UI conventions, and pull request expectations.
+
+- **Bug reports and feature requests:** open an issue on [GitHub Issues](https://github.com/criptichood/lazyscreenrecorder/issues).
+- **Security reports:** please email [hello@criptichood.com](mailto:hello@criptichood.com) instead of opening a public issue.
+- **Contact:** [hello@criptichood.com](mailto:hello@criptichood.com) or [@criptichood](https://t.me/criptichood) on Telegram.
 
 ---
 
 ## License
 
-LazyScreenRecorder is released under the [**MIT License**](LICENSE).
+LazyScreenRecorder is released under the [**MIT License**](LICENSE). Third-party components and bundled FFmpeg notices are documented in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
 
 ---
 

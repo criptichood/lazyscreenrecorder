@@ -41,7 +41,7 @@ cargo run -p lsr-cli -- --synthetic snip --output capture.png
 
 - `crates/core` - UI-agnostic models: geometry/crop math, presets, settings persistence (`settings.json`), filename sanitization, macOS code-sign checks.
 - `crates/capture` - `CaptureBackend` trait; macOS ScreenCaptureKit implementation and Swift helper, XCap backend for Windows/Linux, plus synthetic backend for CI/CLI.
-- `crates/media` - staging manager (cache `LazyScreenRecorder/staging`), crash-recovery scan, macOS helper IPC, desktop Capture/audio/FFmpeg recording and export modules, dual export.
+- `crates/media` - staging manager (cache `LazyScreenRecorder/staging`), crash-recovery scan, macOS helper IPC, desktop Capture/audio/FFmpeg recording and export modules, dual export. Windows/Linux lookup order for FFmpeg is `LSR_FFMPEG`, bundled `lsr-ffmpeg`, sibling `ffmpeg`, then `PATH`; CI stages the pinned GPL build with `scripts/stage-ffmpeg.sh` and includes license files in `apps/desktop/src-tauri/resources/licenses/`.
 - `crates/services` - shared capture/recording service orchestration and service status used by Tauri commands and MCP.
 - `crates/mcp` - `lsr-mcp` stdio bridge, local control server (Unix socket on macOS/Linux, current-user named pipe on Windows), token store/verification, scopes, peer verification, audit, protocol schemas.
 - `crates/cli` - `lsr-cli` probe/snip harness.
@@ -60,4 +60,4 @@ cargo run -p lsr-cli -- --synthetic snip --output capture.png
 - TypeScript is strict with `noUnusedLocals`/`noUnusedParameters`; no linter/formatter is configured.
 - Do not add code comments unless explicitly requested. Preserve existing comments and docstrings.
 - Follow the UI/UX rules: semantic theme and accent tokens, no hardcoded light-mode surfaces, neutral toasts, no green success banners, no em dashes in UI copy/docs/comments.
-- `.gitignore` ignores `Cargo.lock` and `dist/`; do not rely on repo prose for current behavior. `README.md` is the current product overview and known limitations. `docs/MCP_PLAN.md` is the MCP implementation/security contract and current status. `docs/AUDIT_PLAN.md` is a historical audit snapshot, not a current scorecard. Trust config and code over old prose.
+- `.gitignore` ignores `Cargo.lock`, `dist/`, and generated `apps/desktop/src-tauri/binaries/`; do not rely on repo prose for current behavior. `README.md` is the current product overview and known limitations. `docs/MCP_PLAN.md` is the MCP implementation/security contract and current status. `docs/AUDIT_PLAN.md` is a historical audit snapshot, not a current scorecard. `THIRD-PARTY-NOTICES.md` and `apps/desktop/src-tauri/resources/licenses/` track bundled FFmpeg licensing. Trust config and code over old prose.
