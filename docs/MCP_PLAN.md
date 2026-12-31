@@ -4,7 +4,7 @@ Status: **Local MCP is implemented on macOS, Linux, and Windows.** The security/
 
 This document is the implementation and security contract for **opt-in local MCP control** in LazyScreenRecorder, plus the boundary for later MCP-related features. `README.md` is the current setup and limitations guide; the phase snapshots in sections 12 through 17 are historical notes from the Phase 1 rollout and may describe work that was unshipped at that time. Current behavior is defined by the code, the current status below, and sections 1 through 11.
 
-## Current implementation status (v0.4.0)
+## Current implementation status (v0.5.0)
 
 - Cross-platform capture and desktop recording are implemented for macOS, Windows, and Linux. MCP uses the same platform backends as the app.
 - Local MCP remains opt-in, off by default, reset off every launch, token-scoped, peer-verified, approval-bound, audited, and immediately revocable.

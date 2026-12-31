@@ -1,6 +1,6 @@
 # LazyScreenRecorder - Production Readiness Audit (`docs/AUDIT_PLAN.md`)
 
-> Historical snapshot from 2026-12-27. Test counts, version labels (`v0.1.0`), and file sizes reflect the audit date, not the current release (`v0.4.0`). The only open follow-up is `MOD-01`, the large-file split delegated for separate handling. Current product state and known limitations live in `README.md`; MCP behavior lives in `docs/MCP_PLAN.md`.
+> Historical snapshot from 2026-12-27. Test counts, version labels (`v0.1.0`), and file sizes reflect the audit date, not the current release (`v0.5.0`). The only open follow-up is `MOD-01`, the large-file split delegated for separate handling. Current product state and known limitations live in `README.md`; MCP behavior lives in `docs/MCP_PLAN.md`.
 
 **Date:** 2026-12-27  
 **Scope:** Full-stack Rust workspace (`crates/*`), Tauri v2 desktop shell (`apps/desktop/src-tauri`), React 19 / TypeScript UI (`apps/desktop/src`), native macOS Swift helper (`crates/media/native/macos_recorder.swift`), and 3-OS release packaging.
