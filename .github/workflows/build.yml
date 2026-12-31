@@ -189,14 +189,29 @@ jobs:
           test -n "$DEB"
           test -n "$APPIMAGE"
           APPIMAGE="$PWD/$APPIMAGE"
+          DEB_CONTENTS="$(dpkg-deb --contents "$DEB")"
+          if ! grep -q 'lsr-ffmpeg' <<< "$DEB_CONTENTS"; then
+            echo "Linux deb package is missing lsr-ffmpeg"
+            exit 1
+          fi
+          if ! grep -q 'FFmpeg-COPYING.GPLv3.txt' <<< "$DEB_CONTENTS"; then
+            echo "Linux deb package is missing FFmpeg license"
+            exit 1
+          fi
           TMP_DIR="$(mktemp -d)"
           trap 'rm -rf "$TMP_DIR"' EXIT
-          dpkg-deb -x "$DEB" "$TMP_DIR/deb"
-          test -n "$(find "$TMP_DIR/deb" -type f -name 'lsr-ffmpeg' -print -quit)"
-          test -n "$(find "$TMP_DIR/deb" -type f -name 'FFmpeg-COPYING.GPLv3.txt' -print -quit)"
-          (cd "$TMP_DIR" && "$APPIMAGE" --appimage-extract >/dev/null)
-          test -n "$(find "$TMP_DIR/squashfs-root" -type f -name 'lsr-ffmpeg' -print -quit)"
-          test -n "$(find "$TMP_DIR/squashfs-root" -type f -name 'FFmpeg-COPYING.GPLv3.txt' -print -quit)"
+          if ! (cd "$TMP_DIR" && "$APPIMAGE" --appimage-extract >/dev/null); then
+            echo "Failed to extract Linux AppImage"
+            exit 1
+          fi
+          if ! test -n "$(find "$TMP_DIR/squashfs-root" -type f -name 'lsr-ffmpeg' -print -quit)"; then
+            echo "Linux AppImage is missing lsr-ffmpeg"
+            exit 1
+          fi
+          if ! test -n "$(find "$TMP_DIR/squashfs-root" -type f -name 'FFmpeg-COPYING.GPLv3.txt' -print -quit)"; then
+            echo "Linux AppImage is missing FFmpeg license"
+            exit 1
+          fi
 
       - name: Verify bundled FFmpeg and notices (Windows)
         if: runner.os == 'Windows'
