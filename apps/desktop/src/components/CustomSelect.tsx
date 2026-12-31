@@ -1,6 +1,14 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import {
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type KeyboardEvent as ReactKeyboardEvent,
+} from "react";
 import { createPortal } from "react-dom";
 import { Check, ChevronDown } from "lucide-react";
+
+import { nextSelectIndex, type SelectNavigationKey } from "../selectKeyboard";
 
 export interface CustomSelectOption<T extends string = string> {
   value: T;
@@ -37,10 +45,13 @@ export function CustomSelect<T extends string = string>({
 }: CustomSelectProps<T>) {
   const [open, setOpen] = useState(false);
   const [position, setPosition] = useState<MenuPosition | null>(null);
+  const [activeIndex, setActiveIndex] = useState(-1);
+  const listboxId = useId();
   const rootRef = useRef<HTMLDivElement | null>(null);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
   const menuRef = useRef<HTMLUListElement | null>(null);
-  const selected = options.find((opt) => opt.value === value) ?? options[0];
+  const selectedIndex = options.findIndex((opt) => opt.value === value);
+  const selected = selectedIndex >= 0 ? options[selectedIndex] : options[0];
 
   useEffect(() => {
     if (!open) return;
@@ -103,20 +114,95 @@ export function CustomSelect<T extends string = string>({
     if (open) updatePosition();
   }, [open]);
 
+  useEffect(() => {
+    if (!open || activeIndex < 0) return;
+    const activeOption = document.getElementById(`${listboxId}-option-${activeIndex}`);
+    activeOption?.scrollIntoView({ block: "nearest" });
+  }, [open, activeIndex, listboxId]);
+
+  useEffect(() => {
+    if (!open) return;
+    if (options.length === 0) {
+      setActiveIndex(-1);
+      return;
+    }
+    setActiveIndex((current) => Math.min(Math.max(current, 0), options.length - 1));
+  }, [open, options.length]);
+
+  const openMenu = (initialIndex: number) => {
+    if (disabled) return;
+    setActiveIndex(Math.max(0, Math.min(initialIndex, options.length - 1)));
+    updatePosition();
+    setOpen(true);
+  };
+
+  const selectOption = (optionValue: T, index: number) => {
+    onChange(optionValue);
+    setActiveIndex(index);
+    setOpen(false);
+    triggerRef.current?.focus();
+  };
+
+  const handleTriggerKeyDown = (event: ReactKeyboardEvent<HTMLButtonElement>) => {
+    if (disabled) return;
+    if (event.key === "Escape") {
+      if (!open) return;
+      event.preventDefault();
+      event.stopPropagation();
+      setOpen(false);
+      return;
+    }
+    if (event.key === "Tab") {
+      if (open) setOpen(false);
+      return;
+    }
+    if (
+      event.key === "ArrowDown" ||
+      event.key === "ArrowUp" ||
+      event.key === "Home" ||
+      event.key === "End"
+    ) {
+      event.preventDefault();
+      if (!open) {
+        const initial =
+          event.key === "Home"
+            ? 0
+            : event.key === "End"
+              ? options.length - 1
+              : selectedIndex >= 0
+                ? selectedIndex
+                : event.key === "ArrowUp"
+                  ? options.length - 1
+                  : 0;
+        openMenu(initial);
+        return;
+      }
+      setActiveIndex((current) =>
+        nextSelectIndex(current, options.length, event.key as SelectNavigationKey),
+      );
+      return;
+    }
+    if ((event.key === "Enter" || event.key === " ") && open) {
+      event.preventDefault();
+      event.stopPropagation();
+      const option = options[activeIndex] ?? options[selectedIndex] ?? options[0];
+      if (option) {
+        selectOption(option.value, options.indexOf(option));
+      }
+    }
+  };
+
   const toggleOpen = () => {
     if (disabled) return;
     if (open) {
       setOpen(false);
       return;
     }
-    updatePosition();
-    setOpen(true);
+    openMenu(selectedIndex >= 0 ? selectedIndex : 0);
   };
 
-  const portalTarget = useMemo(() => {
-    if (typeof document === "undefined") return null;
-    return document.querySelector(".lsr-studio") ?? document.body;
-  }, [open]);
+  const portalTarget =
+    typeof document === "undefined" ? null : document.querySelector(".lsr-studio") ?? document.body;
 
   return (
     <div ref={rootRef} className={`lsr-select-root ${className}`}>
@@ -126,8 +212,13 @@ export function CustomSelect<T extends string = string>({
         disabled={disabled}
         aria-haspopup="listbox"
         aria-expanded={open}
+        aria-controls={open ? listboxId : undefined}
+        aria-activedescendant={
+          open && activeIndex >= 0 ? `${listboxId}-option-${activeIndex}` : undefined
+        }
         aria-label={ariaLabel}
         onClick={toggleOpen}
+        onKeyDown={handleTriggerKeyDown}
         className={`lsr-select-trigger ${open ? "is-open" : ""}`}
       >
         <span className="lsr-select-value" title={selected?.label ?? placeholder}>
@@ -142,7 +233,9 @@ export function CustomSelect<T extends string = string>({
         createPortal(
           <ul
             ref={menuRef}
+            id={listboxId}
             role="listbox"
+            aria-label={ariaLabel}
             className="lsr-select-menu"
             style={{
               left: position.left,
@@ -152,19 +245,22 @@ export function CustomSelect<T extends string = string>({
               ...(position.bottom !== undefined ? { bottom: position.bottom } : {}),
             }}
           >
-            {options.map((opt) => {
+            {options.map((opt, index) => {
               const isActive = opt.value === value;
+              const isHighlighted = activeIndex === index;
               return (
-                <li key={opt.value}>
+                <li key={opt.value} role="presentation">
                   <button
+                    id={`${listboxId}-option-${index}`}
                     type="button"
                     role="option"
+                    tabIndex={-1}
                     aria-selected={isActive}
-                    onClick={() => {
-                      onChange(opt.value);
-                      setOpen(false);
-                    }}
-                    className={`lsr-select-option ${isActive ? "is-active" : ""}`}
+                    onPointerEnter={() => setActiveIndex(index)}
+                    onClick={() => selectOption(opt.value, index)}
+                    className={`lsr-select-option ${isActive ? "is-active" : ""} ${
+                      isHighlighted ? "is-highlighted" : ""
+                    }`}
                   >
                     <span className="lsr-select-copy">
                       <span className="lsr-select-label">{opt.label}</span>

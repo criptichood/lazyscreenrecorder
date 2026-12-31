@@ -16,6 +16,7 @@ import {
   formatHotkeyTokens,
   hotkeyComboFromEventLike,
 } from "../hotkey";
+import { reconcileSettingsDraft } from "../settingsDraft";
 import type {
   AppSettings,
   EncoderPreference,
@@ -220,9 +221,12 @@ export function SettingsView({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [hotkeyResetKey, setHotkeyResetKey] = useState(0);
+  const previousSettingsRef = useRef(settings);
 
   useEffect(() => {
-    setDraft(settings);
+    const previous = previousSettingsRef.current;
+    previousSettingsRef.current = settings;
+    setDraft((current) => reconcileSettingsDraft(current, previous, settings));
   }, [settings]);
 
   useEffect(() => {
