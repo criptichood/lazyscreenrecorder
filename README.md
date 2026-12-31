@@ -30,17 +30,17 @@ LazyScreenRecorder is a free, open-source desktop screenshot and screen recordin
 
 | Annotation Studio | Screen Recorder |
 | :---: | :---: |
-| <a href="docs/assets/screenshots/snip.png"><img src="docs/assets/screenshots/snip.png" alt="LazyScreenRecorder Annotation Studio" width="380" /></a> | <a href="docs/assets/screenshots/recDesk.png"><img src="docs/assets/screenshots/recDesk.png" alt="LazyScreenRecorder Screen Recorder" width="380" /></a> |
+| [![LazyScreenRecorder Annotation Studio](docs/assets/screenshots/snip.png)](docs/assets/screenshots/snip.png) | [![LazyScreenRecorder Screen Recorder](docs/assets/screenshots/recDesk.png)](docs/assets/screenshots/recDesk.png) |
 | **Snip & annotate** - arrows, shapes, text, redaction, blur, crop, and quick export | **Recording console** - display, audio, quality, and encoding controls in one view |
 
 | Dual Mode Framing | Library & Export |
 | :---: | :---: |
-| <a href="docs/assets/screenshots/recDual.png"><img src="docs/assets/screenshots/recDual.png" alt="LazyScreenRecorder Dual Mode framing" width="380" /></a> | <a href="docs/assets/screenshots/lib.png"><img src="docs/assets/screenshots/lib.png" alt="LazyScreenRecorder Clip Library" width="380" /></a> |
+| [![LazyScreenRecorder Dual Mode framing](docs/assets/screenshots/recDual.png)](docs/assets/screenshots/recDual.png) | [![LazyScreenRecorder Clip Library](docs/assets/screenshots/lib.png)](docs/assets/screenshots/lib.png) |
 | **Dual Mode** - frame 16:9 desktop and a mouse-following 9:16 mobile crop | **Library** - review, play, and export staged or saved recordings |
 
 | Studio Home | Local MCP Control |
 | :---: | :---: |
-| <a href="docs/assets/screenshots/home.png"><img src="docs/assets/screenshots/home.png" alt="LazyScreenRecorder Home workspace" width="380" /></a> | <a href="docs/assets/screenshots/mcp.png"><img src="docs/assets/screenshots/mcp.png" alt="LazyScreenRecorder MCP settings" width="380" /></a> |
+| [![LazyScreenRecorder Home workspace](docs/assets/screenshots/home.png)](docs/assets/screenshots/home.png) | [![LazyScreenRecorder MCP settings](docs/assets/screenshots/mcp.png)](docs/assets/screenshots/mcp.png) |
 | **Home** - quick actions, recent snips, and recordings waiting for review | **MCP settings** - opt-in local agent access with scoped tokens and audit log |
 
 ---
