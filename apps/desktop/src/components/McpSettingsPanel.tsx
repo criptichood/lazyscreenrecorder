@@ -1,21 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import {
-  AlertTriangle,
-  BookOpen,
-  Bot,
-  Check,
-  Clock,
-  Copy,
-  KeyRound,
-  Plus,
-  RefreshCw,
-  RotateCcw,
-  ShieldCheck,
-  Square,
-  Trash2,
-  X,
-} from "lucide-react";
+import { AlertTriangle, Bot, RefreshCw, ShieldCheck, Square } from "lucide-react";
+
 import { subscribeTauriEvent } from "../platform";
 import type {
   McpAuditEntry,
@@ -25,117 +11,23 @@ import type {
   McpServerStatus,
   McpSetupInfo,
   McpStateSnapshot,
-  McpTokenMetadata,
   McpTokenScopes,
   ServiceStatus,
 } from "../types";
 import { ToggleSwitch } from "./ToggleSwitch";
-import { CustomSelect, type CustomSelectOption } from "./CustomSelect";
-
-const DEFAULT_SCOPES: McpTokenScopes = {
-  metadata: true,
-  screenshot: true,
-  record_screen: true,
-  record_audio: false,
-  manage_recordings: true,
-};
-
-const SKILL_REPO_URL = "https://github.com/criptichood/lazyscreenrecorder-skills";
-const SKILL_INSTALL_COMMAND = "npx skills add criptichood/lazyscreenrecorder-skills";
-
-const SCOPE_OPTIONS: {
-  key: keyof McpTokenScopes;
-  label: string;
-  description: string;
-}[] = [
-  {
-    key: "metadata",
-    label: "Metadata",
-    description: "Status, displays, windows, audio inputs, recording state",
-  },
-  {
-    key: "screenshot",
-    label: "Screenshots",
-    description: "Capture displays, windows, or regions",
-  },
-  {
-    key: "record_screen",
-    label: "Screen recording",
-    description: "Start agent-owned screen recordings",
-  },
-  {
-    key: "record_audio",
-    label: "Audio recording",
-    description: "Allow microphone/system audio on agent recordings",
-  },
-  {
-    key: "manage_recordings",
-    label: "Manage recordings",
-    description: "Stop, cancel, and list staged recordings",
-  },
-];
-
-type ExpiryChoice = "session" | "24h" | "7d" | "90d" | "never";
-
-type AgentPreset =
-  | "antigravity"
-  | "opencode"
-  | "codex"
-  | "cursor"
-  | "claude_code"
-  | "windsurf"
-  | "custom";
-
-const AGENT_PRESET_OPTIONS: CustomSelectOption<AgentPreset>[] = [
-  { value: "antigravity", label: "Antigravity" },
-  { value: "opencode", label: "OpenCode" },
-  { value: "codex", label: "Codex" },
-  { value: "cursor", label: "Cursor" },
-  { value: "claude_code", label: "Claude Code" },
-  { value: "windsurf", label: "Windsurf" },
-  { value: "custom", label: "Custom", description: "Type your own agent or client name" },
-];
-
-const EXPIRY_OPTIONS: CustomSelectOption<ExpiryChoice>[] = [
-  { value: "never", label: "Never", description: "Revoke manually when done" },
-  { value: "24h", label: "24 hours", description: "Expires after one day" },
-  { value: "7d", label: "7 days", description: "Expires after one week" },
-  { value: "90d", label: "90 days", description: "Expires after 90 days" },
-  { value: "session", label: "Session", description: "Ends on app quit or MCP disable" },
-];
-
-type ConfirmAction =
-  | { kind: "rotate"; token: McpTokenMetadata }
-  | { kind: "revoke"; token: McpTokenMetadata }
-  | { kind: "revokeAll" };
-
-function formatError(err: unknown, fallback: string): string {
-  if (typeof err === "string") return err;
-  if (err instanceof Error) return err.message;
-  return fallback;
-}
-
-function formatDateTime(epochSecs: number): string {
-  return new Date(epochSecs * 1000).toLocaleString(undefined, {
-    year: "numeric",
-    month: "short",
-    day: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-  });
-}
-
-function expiryToParams(expiry: ExpiryChoice): { persistent: boolean; ttl_seconds: number | null } {
-  if (expiry === "session") return { persistent: false, ttl_seconds: null };
-  if (expiry === "24h") return { persistent: true, ttl_seconds: 24 * 3600 };
-  if (expiry === "7d") return { persistent: true, ttl_seconds: 7 * 24 * 3600 };
-  if (expiry === "90d") return { persistent: true, ttl_seconds: 90 * 24 * 3600 };
-  return { persistent: true, ttl_seconds: null };
-}
-
-function scopeSummary(scopes: McpTokenScopes): string[] {
-  return SCOPE_OPTIONS.filter((option) => scopes[option.key]).map((option) => option.label);
-}
+import { McpAuditSection } from "./mcp/McpAuditSection";
+import { McpTokenList } from "./mcp/McpTokenList";
+import { McpTokenModals } from "./mcp/McpTokenModals";
+import {
+  AGENT_PRESET_OPTIONS,
+  DEFAULT_SCOPES,
+  SCOPE_OPTIONS,
+  type AgentPreset,
+  type ConfirmAction,
+  type ExpiryChoice,
+  expiryToParams,
+  formatError,
+} from "./mcp/constants";
 
 export function McpSettingsPanel() {
   const [snapshot, setSnapshot] = useState<McpStateSnapshot | null>(null);
@@ -150,6 +42,7 @@ export function McpSettingsPanel() {
   const [error, setError] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const toastTimerRef = useRef<number | null>(null);
+  const copiedTimerRef = useRef<number | null>(null);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
 
   const [createOpen, setCreateOpen] = useState(false);
@@ -194,6 +87,7 @@ export function McpSettingsPanel() {
       window.clearInterval(interval);
       unsubscribe();
       if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
+      if (copiedTimerRef.current) window.clearTimeout(copiedTimerRef.current);
     };
   }, [refresh]);
 
@@ -229,7 +123,8 @@ export function McpSettingsPanel() {
     try {
       await invoke("copy_text_to_clipboard", { text });
       setCopiedKey(key);
-      window.setTimeout(() => {
+      if (copiedTimerRef.current) window.clearTimeout(copiedTimerRef.current);
+      copiedTimerRef.current = window.setTimeout(() => {
         setCopiedKey((current) => (current === key ? null : current));
       }, 1800);
       setError(null);
@@ -388,24 +283,6 @@ export function McpSettingsPanel() {
     }
   };
 
-  const setupSnippet =
-    setup && revealed
-      ? JSON.stringify(
-          {
-            mcpServers: {
-              lazyscreenrecorder: {
-                command: setup.bridge_path,
-                env: {
-                  LSR_MCP_TOKEN: revealed.token,
-                },
-              },
-            },
-          },
-          null,
-          2,
-        )
-      : "";
-
   return (
     <>
       {error && (
@@ -518,475 +395,46 @@ export function McpSettingsPanel() {
         </div>
       </section>
 
-      <section>
-        <div className="flex items-center justify-between gap-2">
-          <div className="lsr-settings-section-title !mb-0">
-            <KeyRound className="h-3 w-3" />
-            Tokens
-          </div>
-          <div className="flex items-center gap-2">
-            {tokens.length > 0 && (
-              <button
-                type="button"
-                disabled={busy !== null}
-                onClick={() => setConfirm({ kind: "revokeAll" })}
-                className="button button-glass button-small is-danger"
-              >
-                Revoke all
-              </button>
-            )}
-            <button
-              type="button"
-              disabled={!enabled || busy !== null || createOpen || revealed !== null}
-              onClick={openCreateForm}
-              className="button button-primary button-small"
-            >
-              <Plus className="h-3.5 w-3.5" />
-              Create token
-            </button>
-          </div>
-        </div>
+      <McpTokenList
+        enabled={enabled}
+        tokens={tokens}
+        busy={busy}
+        createOpen={createOpen}
+        hasRevealed={revealed !== null}
+        confirm={confirm}
+        onOpenCreate={openCreateForm}
+        onConfirmAction={setConfirm}
+        onExecuteConfirm={() => void executeConfirm()}
+      />
 
-        {!enabled && tokens.length === 0 && (
-          <div className="clip-empty mt-2 rounded-[14px] border border-dashed border-white/10">
-            Enable local MCP, then create a token for your MCP client.
-          </div>
-        )}
+      <McpAuditSection
+        audit={audit}
+        busy={busy}
+        copiedKey={copiedKey}
+        onCopyText={(text, key) => void copyText(text, key)}
+        onClearAudit={() => void handleClearAudit()}
+      />
 
-        {tokens.length > 0 && (
-          <div className="mt-2">
-            {tokens.map((token) => (
-              <div key={token.id} className="lsr-token-card">
-                <div className="lsr-token-head">
-                  <div className="lsr-token-name">
-                    <strong>{token.label}</strong>
-                    <span className="lsr-status-pill">
-                      {token.session_only
-                        ? "Session"
-                        : token.expires_at
-                          ? "Expires"
-                          : "Persistent"}
-                    </span>
-                  </div>
-                  <div className="flex items-center gap-1.5">
-                    <button
-                      type="button"
-                      disabled={!enabled || busy !== null || revealed !== null}
-                      onClick={() => setConfirm({ kind: "rotate", token })}
-                      className="button button-glass button-small"
-                    >
-                      <RotateCcw className="h-3 w-3" />
-                      Rotate
-                    </button>
-                    <button
-                      type="button"
-                      disabled={busy !== null}
-                      onClick={() => setConfirm({ kind: "revoke", token })}
-                      className="button button-glass button-small is-danger"
-                    >
-                      <Trash2 className="h-3 w-3" />
-                      Revoke
-                    </button>
-                  </div>
-                </div>
-
-                <div className="lsr-token-scopes">
-                  {scopeSummary(token.scopes).map((scopeLabel) => (
-                    <span key={scopeLabel}>{scopeLabel}</span>
-                  ))}
-                </div>
-
-                <div className="lsr-token-meta">
-                  <span className="inline-flex items-center gap-1">
-                    <Clock className="h-3 w-3" />
-                    Created {formatDateTime(token.created_at)}
-                  </span>
-                  <span>
-                    Last used:{" "}
-                    {token.last_used_at ? formatDateTime(token.last_used_at) : "Never"}
-                  </span>
-                  <span>
-                    Expiry:{" "}
-                    {token.session_only
-                      ? "When app quits or MCP is disabled"
-                      : token.expires_at
-                        ? formatDateTime(token.expires_at)
-                        : "Never"}
-                  </span>
-                  <span>
-                    Client:{" "}
-                    {token.approved_client
-                      ? `${token.approved_client.parent_name ?? token.approved_client.bridge_identifier} (${token.approved_client.bridge_identifier})`
-                      : "Not approved yet"}
-                  </span>
-                </div>
-
-                {token.approved_client && (
-                  <div
-                    className="lsr-token-path"
-                    title={token.approved_client.bridge_requirement}
-                  >
-                    {token.approved_client.bridge_path}
-                  </div>
-                )}
-              </div>
-            ))}
-          </div>
-        )}
-
-        {confirm && (
-          <div className="lsr-alert mt-2.5 flex-wrap items-center justify-between">
-            <span className="min-w-0 flex-1">
-              {confirm.kind === "rotate" &&
-                `Rotate “${confirm.token.label}”? Existing sessions close immediately and the old token stops working.`}
-              {confirm.kind === "revoke" &&
-                `Revoke “${confirm.token.label}”? Matching agent sessions close immediately.`}
-              {confirm.kind === "revokeAll" &&
-                "Revoke all tokens? Every agent session closes immediately."}
-            </span>
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                disabled={busy !== null}
-                onClick={() => setConfirm(null)}
-                className="button button-glass button-small"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                disabled={busy !== null}
-                onClick={() => void executeConfirm()}
-                className="button button-primary button-small"
-              >
-                {busy === "confirm" ? "Working…" : "Confirm"}
-              </button>
-            </div>
-          </div>
-        )}
-      </section>
-
-      <section>
-        <div className="lsr-settings-section-title">
-          <BookOpen className="h-3 w-3" />
-          Agent skill
-        </div>
-        <div className="lsr-settings-card">
-          <p className="lsr-settings-note">
-            Optional skill for your MCP agent. It explains target selection, window capture,
-            crop and zoom, recording controls, error handling, and privacy rules. Install it
-            with:
-          </p>
-          <div className="lsr-code-block !mt-2">{SKILL_INSTALL_COMMAND}</div>
-          <div className="mt-2 flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={() => void copyText(SKILL_INSTALL_COMMAND, "skill-install")}
-              className="button button-glass button-small"
-            >
-              {copiedKey === "skill-install" ? (
-                <Check className="h-3.5 w-3.5" />
-              ) : (
-                <Copy className="h-3.5 w-3.5" />
-              )}
-              {copiedKey === "skill-install" ? "Copied" : "Copy install command"}
-            </button>
-            <button
-              type="button"
-              onClick={() => void invoke("open_external_url", { url: SKILL_REPO_URL })}
-              className="button button-glass button-small"
-            >
-              Open skill repo
-            </button>
-          </div>
-        </div>
-      </section>
-
-      <section>
-        <div className="mb-2 flex items-center justify-between gap-2">
-          <div className="lsr-settings-section-title !mb-0">
-            <ShieldCheck className="h-3 w-3" />
-            Recent agent activity
-          </div>
-          <button
-            type="button"
-            disabled={busy !== null || audit.length === 0}
-            onClick={() => void handleClearAudit()}
-            className="button button-glass button-small button-muted"
-          >
-            Clear
-          </button>
-        </div>
-        <div className="lsr-audit-list">
-          {audit.length === 0 ? (
-            <div className="px-3 py-5 text-center text-[12.5px] text-[var(--muted)]">
-              No MCP activity recorded yet.
-            </div>
-          ) : (
-            [...audit].reverse().map((entry, index) => (
-              <div key={`${entry.timestamp}-${index}`} className="lsr-audit-row">
-                <span className="is-time">{formatDateTime(entry.timestamp)}</span>
-                <span className="font-semibold text-[#e7e9ef]">
-                  {entry.action}
-                  {entry.token_label ? ` · ${entry.token_label}` : ""}
-                </span>
-                <span className="is-detail">
-                  {entry.target ? `${entry.target} · ` : ""}
-                  <span
-                    className={
-                      entry.outcome === "ok"
-                        ? "text-[#e7e9ef]"
-                        : entry.outcome.startsWith("error") ||
-                            entry.outcome.includes("denied") ||
-                            entry.outcome.includes("forbidden") ||
-                            entry.outcome.includes("timeout")
-                          ? "text-rose-300"
-                          : ""
-                    }
-                  >
-                    {entry.outcome}
-                  </span>
-                </span>
-              </div>
-            ))
-          )}
-        </div>
-      </section>
-
-      <section className="lsr-settings-card">
-        <p className="lsr-settings-note">
-          MCP is local-only; no network port is opened. LazyScreenRecorder cannot select browser
-          tabs. Use browser automation to select a tab, then capture the window, display, or
-          region.
-        </p>
-        <p className="lsr-settings-note mt-2">
-          Only the bundled local <code className="font-mono">lsr-mcp</code> bridge can use a token,
-          and a token is bound to the first bridge or client you approve. Turning MCP off,
-          revoking a token, or quitting closes sessions, stops agent-controlled recordings and
-          captures, and removes the local endpoint. MCP always starts disabled after relaunch.
-        </p>
-      </section>
-
-      {createOpen && (
-        <div
-          className="lsr-mcp-modal-backdrop"
-          onMouseDown={(e) => {
-            if (e.target === e.currentTarget) closeTokenModal();
-          }}
-        >
-          <div
-            className="lsr-mcp-modal"
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="mcp-create-token-title"
-          >
-            <header className="lsr-mcp-modal-head">
-              <div className="min-w-0">
-                <h3 id="mcp-create-token-title">Create MCP token</h3>
-                <p>Choose which agent and scopes can connect to this local MCP server.</p>
-              </div>
-              <button
-                type="button"
-                disabled={busy !== null}
-                onClick={closeTokenModal}
-                aria-label="Close create token dialog"
-                className="lsr-icon-close"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </header>
-
-            <div className="lsr-mcp-modal-body">
-              {error && (
-                <div className="lsr-alert is-rose mb-3">
-                  <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-                  <span>{error}</span>
-                </div>
-              )}
-
-              <div className="lsr-settings-grid">
-                <div className="lsr-field">
-                  <span>Agent preset</span>
-                  <CustomSelect<AgentPreset>
-                    ariaLabel="Agent preset"
-                    value={agentPreset}
-                    options={AGENT_PRESET_OPTIONS}
-                    onChange={handleAgentPresetChange}
-                  />
-                </div>
-                <label className="lsr-field">
-                  <span>Token label</span>
-                  <input
-                    type="text"
-                    value={label}
-                    maxLength={80}
-                    onChange={(e) => handleLabelChange(e.target.value)}
-                    placeholder="e.g. OpenCode on this device"
-                    className="lsr-input"
-                  />
-                </label>
-              </div>
-
-              <div className="mt-4">
-                <div className="lsr-field-label mb-1.5">Allowed scopes</div>
-                {SCOPE_OPTIONS.map((option) => (
-                  <div key={option.key} className="lsr-mcp-scope-row">
-                    <div className="lsr-row-copy">
-                      <strong>{option.label}</strong>
-                      <small>{option.description}</small>
-                    </div>
-                    <ToggleSwitch
-                      ariaLabel={option.label}
-                      checked={scopes[option.key]}
-                      onChange={(checked) => setScopes({ ...scopes, [option.key]: checked })}
-                    />
-                  </div>
-                ))}
-              </div>
-
-              <div className="lsr-field mt-4">
-                <span>Expiry</span>
-                <CustomSelect<ExpiryChoice>
-                  ariaLabel="Token expiry"
-                  value={expiry}
-                  options={EXPIRY_OPTIONS}
-                  onChange={setExpiry}
-                />
-              </div>
-            </div>
-
-            <footer className="lsr-mcp-modal-foot">
-              <span className="lsr-settings-note">
-                Audio recording is off unless you explicitly enable its scope.
-              </span>
-              <div className="lsr-mcp-modal-actions">
-                <button
-                  type="button"
-                  disabled={busy !== null}
-                  onClick={closeTokenModal}
-                  className="button button-glass button-small"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="button"
-                  disabled={createDisabled}
-                  onClick={() => void handleCreateToken()}
-                  className="button button-primary button-small"
-                >
-                  <KeyRound className="h-3.5 w-3.5" />
-                  {busy === "create" ? "Creating…" : "Generate token"}
-                </button>
-              </div>
-            </footer>
-          </div>
-        </div>
-      )}
-
-      {revealed && (
-        <div
-          className="lsr-mcp-modal-backdrop"
-          onMouseDown={(e) => {
-            if (e.target === e.currentTarget) closeTokenModal();
-          }}
-        >
-          <div
-            className="lsr-mcp-modal is-reveal"
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="mcp-revealed-token-title"
-          >
-            <header className="lsr-mcp-modal-head">
-              <div className="min-w-0">
-                <h3 id="mcp-revealed-token-title">Copy this token now</h3>
-                <p>It will not be shown again. The app stores only a hash after this dialog closes.</p>
-              </div>
-              <button
-                type="button"
-                disabled={busy !== null}
-                onClick={closeTokenModal}
-                aria-label="Close token dialog"
-                className="lsr-icon-close"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </header>
-
-            <div className="lsr-mcp-modal-body">
-              {error && (
-                <div className="lsr-alert is-rose mb-3">
-                  <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-                  <span>{error}</span>
-                </div>
-              )}
-              <p className="lsr-settings-note !text-[12.5px]">
-                Token label:{" "}
-                <strong className="text-[#f3d9a4]">{revealed.metadata.label}</strong>. Treat it
-                like a password.
-              </p>
-
-              <div className="lsr-input-row mt-3">
-                <code className="lsr-code-block !mt-0 min-w-0 flex-1 break-all">
-                  {revealed.token}
-                </code>
-                <button
-                  type="button"
-                  onClick={() => void copyText(revealed.token, "token")}
-                  className="button button-glass button-small shrink-0"
-                >
-                  {copiedKey === "token" ? (
-                    <Check className="h-3.5 w-3.5" />
-                  ) : (
-                    <Copy className="h-3.5 w-3.5" />
-                  )}
-                  {copiedKey === "token" ? "Copied" : "Copy token"}
-                </button>
-              </div>
-
-              {setup && (
-                <>
-                  <div className="lsr-field-label mt-4 mb-1.5">Client configuration</div>
-                  <pre className="lsr-code-block is-pre">{setupSnippet}</pre>
-                  <div className="mt-2 flex flex-wrap items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => void copyText(setupSnippet, "snippet")}
-                      className="button button-glass button-small"
-                    >
-                      {copiedKey === "snippet" ? (
-                        <Check className="h-3.5 w-3.5" />
-                      ) : (
-                        <Copy className="h-3.5 w-3.5" />
-                      )}
-                      {copiedKey === "snippet" ? "Copied config" : "Copy client config"}
-                    </button>
-                  </div>
-                  <p className="lsr-settings-note mt-3">
-                    Prefer file-based token storage? Save the token in a 0600 private file and set{" "}
-                    <code className="font-mono">LSR_MCP_TOKEN_FILE</code> instead of{" "}
-                    <code className="font-mono">LSR_MCP_TOKEN</code>.
-                  </p>
-                </>
-              )}
-            </div>
-
-            <footer className="lsr-mcp-modal-foot">
-              <span className="lsr-settings-note">
-                Approve the first client connection in the app.
-              </span>
-              <div className="lsr-mcp-modal-actions">
-                <button
-                  type="button"
-                  onClick={closeTokenModal}
-                  className="button button-primary button-small"
-                >
-                  Done
-                </button>
-              </div>
-            </footer>
-          </div>
-        </div>
-      )}
+      <McpTokenModals
+        createOpen={createOpen}
+        revealed={revealed}
+        setup={setup}
+        busy={busy}
+        error={error}
+        copiedKey={copiedKey}
+        agentPreset={agentPreset}
+        label={label}
+        scopes={scopes}
+        expiry={expiry}
+        createDisabled={createDisabled}
+        onClose={closeTokenModal}
+        onAgentPresetChange={handleAgentPresetChange}
+        onLabelChange={handleLabelChange}
+        onScopesChange={setScopes}
+        onExpiryChange={setExpiry}
+        onCreateToken={() => void handleCreateToken()}
+        onCopyText={(text, key) => void copyText(text, key)}
+      />
 
       <div className={`lsr-toast ${toast ? "is-visible" : ""}`} role="status">
         {toast}

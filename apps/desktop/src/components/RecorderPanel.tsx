@@ -1,22 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { formatHotkeyLabel } from "../hotkey";
-import { lsrframeUrl, subscribeTauriEvent, systemAudioDescription } from "../platform";
-import {
-  Crop,
-  Eye,
-  FileAudio,
-  Lock,
-  Mic,
-  Monitor,
-  MousePointer2,
-  Pause,
-  Play,
-  RefreshCw,
-  Square,
-  Volume2,
-} from "lucide-react";
 
+import { formatHotkeyLabel } from "../hotkey";
+import { subscribeTauriEvent } from "../platform";
 import type {
   AppSettings,
   AudioInputDevice,
@@ -32,27 +18,10 @@ import type {
   ServiceStatus,
   VideoCompressionTier,
 } from "../types";
-import { CustomSelect } from "./CustomSelect";
 import { RecordOptionsModal } from "./RecordOptionsModal";
-import { ToggleSwitch } from "./ToggleSwitch";
-
-const IS_MAC = navigator.userAgent.includes("Mac");
-
-const COMPRESSION_TIERS: Record<
-  VideoCompressionTier,
-  { label: string; factor: number; rateLabel: string }
-> = {
-  compact: { label: "Compact", factor: 0.5, rateLabel: "~3–6 MB/min" },
-  balanced: { label: "Balanced", factor: 1.0, rateLabel: "~6–14 MB/min" },
-  high: { label: "High", factor: 1.6, rateLabel: "~14–28 MB/min" },
-};
-
-const FRAMING_LABELS: Record<FramingMode, string> = {
-  desktop16x9: "Desktop 16:9",
-  portrait9x16: "Portrait 9:16",
-  custom_region: "Custom region",
-  dual_mode: "Dual Mode · 16:9 + 9:16",
-};
+import { RecordInspector } from "./recorder/RecordInspector";
+import { RecordStage } from "./recorder/RecordStage";
+import { IS_MAC, computeRecordingGeometry } from "./recorder/constants";
 
 interface RecorderPanelProps {
   visible?: boolean;
@@ -65,13 +34,6 @@ interface RecorderPanelProps {
   onQuickRecordConsumed?: () => void;
   openOptionsRequest?: number;
   onRecordingCompleted?: (completed: CompletedRecording) => void;
-}
-
-function formatDuration(ms: number): string {
-  const s = Math.floor(ms / 1000);
-  const m = Math.floor(s / 60);
-  const rem = s % 60;
-  return `${String(m).padStart(2, "0")}:${String(rem).padStart(2, "0")}`;
 }
 
 export function RecorderPanel({
@@ -419,71 +381,21 @@ export function RecorderPanel({
       return;
     }
 
-    // Compute logical crop rect & output dimensions
-    const chosenRect = overrideRect ?? customRegion;
-    const effectiveOffset = overrideOffset ?? mobileOffsetRatio;
-    let cropRect: Rect | null = null;
-    let outW = activePreset.width;
-    let outH = activePreset.height;
-    const baseBitrate =
-      fps >= 60 ? activePreset.bitrate_60fps_mbps : activePreset.bitrate_30fps_mbps;
-    let bitrateMbps = Math.max(
-      2,
-      Math.round(baseBitrate * COMPRESSION_TIERS[compressionTier].factor),
-    );
-    let frameLabel = "Recording Desktop 16:9";
-
-    const lw = activeDisplay.logical_bounds.width;
-    const lh = activeDisplay.logical_bounds.height;
-    if (framingMode === "dual_mode") {
-      // Preserve exact display/region aspect ratio while staying safely inside VideoToolbox H.264
-      // hardware macroblock limits (<= 1440p @ 60fps or <= 1920p @ 30fps).
-      const maxMasterH = fps >= 60 ? 1440 : 1920;
-      const srcW = chosenRect
-        ? Math.round(chosenRect.width * activeDisplay.scale_factor)
-        : activeDisplay.physical_width;
-      const srcH = chosenRect
-        ? Math.round(chosenRect.height * activeDisplay.scale_factor)
-        : activeDisplay.physical_height;
-      cropRect = chosenRect ?? null;
-      const scaleDown = srcH > maxMasterH ? maxMasterH / srcH : 1;
-      outW = Math.max(640, Math.round(srcW * scaleDown) & ~1);
-      outH = Math.max(480, Math.round(srcH * scaleDown) & ~1);
-      bitrateMbps = Math.max(14, bitrateMbps);
-      frameLabel = "Dual Mode · 16:9 + 9:16";
-    } else if (framingMode === "custom_region") {
-      if (!chosenRect) {
-        onToast("Select a recording region first");
-        return;
-      }
-      cropRect = chosenRect;
-      outW = Math.max(64, Math.round(chosenRect.width * activeDisplay.scale_factor) & ~1);
-      outH = Math.max(64, Math.round(chosenRect.height * activeDisplay.scale_factor) & ~1);
-      frameLabel = `Recording Region ${outW}×${outH}`;
-    } else if (framingMode === "portrait9x16") {
-      if (chosenRect) {
-        cropRect = chosenRect;
-      } else {
-        const cropH = Math.round(lh * 0.82) & ~1;
-        const cropW = Math.min(lw, Math.round((cropH * 9) / 16)) & ~1;
-        cropRect = {
-          x: Math.floor((lw - cropW) / 2) & ~1,
-          y: Math.floor((lh - cropH) / 2) & ~1,
-          width: cropW,
-          height: cropH,
-        };
-      }
-      frameLabel = `Recording Portrait 9:16 (${outW}×${outH})`;
-    } else if (framingMode === "desktop16x9") {
-      if (chosenRect) {
-        cropRect = chosenRect;
-      } else if (lw / lh < 1.7) {
-        const cropH = Math.min(lh, Math.round((lw * 9) / 16)) & ~1;
-        const cropY = Math.floor((lh - cropH) / 2);
-        cropRect = { x: 0, y: cropY, width: lw & ~1, height: cropH };
-      }
-      frameLabel = `Recording Desktop 16:9 (${outW}×${outH})`;
+    const geometry = computeRecordingGeometry({
+      activeDisplay,
+      activePreset,
+      framingMode,
+      chosenRect: overrideRect ?? customRegion,
+      fps,
+      compressionTier,
+    });
+    if ("error" in geometry) {
+      onToast(geometry.error);
+      return;
     }
+
+    const effectiveOffset = overrideOffset ?? mobileOffsetRatio;
+    const { cropRect, outW, outH, bitrateMbps, frameLabel } = geometry;
 
     const config: RecordingConfig = {
       display_id: activeDisplay.id,
@@ -594,6 +506,17 @@ export function RecorderPanel({
     void handleStartClick();
   };
 
+  const handleSelectDisplay = (nextId: number) => {
+    setSelectedDisplayId(nextId);
+    setCustomRegion(null);
+    void onUpdateSettings({ ...settings, selected_display_id: nextId });
+  };
+
+  const handleSelectMic = (nextId: string) => {
+    setSelectedMicId(nextId);
+    void onUpdateSettings({ ...settings, selected_mic_device_id: nextId || null });
+  };
+
   const visiblePresets = presets.filter((p) =>
     framingMode === "portrait9x16" ? p.is_portrait : !p.is_portrait,
   );
@@ -658,626 +581,96 @@ export function RecorderPanel({
   return (
     <div className="flex min-h-0 flex-1 overflow-hidden">
       <div className="record-grid">
-        <section className="record-stage glass-panel lsr-record-stage">
-          <span className="stage-ambient stage-ambient-violet" aria-hidden="true" />
+        <RecordStage
+          framingMode={framingMode}
+          onFramingModeChange={setFramingMode}
+          selectedDisplayId={selectedDisplayId}
+          activeDisplay={activeDisplay}
+          previewFraming={previewFraming}
+          previewNonce={previewNonce}
+          previewError={previewError}
+          onRefreshPreview={() => setPreviewRefresh((value) => value + 1)}
+          onPreviewError={() => {
+            setPreviewNonce(0);
+            setPreviewError(true);
+          }}
+          frameInfo={frameInfo}
+          isRecording={isRecording}
+          isPaused={isPaused}
+          telemetry={telemetry}
+          agentRecording={agentRecording}
+          finalizing={finalizing}
+          busy={busy}
+          countdownLeft={countdownLeft}
+          presetSelectable={Boolean(activePreset?.selectable)}
+          captureMic={captureMic}
+          livePct={livePct}
+          micMonitorSample={micMonitorSample}
+          meterBars={meterBars}
+          recordHotkey={recordHotkey}
+          captureSystemAudio={captureSystemAudio}
+          onToggleSystemAudio={() => setCaptureSystemAudio((value) => !value)}
+          showCursor={showCursor}
+          onToggleCursor={() => setShowCursor((value) => !value)}
+          useCountdown={useCountdown}
+          onToggleCountdown={() => setUseCountdown((value) => !value)}
+          onStartRecording={() => void handleStartClick()}
+          onStopRecording={handleStopRecording}
+          onToast={onToast}
+        />
 
-          <header className="record-header">
-            <div>
-              <span className="eyebrow">
-                <span className={`pulse-dot ${isRecording ? "" : "is-muted"}`} />
-                {isRecording ? (isPaused ? "Paused" : "Recording") : "Framing preview"}
-              </span>
-              <h2>{FRAMING_LABELS[framingMode]}</h2>
-            </div>
-            <div className="flex items-center gap-1.5">
-              <div className="segmented" role="tablist" aria-label="Framing mode">
-                {(
-                  [
-                    ["desktop16x9", "Desktop"],
-                    ["portrait9x16", "Portrait"],
-                    ["custom_region", "Custom"],
-                    ["dual_mode", "Dual"],
-                  ] as Array<[FramingMode, string]>
-                ).map(([mode, label]) => (
-                  <button
-                    key={mode}
-                    type="button"
-                    role="tab"
-                    aria-selected={framingMode === mode}
-                    disabled={isRecording}
-                    onClick={() => setFramingMode(mode)}
-                    className={framingMode === mode ? "is-active" : ""}
-                  >
-                    {label}
-                  </button>
-                ))}
-              </div>
-              <button
-                type="button"
-                className="icon-button"
-                title="Refresh preview"
-                aria-label="Refresh preview"
-                disabled={isRecording || previewNonce === 0 && !previewError}
-                onClick={() => setPreviewRefresh((value) => value + 1)}
-              >
-                <RefreshCw
-                  className={`h-3.5 w-3.5 ${previewNonce === 0 && !previewError ? "animate-spin" : ""}`}
-                />
-              </button>
-            </div>
-          </header>
-
-          <div className="record-preview lsr-record-preview" data-framing={previewFraming}>
-            <div className="record-frame-wrap">
-              <div className="record-frame">
-                {previewNonce > 0 ? (
-                  <img
-                    key={previewNonce}
-                    src={lsrframeUrl(`/record-preview/${selectedDisplayId}`, previewNonce)}
-                    alt=""
-                    draggable={false}
-                    className="record-live-preview-img"
-                    onError={() => {
-                      setPreviewNonce(0);
-                      setPreviewError(true);
-                    }}
-                  />
-                ) : (
-                  <div className="record-live-preview-empty">
-                    <Monitor className="h-5 w-5" />
-                    <span>
-                      {previewError
-                        ? "Screen preview unavailable. Check Screen Recording permission."
-                        : "Loading live desktop preview…"}
-                    </span>
-                  </div>
-                )}
-                <span className="frame-vignette" />
-              </div>
-              <span className="frame-corner corner-tl" />
-              <span className="frame-corner corner-tr" />
-              <span className="frame-corner corner-bl" />
-              <span className="frame-corner corner-br" />
-              <span className="frame-portrait-guide">
-                <span>9:16 crop · follows cursor</span>
-              </span>
-              <span className="frame-label frame-label-top">
-                {activeDisplay?.name ?? "Display"}
-              </span>
-              <span className="frame-label frame-label-bottom">{frameInfo}</span>
-            </div>
-          </div>
-
-          {isRecording && telemetry && (
-            <div className="lsr-record-live-panel glass-float">
-              <div className="lsr-record-live-main">
-                <span className={`lsr-record-live-dot ${isPaused ? "is-paused" : ""}`} />
-                <div className="min-w-0">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="lsr-record-live-time">
-                      {formatDuration(telemetry.elapsed_ms)}
-                    </span>
-                    <span className="pill-tiny">
-                      {isPaused ? "Paused" : "Recording"} · {telemetry.active_encoder}
-                    </span>
-                    {agentRecording && <span className="pill-tiny">Agent controlled</span>}
-                  </div>
-                  <div className="lsr-record-live-meta">
-                    <span>Dropped {telemetry.dropped_frames}</span>
-                    <span>Mic {Math.round(telemetry.mic_level * 100)}%</span>
-                    <span>System {Math.round(telemetry.system_level * 100)}%</span>
-                  </div>
-                </div>
-              </div>
-              <div className="lsr-record-live-actions">
-                {telemetry.mouse_follow && (
-                  <button
-                    type="button"
-                    onClick={() =>
-                      void invoke("set_mouse_follow_paused", {
-                        paused: !telemetry.mouse_follow_paused,
-                      }).catch((err) =>
-                        onToast(typeof err === "string" ? err : "Could not update 9:16 follow"),
-                      )
-                    }
-                    title={
-                      telemetry.mouse_follow_paused
-                        ? "Resume 9:16 mouse-follow"
-                        : "Lock portrait position while explaining"
-                    }
-                    className="button button-glass button-small"
-                  >
-                    {telemetry.mouse_follow_paused ? (
-                      <Lock className="h-3.5 w-3.5" />
-                    ) : (
-                      <MousePointer2 className="h-3.5 w-3.5" />
-                    )}
-                    {telemetry.mouse_follow_paused ? "Resume follow" : "Lock 9:16"}
-                  </button>
-                )}
-                <button
-                  type="button"
-                  onClick={() => void invoke(isPaused ? "resume_recording" : "pause_recording")}
-                  className="button button-glass button-small"
-                >
-                  {isPaused ? <Play className="h-3.5 w-3.5" /> : <Pause className="h-3.5 w-3.5" />}
-                  {isPaused ? "Resume" : "Pause"}
-                </button>
-                <button
-                  type="button"
-                  disabled={finalizing}
-                  onClick={handleStopRecording}
-                  className="button button-primary button-small"
-                >
-                  <Square className="h-3 w-3 fill-current" />
-                  {finalizing ? "Finalizing…" : "Stop"}
-                </button>
-              </div>
-            </div>
-          )}
-
-          <div className="record-controls glass-float">
-            <div className="audio-monitor">
-              <span className="audio-icon">
-                <Mic className="h-3.5 w-3.5" />
-              </span>
-              <div className="audio-monitor-copy">
-                <div className="audio-labels">
-                  <span>{captureMic ? (isRecording ? "Mic level" : "Mic test") : "Mic off"}</span>
-                  <span className="mono">
-                    {captureMic
-                      ? isRecording
-                        ? `${livePct}%`
-                        : `${Math.round(micMonitorSample.db)} dB`
-                      : "-"}
-                  </span>
-                </div>
-                <div className="level-meter" aria-hidden="true">
-                  {captureMic ? meterBars : Array.from({ length: 14 }, (_, i) => <i key={i} />)}
-                </div>
-              </div>
-            </div>
-
-            <button
-              className={`record-button ${isRecording ? "is-recording" : ""}`}
-              type="button"
-              disabled={
-                isRecording
-                  ? finalizing
-                  : busy || countdownLeft !== null || !activePreset?.selectable
-              }
-              onClick={() => {
-                if (isRecording) {
-                  handleStopRecording();
-                } else {
-                  void handleStartClick();
-                }
-              }}
-            >
-              <span className="record-dot" />
-              <span>
-                {isRecording
-                  ? finalizing
-                    ? "Finalizing video…"
-                    : "Stop recording"
-                  : countdownLeft !== null
-                    ? `Starting in ${countdownLeft}…`
-                    : finalizing
-                      ? "Finalizing video…"
-                      : busy
-                        ? "Opening frame…"
-                        : "Start recording"}
-              </span>
-              <kbd>
-                {isRecording && telemetry ? formatDuration(telemetry.elapsed_ms) : recordHotkey}
-              </kbd>
-            </button>
-
-            <div className="record-mini-actions">
-              <button
-                type="button"
-                title={`System audio ${captureSystemAudio ? "on" : "off"}`}
-                aria-label="Toggle system audio"
-                aria-pressed={captureSystemAudio}
-                disabled={isRecording}
-                onClick={() => setCaptureSystemAudio((value) => !value)}
-                className={`icon-button ${captureSystemAudio ? "is-on" : ""}`}
-              >
-                <Volume2 className="h-3.5 w-3.5" />
-              </button>
-              <button
-                type="button"
-                title={`Cursor ${showCursor ? "visible" : "hidden"}`}
-                aria-label="Toggle cursor capture"
-                aria-pressed={showCursor}
-                disabled={isRecording}
-                onClick={() => setShowCursor((value) => !value)}
-                className={`icon-button ${showCursor ? "is-on" : ""}`}
-              >
-                <MousePointer2 className="h-3.5 w-3.5" />
-              </button>
-              <button
-                type="button"
-                title={`Countdown ${useCountdown ? "on" : "off"}`}
-                aria-label="Toggle countdown"
-                aria-pressed={useCountdown}
-                disabled={isRecording}
-                onClick={() => setUseCountdown((value) => !value)}
-                className={`icon-button ${useCountdown ? "is-on" : ""}`}
-              >
-                <span className="countdown-glyph">3·2·1</span>
-              </button>
-            </div>
-          </div>
-        </section>
-
-        <aside className="record-inspector">
-          <section className="inspector-card glass-panel">
-            <div className="inspector-head">
-              <div>
-                <span className="eyebrow">Source</span>
-                <h3>Capture setup</h3>
-              </div>
-              <span className="pill-tiny">
-                {encoders[0]?.hardware_accelerated === false ? "Software" : "Hardware"}
-              </span>
-            </div>
-
-            <label className="lsr-select-field">
-              <span className="lsr-field-label">Display</span>
-              <CustomSelect
-                ariaLabel="Display"
-                disabled={isRecording}
-                value={String(selectedDisplayId)}
-                onChange={(value) => {
-                  const nextId = Number(value);
-                  setSelectedDisplayId(nextId);
-                  setCustomRegion(null);
-                  void onUpdateSettings({ ...settings, selected_display_id: nextId });
-                }}
-                options={displays.map((display) => ({
-                  value: String(display.id),
-                  label: display.name,
-                  description: `${display.physical_width}×${display.physical_height} (${display.scale_factor}×)`,
-                }))}
-              />
-            </label>
-
-            <div className="summary-chips">
-              <span>
-                {activePreset?.width ?? "?"}×{activePreset?.height ?? "?"}
-              </span>
-              <span>{fps} fps</span>
-              <span>{encoders[0]?.hardware_accelerated === false ? "CPU" : "H.264"}</span>
-            </div>
-
-            <div className="lsr-inspector-actions">
-              <div>
-                <strong className="block text-[12.5px] font-semibold text-[#e7e9ef]">
-                  Recording area
-                </strong>
-                <span className="lsr-inspector-muted">
-                  {framingMode === "custom_region"
-                    ? customRegion
-                      ? `${customRegion.width}×${customRegion.height} at ${customRegion.x}, ${customRegion.y}`
-                      : "No region selected"
-                    : framingMode === "dual_mode"
-                      ? customRegion
-                        ? `Frame ${customRegion.width}×${customRegion.height}`
-                        : "Full display"
-                      : framingMode === "portrait9x16"
-                        ? "Centered portrait crop"
-                        : "Full display"}
-                </span>
-              </div>
-              {(framingMode === "custom_region" || framingMode === "dual_mode") && (
-                <button
-                  type="button"
-                  disabled={isRecording}
-                  onClick={handleFrameAction}
-                  className="button button-glass button-small"
-                >
-                  <Crop className="h-3.5 w-3.5" />
-                  {framingMode === "dual_mode"
-                    ? "Resize frame"
-                    : customRegion
-                      ? "Adjust region"
-                      : "Select region"}
-                </button>
-              )}
-            </div>
-
-            {framingMode === "dual_mode" && (
-              <>
-                <div className="lsr-inline-toggle-row">
-                  <span className="inline-flex items-center gap-1.5">
-                    <Eye className="h-3.5 w-3.5 text-rose-300" />
-                    Show 16:9 + 9:16 live guides
-                  </span>
-                  <ToggleSwitch
-                    ariaLabel="Show 16:9 + 9:16 live guides"
-                    checked={showGuide}
-                    onChange={(checked) => setShowGuide(checked)}
-                  />
-                </div>
-                <div className="lsr-inspector-note is-rose">
-                  <strong>Mouse-follow 9:16:</strong> the desktop frame stays the recording
-                  container while the mobile crop pans smoothly with a cursor dead zone. Use{" "}
-                  <strong>Lock 9:16</strong> on the recording pill to pause panning while
-                  explaining.
-                </div>
-                <div
-                  className={`lsr-inspector-note ${dualWillUpscaleMobile ? "is-amber" : ""}`}
-                >
-                  {dualWillUpscaleMobile
-                    ? `Display height (${dualPortraitCropH}px) is under 1920px, so mobile export targets crisp 720×1280 instead of upscaling.`
-                    : `Hi-res Retina master: crisp 1080×1920 mobile crop with no upscaling.`}
-                </div>
-              </>
-            )}
-
-            {framingMode === "custom_region" && (
-              <div className="lsr-inspector-note">
-                Drag to draw on the capture frame, then drag corners or the box itself to adjust
-                before recording.
-              </div>
-            )}
-          </section>
-
-          <section className="inspector-card glass-panel">
-            <div className="inspector-head">
-              <div>
-                <span className="eyebrow">Audio</span>
-                <h3>Voice and system</h3>
-              </div>
-              <span className="pill-tiny">
-                {(captureMic ? 1 : 0) + (captureSystemAudio ? 1 : 0)} on
-              </span>
-            </div>
-
-            <div className="toggle-row">
-              <span className="row-icon is-rose">
-                <Mic className="h-3.5 w-3.5" />
-              </span>
-              <div className="row-copy">
-                <strong>Microphone</strong>
-                <small>{captureMic ? "Live input enabled" : "Microphone is off"}</small>
-              </div>
-              <ToggleSwitch
-                ariaLabel="Microphone Input"
-                disabled={isRecording}
-                checked={captureMic}
-                onChange={(checked) => setCaptureMic(checked)}
-              />
-            </div>
-
-            {captureMic && (
-              <>
-                <div className="lsr-select-field">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="lsr-field-label">Input device</span>
-                    <button
-                      type="button"
-                      onClick={() => void refreshMics()}
-                      title="Refresh microphones"
-                      aria-label="Refresh microphones"
-                      className="text-[var(--muted)] hover:text-[var(--text)]"
-                    >
-                      <RefreshCw className="h-3 w-3" />
-                    </button>
-                  </div>
-                  <CustomSelect
-                    ariaLabel="Microphone Input"
-                    disabled={isRecording}
-                    value={selectedMicId}
-                    onChange={(nextId) => {
-                      setSelectedMicId(nextId);
-                      void onUpdateSettings({
-                        ...settings,
-                        selected_mic_device_id: nextId || null,
-                      });
-                    }}
-                    options={
-                      mics.length === 0
-                        ? [{ value: "", label: "System Default Microphone" }]
-                        : mics.map((mic) => ({
-                            value: mic.id,
-                            label: mic.name,
-                            description: mic.is_default
-                              ? `${mic.manufacturer} · System Default`
-                              : mic.manufacturer,
-                          }))
-                    }
-                  />
-                </div>
-
-                <div className="lsr-range-row">
-                  <div className="lsr-range-head">
-                    <span>{isRecording ? "Live recording level" : "Live mic test"}</span>
-                    <span className="mono">
-                      {isRecording
-                        ? `${livePct}%`
-                        : `${Math.round(micMonitorSample.db)} dB`}
-                    </span>
-                  </div>
-                  <div className="level-meter" aria-hidden="true">
-                    {meterBars}
-                  </div>
-                </div>
-
-                <div className="lsr-range-row">
-                  <div className="lsr-range-head">
-                    <span>Mic input gain</span>
-                    <span className="mono">{Math.round(micGain * 100)}%</span>
-                  </div>
-                  <input
-                    type="range"
-                    min={0}
-                    max={2}
-                    step={0.05}
-                    disabled={isRecording}
-                    value={micGain}
-                    onChange={(e) => setMicGain(Number(e.target.value))}
-                  />
-                </div>
-
-                <div className="lsr-inline-toggle-row">
-                  <span>Voice limiter (anti-clipping)</span>
-                  <ToggleSwitch
-                    ariaLabel="Voice Limiter"
-                    disabled={isRecording}
-                    checked={voiceLimiter}
-                    onChange={(checked) => setVoiceLimiter(checked)}
-                  />
-                </div>
-              </>
-            )}
-
-            <div className="toggle-row">
-              <span className="row-icon is-sky">
-                <Volume2 className="h-3.5 w-3.5" />
-              </span>
-              <div className="row-copy">
-                <strong>System audio</strong>
-                <small title={systemAudioDescription()}>{systemAudioDescription()}</small>
-              </div>
-              <ToggleSwitch
-                ariaLabel="System Audio"
-                disabled={isRecording}
-                checked={captureSystemAudio}
-                onChange={(checked) => setCaptureSystemAudio(checked)}
-              />
-            </div>
-
-            <div className="toggle-row">
-              <span className="row-icon is-violet">
-                <FileAudio className="h-3.5 w-3.5" />
-              </span>
-              <div className="row-copy">
-                <strong>Separate audio file</strong>
-                <small>Standalone .{settings.separate_audio_format} for transcription</small>
-              </div>
-              <ToggleSwitch
-                ariaLabel="Also Save Separate Audio File"
-                disabled={isRecording}
-                checked={settings.save_separate_audio}
-                onChange={(checked) =>
-                  void onUpdateSettings({ ...settings, save_separate_audio: checked })
-                }
-              />
-            </div>
-
-            <div className="mt-1.5 grid grid-cols-2 gap-2">
-              <div className="lsr-inline-toggle-row !mt-0 !border-t-0 !pt-0">
-                <span>Cursor</span>
-                <ToggleSwitch
-                  ariaLabel="Show Cursor"
-                  disabled={isRecording}
-                  checked={showCursor}
-                  onChange={(checked) => setShowCursor(checked)}
-                />
-              </div>
-              <div className="lsr-inline-toggle-row !mt-0 !border-t-0 !pt-0">
-                <span>3·2·1 countdown</span>
-                <ToggleSwitch
-                  ariaLabel="3-2-1 Countdown"
-                  disabled={isRecording}
-                  checked={useCountdown}
-                  onChange={(checked) => setUseCountdown(checked)}
-                />
-              </div>
-            </div>
-          </section>
-
-          <section className="inspector-card glass-panel">
-            <div className="inspector-head">
-              <div>
-                <span className="eyebrow">Output</span>
-                <h3>Quality</h3>
-              </div>
-              <span className="pill-tiny">
-                {activePreset ? `${activePreset.width}×${activePreset.height}` : "No preset"}
-              </span>
-            </div>
-
-            <label className="lsr-select-field">
-              <span className="lsr-field-label">Quality preset (no upscaling)</span>
-              <CustomSelect
-                ariaLabel="Quality Preset"
-                disabled={isRecording}
-                value={selectedPresetId}
-                onChange={(value) => setSelectedPresetId(value as QualityPreset["id"])}
-                options={visiblePresets.map((preset) => ({
-                  value: preset.id,
-                  label: preset.label,
-                  description: `${preset.width}×${preset.height}${
-                    preset.selectable ? "" : " · unavailable"
-                  }${preset.warning ? ` · ${preset.warning}` : ""}`,
-                }))}
-              />
-            </label>
-
-            {activePreset?.warning && (
-              <div className="lsr-inspector-note is-amber">{activePreset.warning}</div>
-            )}
-
-            <div className="lsr-segmented-row mt-2.5">
-              <span className="lsr-field-label">Frame rate</span>
-              <div className="segmented segmented-small">
-                {[30, 60].map((rate) => (
-                  <button
-                    key={rate}
-                    type="button"
-                    disabled={isRecording}
-                    onClick={() => setFps(rate)}
-                    className={fps === rate ? "is-active" : ""}
-                  >
-                    {rate} fps
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div className="lsr-segmented-row mt-2.5">
-              <span className="lsr-field-label">Compression</span>
-              <div className="segmented segmented-small">
-                {(["compact", "balanced", "high"] as const).map((tier) => (
-                  <button
-                    key={tier}
-                    type="button"
-                    disabled={isRecording}
-                    onClick={() => setCompressionTier(tier)}
-                    className={compressionTier === tier ? "is-active" : ""}
-                  >
-                    {COMPRESSION_TIERS[tier].label}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div className="estimate-row">
-              <span>Estimated size</span>
-              <span className="mono">{COMPRESSION_TIERS[compressionTier].rateLabel}</span>
-            </div>
-            <div className="estimate-row !mt-0 !border-t-0 !pt-1">
-              <span>Active encoder</span>
-              <span className="mono truncate pl-2 text-right">
-                {encoders[0]?.display_name ?? "Hardware H.264"}
-              </span>
-            </div>
-          </section>
-        </aside>
+        <RecordInspector
+          displays={displays}
+          encoders={encoders}
+          settings={settings}
+          isRecording={isRecording}
+          selectedDisplayId={selectedDisplayId}
+          onSelectDisplay={handleSelectDisplay}
+          framingMode={framingMode}
+          customRegion={customRegion}
+          onFrameAction={handleFrameAction}
+          showGuide={showGuide}
+          onShowGuideChange={setShowGuide}
+          dualPortraitCropH={dualPortraitCropH}
+          dualWillUpscaleMobile={dualWillUpscaleMobile}
+          captureMic={captureMic}
+          onCaptureMicChange={setCaptureMic}
+          mics={mics}
+          selectedMicId={selectedMicId}
+          onSelectMic={handleSelectMic}
+          onRefreshMics={() => void refreshMics()}
+          livePct={livePct}
+          micMonitorSample={micMonitorSample}
+          meterBars={meterBars}
+          micGain={micGain}
+          onMicGainChange={setMicGain}
+          voiceLimiter={voiceLimiter}
+          onVoiceLimiterChange={setVoiceLimiter}
+          captureSystemAudio={captureSystemAudio}
+          onCaptureSystemAudioChange={setCaptureSystemAudio}
+          onSaveSeparateAudioChange={(checked) =>
+            void onUpdateSettings({ ...settings, save_separate_audio: checked })
+          }
+          showCursor={showCursor}
+          onShowCursorChange={setShowCursor}
+          useCountdown={useCountdown}
+          onUseCountdownChange={setUseCountdown}
+          visiblePresets={visiblePresets}
+          selectedPresetId={selectedPresetId}
+          activePreset={activePreset}
+          onSelectPreset={setSelectedPresetId}
+          fps={fps}
+          onFpsChange={setFps}
+          compressionTier={compressionTier}
+          onCompressionTierChange={setCompressionTier}
+        />
       </div>
 
       {recordOptionsOpen && (
         <RecordOptionsModal
           displays={displays}
           selectedDisplayId={selectedDisplayId}
-          onSelectDisplay={(nextId) => {
-            setSelectedDisplayId(nextId);
-            setCustomRegion(null);
-            void onUpdateSettings({ ...settings, selected_display_id: nextId });
-          }}
+          onSelectDisplay={handleSelectDisplay}
           framingMode={framingMode}
           onFramingModeChange={setFramingMode}
           presets={visiblePresets}
@@ -1291,10 +684,7 @@ export function RecorderPanel({
           onCaptureMicChange={setCaptureMic}
           mics={mics}
           selectedMicId={selectedMicId}
-          onSelectMic={(nextId) => {
-            setSelectedMicId(nextId);
-            void onUpdateSettings({ ...settings, selected_mic_device_id: nextId || null });
-          }}
+          onSelectMic={handleSelectMic}
           captureSystemAudio={captureSystemAudio}
           onCaptureSystemAudioChange={setCaptureSystemAudio}
           saveSeparateAudio={settings.save_separate_audio}
