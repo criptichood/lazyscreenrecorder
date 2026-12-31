@@ -205,6 +205,6 @@ mod tests {
         let expr = motion_x_expression(&[(0.0, 0.0), (2.0, 1.0)], 1000.0).unwrap();
         assert!(expr.contains("if(lt(t,2.000)"));
         assert!(expr.contains("0.000+1000.000*t/2.000"));
-        assert!(expr.ends_with("1000.000"));
+        assert!(expr.ends_with("1000.000)"));
     }
 }
