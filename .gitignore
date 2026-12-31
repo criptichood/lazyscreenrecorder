@@ -25,3 +25,4 @@ apps/desktop/src-tauri/gen/
 *.png
 !apps/desktop/src-tauri/icons/*.png
 !apps/desktop/public/*.png
+!docs/assets/screenshots/*.png
