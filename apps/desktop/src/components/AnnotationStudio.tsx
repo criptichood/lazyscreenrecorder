@@ -7,6 +7,8 @@ import {
   AlertTriangle,
   ArrowUpRight,
   Check,
+  ChevronLeft,
+  ChevronRight,
   Circle,
   Copy,
   Crop,
@@ -121,6 +123,7 @@ const VIEW_META: Record<WorkspaceView, { kicker: string; label: string; subtitle
 };
 
 const IS_MAC = navigator.userAgent.includes("Mac");
+const MAX_RECENT_CAPTURES = 30;
 
 const PENCIL_CURSOR = `url("data:image/svg+xml,${encodeURIComponent(
   `<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24"><path d="M2 22l1.2-4.8L16.8 3.6a2 2 0 0 1 2.8 0l.8.8a2 2 0 0 1 0 2.8L6.8 20.8 2 22z" fill="#ffffff" stroke="#111318" stroke-width="1.6" stroke-linejoin="round"/><path d="M15.4 5.2l3.4 3.4" fill="none" stroke="#111318" stroke-width="1.4"/></svg>`,
@@ -232,6 +235,15 @@ export function AnnotationStudio() {
   const [bootstrap, setBootstrap] = useState<BootstrapState | null>(null);
   const [captureMeta, setCaptureMeta] = useState<CaptureMeta | null>(null);
   const [recentCaptures, setRecentCaptures] = useState<CaptureMeta[]>([]);
+  const [recentScroll, setRecentScroll] = useState({ left: false, right: false });
+  const recentScrollerRef = useRef<HTMLDivElement | null>(null);
+  const recentDragRef = useRef<{
+    pointerId: number;
+    startX: number;
+    scrollLeft: number;
+    moved: boolean;
+  } | null>(null);
+  const suppressRecentClickRef = useRef(false);
   const [isDragOver, setIsDragOver] = useState(false);
   const [sourceImage, setSourceImage] = useState<HTMLImageElement | null>(null);
   const [history, setHistory] = useState<AnnotationHistoryState>(createInitialHistory);
@@ -382,8 +394,8 @@ export function AnnotationStudio() {
     (meta: CaptureMeta) => {
       setRecentCaptures((prev) => {
         const exists = prev.some((c) => c.id === meta.id);
-        const next = exists ? prev : [meta, ...prev].slice(0, 5);
-        // Evict annotation histories and source paths for captures that aged out of the 5-item ring buffer
+        const next = exists ? prev : [meta, ...prev].slice(0, MAX_RECENT_CAPTURES);
+        // Evict annotation histories and source paths for captures that aged out of the recent ring buffer
         const keepIds = new Set(next.map((c) => c.id));
         for (const cachedId of historiesByIdRef.current.keys()) {
           if (!keepIds.has(cachedId)) {
@@ -401,6 +413,111 @@ export function AnnotationStudio() {
     },
     [loadImageFromUrl],
   );
+
+  const syncRecentScroll = useCallback(() => {
+    const el = recentScrollerRef.current;
+    if (!el) {
+      setRecentScroll((prev) => (prev.left || prev.right ? { left: false, right: false } : prev));
+      return;
+    }
+    const max = Math.max(0, el.scrollWidth - el.clientWidth);
+    const left = el.scrollLeft > 1;
+    const right = el.scrollLeft < max - 1;
+    setRecentScroll((prev) =>
+      prev.left === left && prev.right === right ? prev : { left, right },
+    );
+  }, []);
+
+  useEffect(() => {
+    syncRecentScroll();
+    const frame = requestAnimationFrame(syncRecentScroll);
+    const timer = window.setTimeout(syncRecentScroll, 120);
+    window.addEventListener("resize", syncRecentScroll);
+    return () => {
+      cancelAnimationFrame(frame);
+      window.clearTimeout(timer);
+      window.removeEventListener("resize", syncRecentScroll);
+    };
+  }, [recentCaptures, syncRecentScroll]);
+
+  useEffect(() => {
+    const el = recentScrollerRef.current;
+    if (!el) return;
+    const active = el.querySelector<HTMLElement>(".recent-mini.is-active");
+    if (!active) return;
+    const activeRect = active.getBoundingClientRect();
+    const rect = el.getBoundingClientRect();
+    if (activeRect.left < rect.left || activeRect.right > rect.right) {
+      el.scrollBy({ left: activeRect.left - rect.left - 8, behavior: "smooth" });
+    }
+  }, [captureMeta?.id, recentCaptures]);
+
+  useEffect(() => {
+    const el = recentScrollerRef.current;
+    if (!el) return;
+    const onWheel = (e: WheelEvent) => {
+      if (el.scrollWidth <= el.clientWidth) return;
+      const delta = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
+      if (delta === 0) return;
+      e.preventDefault();
+      e.stopPropagation();
+      el.scrollLeft += delta;
+      syncRecentScroll();
+    };
+    el.addEventListener("wheel", onWheel, { passive: false });
+    return () => el.removeEventListener("wheel", onWheel);
+  }, [recentCaptures.length, activeView, syncRecentScroll]);
+
+  const scrollRecentBy = (direction: -1 | 1) => {
+    const el = recentScrollerRef.current;
+    if (!el) return;
+    el.scrollBy({
+      left: direction * Math.max(84, Math.round(el.clientWidth * 0.8)),
+      behavior: "smooth",
+    });
+    window.setTimeout(syncRecentScroll, 260);
+  };
+
+  const handleRecentPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.button !== 0) return;
+    const el = recentScrollerRef.current;
+    if (!el || el.scrollWidth <= el.clientWidth) return;
+    recentDragRef.current = {
+      pointerId: e.pointerId,
+      startX: e.clientX,
+      scrollLeft: el.scrollLeft,
+      moved: false,
+    };
+  };
+
+  const handleRecentPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    const drag = recentDragRef.current;
+    const el = recentScrollerRef.current;
+    if (!drag || !el || e.pointerId !== drag.pointerId) return;
+    const dx = e.clientX - drag.startX;
+    if (!drag.moved) {
+      if (Math.abs(dx) < 6) return;
+      drag.moved = true;
+      el.setPointerCapture(e.pointerId);
+    }
+    e.preventDefault();
+    el.scrollLeft = drag.scrollLeft - dx;
+    syncRecentScroll();
+  };
+
+  const finishRecentDrag = (e: React.PointerEvent<HTMLDivElement>) => {
+    const drag = recentDragRef.current;
+    const el = recentScrollerRef.current;
+    if (!drag || !el || e.pointerId !== drag.pointerId) return;
+    if (drag.moved) {
+      suppressRecentClickRef.current = true;
+      if (el.hasPointerCapture(e.pointerId)) el.releasePointerCapture(e.pointerId);
+      window.setTimeout(() => {
+        suppressRecentClickRef.current = false;
+      }, 0);
+    }
+    recentDragRef.current = null;
+  };
 
   const refreshMcpRail = useCallback(async () => {
     const [state, server, pending, service] = await Promise.all([
@@ -1997,40 +2114,78 @@ export function AnnotationStudio() {
                         onPointerDown={(e) => e.stopPropagation()}
                       >
                         <span className="shelf-label">Recent</span>
-                        {recentCaptures.map((item) => {
-                          const active = captureMeta?.id === item.id;
-                          return (
-                            <div
-                              key={item.id}
-                              className="lsr-recent-mini-wrap"
-                              onContextMenu={(e) => {
-                                e.preventDefault();
-                                setContextMenu({ x: e.clientX, y: e.clientY, target: item });
-                              }}
-                            >
-                              <button
-                                type="button"
-                                title={`${item.label} · ${item.width}×${item.height}`}
-                                onClick={() => selectCapture(item)}
-                                className={`recent-mini ${active ? "is-active" : ""}`}
-                              >
-                                <img src={captureUrlForId(item.id)} alt="" />
-                              </button>
-                              <button
-                                type="button"
-                                title="Delete image"
-                                aria-label={`Delete ${item.label}`}
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  void handleDeleteCapture(item);
+                        {recentScroll.left && (
+                          <button
+                            type="button"
+                            title="Scroll recent captures left"
+                            aria-label="Scroll recent captures left"
+                            className="lsr-recent-nav"
+                            onClick={() => scrollRecentBy(-1)}
+                          >
+                            <ChevronLeft className="h-3.5 w-3.5" />
+                          </button>
+                        )}
+                        <div
+                          ref={recentScrollerRef}
+                          className="lsr-recent-scroller"
+                          onPointerDown={handleRecentPointerDown}
+                          onPointerMove={handleRecentPointerMove}
+                          onPointerUp={finishRecentDrag}
+                          onPointerCancel={finishRecentDrag}
+                          onScroll={syncRecentScroll}
+                          onClickCapture={(e) => {
+                            if (suppressRecentClickRef.current) {
+                              e.preventDefault();
+                              e.stopPropagation();
+                            }
+                          }}
+                        >
+                          {recentCaptures.map((item) => {
+                            const active = captureMeta?.id === item.id;
+                            return (
+                              <div
+                                key={item.id}
+                                className="lsr-recent-mini-wrap"
+                                onContextMenu={(e) => {
+                                  e.preventDefault();
+                                  setContextMenu({ x: e.clientX, y: e.clientY, target: item });
                                 }}
-                                className="lsr-recent-delete"
                               >
-                                <X className="h-2.5 w-2.5" />
-                              </button>
-                            </div>
-                          );
-                        })}
+                                <button
+                                  type="button"
+                                  title={`${item.label} · ${item.width}×${item.height}`}
+                                  onClick={() => selectCapture(item)}
+                                  className={`recent-mini ${active ? "is-active" : ""}`}
+                                >
+                                  <img src={captureUrlForId(item.id)} alt="" />
+                                </button>
+                                <button
+                                  type="button"
+                                  title="Delete image"
+                                  aria-label={`Delete ${item.label}`}
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    void handleDeleteCapture(item);
+                                  }}
+                                  className="lsr-recent-delete"
+                                >
+                                  <X className="h-2.5 w-2.5" />
+                                </button>
+                              </div>
+                            );
+                          })}
+                        </div>
+                        {recentScroll.right && (
+                          <button
+                            type="button"
+                            title="Scroll recent captures right"
+                            aria-label="Scroll recent captures right"
+                            className="lsr-recent-nav"
+                            onClick={() => scrollRecentBy(1)}
+                          >
+                            <ChevronRight className="h-3.5 w-3.5" />
+                          </button>
+                        )}
                       </div>
                     )}
 

@@ -28,6 +28,7 @@ import type {
   ServiceStatus,
 } from "../types";
 import { ToggleSwitch } from "./ToggleSwitch";
+import { CustomSelect, type CustomSelectOption } from "./CustomSelect";
 
 const DEFAULT_SCOPES: McpTokenScopes = {
   metadata: true,
@@ -70,6 +71,33 @@ const SCOPE_OPTIONS: {
 ];
 
 type ExpiryChoice = "session" | "24h" | "7d" | "90d" | "never";
+
+type AgentPreset =
+  | "antigravity"
+  | "opencode"
+  | "codex"
+  | "cursor"
+  | "claude_code"
+  | "windsurf"
+  | "custom";
+
+const AGENT_PRESET_OPTIONS: CustomSelectOption<AgentPreset>[] = [
+  { value: "antigravity", label: "Antigravity" },
+  { value: "opencode", label: "OpenCode" },
+  { value: "codex", label: "Codex" },
+  { value: "cursor", label: "Cursor" },
+  { value: "claude_code", label: "Claude Code" },
+  { value: "windsurf", label: "Windsurf" },
+  { value: "custom", label: "Custom", description: "Type your own agent or client name" },
+];
+
+const EXPIRY_OPTIONS: CustomSelectOption<ExpiryChoice>[] = [
+  { value: "never", label: "Never", description: "Revoke manually when done" },
+  { value: "24h", label: "24 hours", description: "Expires after one day" },
+  { value: "7d", label: "7 days", description: "Expires after one week" },
+  { value: "90d", label: "90 days", description: "Expires after 90 days" },
+  { value: "session", label: "Session", description: "Ends on app quit or MCP disable" },
+];
 
 type ConfirmAction =
   | { kind: "rotate"; token: McpTokenMetadata }
@@ -120,6 +148,7 @@ export function McpSettingsPanel() {
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
 
   const [createOpen, setCreateOpen] = useState(false);
+  const [agentPreset, setAgentPreset] = useState<AgentPreset>("custom");
   const [label, setLabel] = useState("Local agent");
   const [scopes, setScopes] = useState<McpTokenScopes>(DEFAULT_SCOPES);
   const [expiry, setExpiry] = useState<ExpiryChoice>("never");
@@ -237,11 +266,28 @@ export function McpSettingsPanel() {
   };
 
   const openCreateForm = () => {
+    setAgentPreset("custom");
     setLabel("Local agent");
     setScopes(DEFAULT_SCOPES);
     setExpiry("never");
     setError(null);
     setCreateOpen(true);
+  };
+
+  const handleAgentPresetChange = (next: AgentPreset) => {
+    setAgentPreset(next);
+    if (next !== "custom") {
+      const preset = AGENT_PRESET_OPTIONS.find((option) => option.value === next);
+      if (preset) setLabel(preset.label);
+    }
+  };
+
+  const handleLabelChange = (value: string) => {
+    setLabel(value);
+    const matched = AGENT_PRESET_OPTIONS.find(
+      (option) => option.value !== "custom" && option.label === value,
+    );
+    setAgentPreset(matched ? matched.value : "custom");
   };
 
   const selectedScopes = SCOPE_OPTIONS.filter((option) => scopes[option.key]);
@@ -523,13 +569,23 @@ export function McpSettingsPanel() {
             </button>
           </div>
 
+          <div className="lsr-field mt-3">
+            <span>Agent preset</span>
+            <CustomSelect<AgentPreset>
+              ariaLabel="Agent preset"
+              value={agentPreset}
+              options={AGENT_PRESET_OPTIONS}
+              onChange={handleAgentPresetChange}
+            />
+          </div>
+
           <label className="lsr-field mt-3">
             <span>Token label</span>
             <input
               type="text"
               value={label}
               maxLength={80}
-              onChange={(e) => setLabel(e.target.value)}
+              onChange={(e) => handleLabelChange(e.target.value)}
               placeholder="e.g. OpenCode on this device"
               className="lsr-input"
             />
@@ -552,20 +608,15 @@ export function McpSettingsPanel() {
             ))}
           </div>
 
-          <label className="lsr-field mt-3">
+          <div className="lsr-field mt-3">
             <span>Expiry</span>
-            <select
+            <CustomSelect<ExpiryChoice>
+              ariaLabel="Token expiry"
               value={expiry}
-              onChange={(e) => setExpiry(e.target.value as ExpiryChoice)}
-              className="lsr-select"
-            >
-              <option value="never">Never (revoke manually)</option>
-              <option value="24h">24 hours</option>
-              <option value="7d">7 days</option>
-              <option value="90d">90 days</option>
-              <option value="session">Session (ends on app quit or MCP disable)</option>
-            </select>
-          </label>
+              options={EXPIRY_OPTIONS}
+              onChange={setExpiry}
+            />
+          </div>
 
           <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
             <span className="lsr-settings-note">

@@ -415,8 +415,9 @@ export function SettingsDialog({
                         )}
                       </div>
                       <span className="lsr-settings-note">
-                        Unsaved snips stay in memory only, with the last five kept. Files are
-                        written to disk only when you save.
+                        Recent unsaved snips stay in a private local cache, with the last 30
+                        kept, and survive relaunch. Deleting a recent snip removes its cached
+                        copy. Saved files are written to disk only when you save.
                       </span>
                     </div>
                   </div>

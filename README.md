@@ -52,6 +52,7 @@ LazyScreenRecorder is a free, open-source desktop screenshot and screen recordin
 * **Annotation tools:** Select/Move, Arrow, Rectangle, Ellipse, Pencil, Highlighter, Text, numbered Step Badges, Redaction, Pixelate, Blur, and Crop.
 * **Precise editing:** mouse-wheel zoom, Space + drag panning, per-capture undo/redo, interactive crop, and automatic fit to the stage.
 * **Save and share:** overwrite the original, save a copy, export PNG/JPEG/WebP at 1x or 2x, or copy the flattened image to the clipboard.
+* **Recent captures:** the last 30 captures stay in a horizontally scrollable Recent shelf, survive closing and reopening the app, and can be deleted individually.
 
 ### Screen Recorder
 * **Capture modes:** Desktop (16:9), Portrait (9:16), Custom Region, and Dual Mode (16:9 + 9:16).
@@ -69,6 +70,7 @@ LazyScreenRecorder is a free, open-source desktop screenshot and screen recordin
 * Local-only MCP server that lets an approved agent inspect displays/windows and take staged screenshots or recordings.
 * Off by default and resets on every launch. Uses a local Unix socket on macOS/Linux or a current-user named pipe on Windows with no network port.
 * Scoped tokens, first-use approval, rotation/revocation, agent recording indicators, and a bounded audit log. See [docs/MCP_PLAN.md](docs/MCP_PLAN.md) for the full protocol and security model.
+* A single-instance guard focuses the existing app when launched again instead of starting a second process or MCP endpoint. Multiple agents can still connect concurrently through separate tokens.
 
 ---
 
@@ -208,7 +210,7 @@ On first use, approve the client in the app. Disabling MCP, revoking the token, 
 - **CI** runs Rust workspace tests on macOS, Ubuntu, and Windows, plus frontend typecheck, Node tests, and Vite build.
 - **Build & Release** runs on `v*` tags and manual workflow dispatch, packaging DMG (macOS), `.deb`/`.AppImage` (Linux), and NSIS/MSI (Windows) installers with SHA256 checksums.
 
-To publish a release, update the version in `Cargo.toml`, `apps/desktop/package.json`, `apps/desktop/src-tauri/Cargo.toml`, and `apps/desktop/src-tauri/tauri.conf.json`, commit, then push a matching tag such as `git tag v0.3.3 && git push origin v0.3.3`.
+To publish a release, update the version in `Cargo.toml`, `apps/desktop/package.json`, `apps/desktop/src-tauri/Cargo.toml`, and `apps/desktop/src-tauri/tauri.conf.json`, commit, then push a matching tag such as `git tag v0.3.4 && git push origin v0.3.4`.
 
 ---
 

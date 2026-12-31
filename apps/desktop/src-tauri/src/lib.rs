@@ -21,15 +21,16 @@ use lsr_media::{
 use lsr_services::{
     service_status, CaptureService, RecordingOrigin, RecordingService, ServiceStatus,
 };
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use tauri::ipc::Response;
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Emitter, Manager, State, WebviewUrl, WebviewWindowBuilder, WindowEvent};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 
-const MAX_RECENT_CAPTURES: usize = 5;
+const MAX_RECENT_CAPTURES: usize = 30;
 const MAX_DROPPED_IMAGE_BYTES: u64 = 50 * 1024 * 1024;
+const RECENT_CACHE_VERSION: u32 = 1;
 
 static CAPTURE_SEQ: AtomicU64 = AtomicU64::new(1);
 static SNIP_SEQ: AtomicU64 = AtomicU64::new(1);
@@ -38,7 +39,11 @@ static THUMB_SEQ: AtomicU64 = AtomicU64::new(1);
 
 fn next_capture_id() -> String {
     let n = CAPTURE_SEQ.fetch_add(1, Ordering::Relaxed);
-    format!("cap-{n}")
+    let millis = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis())
+        .unwrap_or(0);
+    format!("cap-{millis:x}-{n}")
 }
 
 struct AppState {
@@ -63,7 +68,7 @@ struct AppState {
     mcp_audit_cache: Mutex<Vec<lsr_mcp::AuditEntry>>,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 struct CaptureMeta {
     id: String,
     label: String,
@@ -72,6 +77,119 @@ struct CaptureMeta {
     scale_factor: f64,
     display_id: u32,
     source_path: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct RecentCacheEntry {
+    meta: CaptureMeta,
+    file: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct RecentCacheIndex {
+    version: u32,
+    entries: Vec<RecentCacheEntry>,
+}
+
+fn recent_cache_dir() -> Option<PathBuf> {
+    dirs::cache_dir().map(|base| base.join("LazyScreenRecorder").join("recent"))
+}
+
+fn recent_cache_file_name(id: &str) -> Option<String> {
+    if id.is_empty()
+        || id.len() > 80
+        || !id
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+    {
+        return None;
+    }
+    Some(format!("{id}.png"))
+}
+
+fn load_recent_capture_cache() -> (VecDeque<CaptureMeta>, HashMap<String, Vec<u8>>) {
+    let Some(dir) = recent_cache_dir() else {
+        return (VecDeque::new(), HashMap::new());
+    };
+    let Ok(raw) = std::fs::read_to_string(dir.join("index.json")) else {
+        return (VecDeque::new(), HashMap::new());
+    };
+    let Ok(index) = serde_json::from_str::<RecentCacheIndex>(&raw) else {
+        return (VecDeque::new(), HashMap::new());
+    };
+    if index.version != RECENT_CACHE_VERSION {
+        return (VecDeque::new(), HashMap::new());
+    }
+    let mut metas = VecDeque::new();
+    let mut pngs = HashMap::new();
+    for entry in index.entries.into_iter().take(MAX_RECENT_CAPTURES) {
+        let Some(file_name) = recent_cache_file_name(&entry.meta.id) else {
+            continue;
+        };
+        if entry.file != file_name {
+            continue;
+        }
+        let Ok(bytes) = std::fs::read(dir.join(&file_name)) else {
+            continue;
+        };
+        if bytes.is_empty() {
+            continue;
+        }
+        pngs.insert(entry.meta.id.clone(), bytes);
+        metas.push_back(entry.meta);
+    }
+    (metas, pngs)
+}
+
+fn save_recent_cache_png(meta: &CaptureMeta, png_bytes: &[u8]) {
+    let Some(dir) = recent_cache_dir() else {
+        return;
+    };
+    let Some(file_name) = recent_cache_file_name(&meta.id) else {
+        return;
+    };
+    if std::fs::create_dir_all(&dir).is_ok() {
+        let _ = std::fs::write(dir.join(file_name), png_bytes);
+    }
+}
+
+fn remove_recent_cache_png(id: &str) {
+    let Some(dir) = recent_cache_dir() else {
+        return;
+    };
+    let Some(file_name) = recent_cache_file_name(id) else {
+        return;
+    };
+    let _ = std::fs::remove_file(dir.join(file_name));
+}
+
+fn persist_recent_cache_index(state: &AppState) {
+    let Some(dir) = recent_cache_dir() else {
+        return;
+    };
+    let entries: Vec<RecentCacheEntry> = {
+        let Ok(metas) = state.capture_metas.lock() else {
+            return;
+        };
+        metas
+            .iter()
+            .filter_map(|meta| {
+                recent_cache_file_name(&meta.id).map(|file| RecentCacheEntry {
+                    meta: meta.clone(),
+                    file,
+                })
+            })
+            .collect()
+    };
+    let index = RecentCacheIndex {
+        version: RECENT_CACHE_VERSION,
+        entries,
+    };
+    if let Ok(json) = serde_json::to_vec_pretty(&index) {
+        if std::fs::create_dir_all(&dir).is_ok() {
+            let _ = std::fs::write(dir.join("index.json"), json);
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -94,6 +212,8 @@ struct BootstrapState {
 
 fn store_capture(state: &AppState, meta: CaptureMeta, png_bytes: Vec<u8>) -> Result<(), String> {
     let id = meta.id.clone();
+    save_recent_cache_png(&meta, &png_bytes);
+    let mut evicted_ids = Vec::new();
     {
         let mut pngs = state.capture_pngs.lock().map_err(|e| e.to_string())?;
         let mut metas = state.capture_metas.lock().map_err(|e| e.to_string())?;
@@ -104,11 +224,18 @@ fn store_capture(state: &AppState, meta: CaptureMeta, png_bytes: Vec<u8>) -> Res
         while metas.len() > MAX_RECENT_CAPTURES {
             if let Some(evicted) = metas.pop_back() {
                 pngs.remove(&evicted.id);
+                evicted_ids.push(evicted.id);
             }
         }
     }
-    let mut active = state.active_capture_id.lock().map_err(|e| e.to_string())?;
-    *active = Some(id);
+    {
+        let mut active = state.active_capture_id.lock().map_err(|e| e.to_string())?;
+        *active = Some(id);
+    }
+    for evicted_id in evicted_ids {
+        remove_recent_cache_png(&evicted_id);
+    }
+    persist_recent_cache_index(state);
     Ok(())
 }
 
@@ -833,11 +960,8 @@ fn get_overlay_frame_png(
     Ok(Response::new(png.clone()))
 }
 
-#[tauri::command]
-#[allow(clippy::too_many_arguments)]
-fn commit_region_snip(
+fn commit_region_snip_blocking(
     app: AppHandle,
-    state: State<'_, AppState>,
     display_id: u32,
     x: i32,
     y: i32,
@@ -845,6 +969,7 @@ fn commit_region_snip(
     height: u32,
     label: Option<String>,
 ) -> Result<CaptureMeta, String> {
+    let state = app.state::<AppState>();
     let displays = state.capture.list_displays().map_err(|e| e.to_string())?;
     let display = displays
         .into_iter()
@@ -892,6 +1017,24 @@ fn commit_region_snip(
     focus_main_window(&app);
     let _ = app.emit("snip-ready", &meta);
     Ok(meta)
+}
+
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
+async fn commit_region_snip(
+    app: AppHandle,
+    display_id: u32,
+    x: i32,
+    y: i32,
+    width: u32,
+    height: u32,
+    label: Option<String>,
+) -> Result<CaptureMeta, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        commit_region_snip_blocking(app, display_id, x, y, width, height, label)
+    })
+    .await
+    .map_err(|e| format!("Snip task failed: {e}"))?
 }
 
 fn perform_fullscreen_snip(app: AppHandle, display_id: Option<u32>) -> Result<CaptureMeta, String> {
@@ -964,8 +1107,8 @@ fn capture_fullscreen_snip(
     trigger_fullscreen_snip(&app, display_id)
 }
 
-#[tauri::command]
-fn load_image_file(state: State<'_, AppState>, path: String) -> Result<CaptureMeta, String> {
+fn load_image_file_blocking(app: &AppHandle, path: String) -> Result<CaptureMeta, String> {
+    let state = app.state::<AppState>();
     let file_path = PathBuf::from(&path);
     if !file_path.is_file() {
         return Err("Dropped item is not a readable file".into());
@@ -1018,6 +1161,13 @@ fn load_image_file(state: State<'_, AppState>, path: String) -> Result<CaptureMe
     };
     store_capture(&state, meta.clone(), png_bytes)?;
     Ok(meta)
+}
+
+#[tauri::command]
+async fn load_image_file(app: AppHandle, path: String) -> Result<CaptureMeta, String> {
+    tauri::async_runtime::spawn_blocking(move || load_image_file_blocking(&app, path))
+        .await
+        .map_err(|e| format!("Image load failed: {e}"))?
 }
 
 #[tauri::command]
@@ -1075,10 +1225,13 @@ fn set_capture_source_path(
     id: String,
     path: String,
 ) -> Result<(), String> {
-    let mut metas = state.capture_metas.lock().map_err(|e| e.to_string())?;
-    if let Some(meta) = metas.iter_mut().find(|m| m.id == id) {
-        meta.source_path = Some(path);
+    {
+        let mut metas = state.capture_metas.lock().map_err(|e| e.to_string())?;
+        if let Some(meta) = metas.iter_mut().find(|m| m.id == id) {
+            meta.source_path = Some(path);
+        }
     }
+    persist_recent_cache_index(&state);
     Ok(())
 }
 
@@ -1111,6 +1264,9 @@ fn delete_capture(state: State<'_, AppState>, id: String) -> Result<CaptureLibra
         .as_ref()
         .and_then(|aid| recent_captures.iter().find(|c| &c.id == aid).cloned())
         .or_else(|| recent_captures.first().cloned());
+    drop(active_id);
+    remove_recent_cache_png(&id);
+    persist_recent_cache_index(&state);
     Ok(CaptureLibraryState {
         active_capture,
         recent_captures,
@@ -1772,8 +1928,11 @@ fn revoke_all_mcp_tokens(state: State<'_, AppState>) -> Result<usize, String> {
 }
 
 #[tauri::command]
-fn list_audio_inputs() -> Result<Vec<AudioInputDevice>, String> {
-    media_list_audio_inputs().map_err(|e| e.to_string())
+async fn list_audio_inputs() -> Result<Vec<AudioInputDevice>, String> {
+    tauri::async_runtime::spawn_blocking(media_list_audio_inputs)
+        .await
+        .map_err(|e| format!("Audio device scan failed: {e}"))?
+        .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -2716,15 +2875,14 @@ fn hide_countdown_overlay(app: AppHandle) -> Result<(), String> {
     Ok(())
 }
 
-#[tauri::command]
-fn open_region_picker(
+fn open_region_picker_blocking(
     app: AppHandle,
-    state: State<'_, AppState>,
     display_id: u32,
     framing_mode: Option<String>,
     auto_start: Option<bool>,
     offset_ratio: Option<f64>,
 ) -> Result<(), String> {
+    let state = app.state::<AppState>();
     let perms = state.capture.permissions();
     if !perms.screen_recording {
         return Err("Screen Recording permission is required to pick a recording region.".into());
@@ -2741,14 +2899,32 @@ fn open_region_picker(
     if let Some(main) = app.get_webview_window("main") {
         let _ = main.minimize();
     }
-    // Wait long enough for macOS WindowServer compositor to remove the Studio window
-    std::thread::sleep(std::time::Duration::from_millis(320));
+    for _ in 0..30 {
+        let minimized = app
+            .get_webview_window("main")
+            .and_then(|win| win.is_minimized().ok())
+            .unwrap_or(false);
+        if minimized {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(15));
+    }
+    std::thread::sleep(std::time::Duration::from_millis(220));
 
-    let frame = state
-        .capture
-        .capture_display(d.id)
-        .map_err(|e| e.to_string())?;
-    let png = frame.to_png_bytes().map_err(|e| e.to_string())?;
+    let frame = match state.capture.capture_display(d.id) {
+        Ok(frame) => frame,
+        Err(err) => {
+            focus_main_window(&app);
+            return Err(err.to_string());
+        }
+    };
+    let png = match frame.to_png_bytes() {
+        Ok(png) => png,
+        Err(err) => {
+            focus_main_window(&app);
+            return Err(err.to_string());
+        }
+    };
     {
         let mut guard = state.frozen_pngs.lock().map_err(|e| e.to_string())?;
         guard.insert(d.id, png);
@@ -2758,23 +2934,51 @@ fn open_region_picker(
     let fm = encode_query_value(&framing_mode.unwrap_or_else(|| "custom_region".to_string()));
     let auto_flag = if auto_start.unwrap_or(false) { 1 } else { 0 };
     let off = offset_ratio.unwrap_or(0.0);
-    let url = WebviewUrl::App(PathBuf::from(format!(
-        "index.html?mode=region-picker&displayId={}&scale={}&framing={fm}&autoStart={auto_flag}&offset={off}",
-        d.id, d.scale_factor
-    )));
-    let win = WebviewWindowBuilder::new(&app, "region-picker", url)
-        .title("Select Recording Region")
-        .position(d.logical_bounds.x as f64, d.logical_bounds.y as f64)
-        .inner_size(d.logical_bounds.width as f64, d.logical_bounds.height as f64)
-        .decorations(false)
-        .always_on_top(true)
-        .resizable(false)
-        .skip_taskbar(true)
-        .build()
-        .map_err(|e| format!("Failed to open region picker: {e}"))?;
-
-    configure_macos_overlay_window(&win);
+    let target_id = d.id;
+    let scale = d.scale_factor;
+    let x = d.logical_bounds.x as f64;
+    let y = d.logical_bounds.y as f64;
+    let width = d.logical_bounds.width as f64;
+    let height = d.logical_bounds.height as f64;
+    let app_main = app.clone();
+    let built = run_on_main_thread_sync(&app, move || -> Result<(), String> {
+        let url = WebviewUrl::App(PathBuf::from(format!(
+            "index.html?mode=region-picker&displayId={target_id}&scale={scale}&framing={fm}&autoStart={auto_flag}&offset={off}"
+        )));
+        let win = WebviewWindowBuilder::new(&app_main, "region-picker", url)
+            .title("Select Recording Region")
+            .position(x, y)
+            .inner_size(width, height)
+            .decorations(false)
+            .always_on_top(true)
+            .resizable(false)
+            .skip_taskbar(true)
+            .build()
+            .map_err(|e| format!("Failed to open region picker: {e}"))?;
+        configure_macos_overlay_window(&win);
+        let _ = win.set_focus();
+        Ok(())
+    })?;
+    if let Err(err) = built {
+        focus_main_window(&app);
+        return Err(err);
+    }
     Ok(())
+}
+
+#[tauri::command]
+async fn open_region_picker(
+    app: AppHandle,
+    display_id: u32,
+    framing_mode: Option<String>,
+    auto_start: Option<bool>,
+    offset_ratio: Option<f64>,
+) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        open_region_picker_blocking(app, display_id, framing_mode, auto_start, offset_ratio)
+    })
+    .await
+    .map_err(|e| format!("Region picker task failed: {e}"))?
 }
 
 #[tauri::command]
@@ -2992,15 +3196,17 @@ pub fn run() {
         .and_then(|p| load_settings_from(&p).ok())
         .unwrap_or_default();
 
+    let (cached_metas, cached_pngs) = load_recent_capture_cache();
+    let active_cached_id = cached_metas.front().map(|meta| meta.id.clone());
     let state = AppState {
         capture: Arc::new(CaptureService::default_backend()),
         frozen_displays: Mutex::new(HashMap::new()),
         frozen_pngs: Mutex::new(HashMap::new()),
         frozen_windows: Mutex::new(Vec::new()),
-        active_capture_id: Mutex::new(None),
+        active_capture_id: Mutex::new(active_cached_id),
         snip_active: AtomicBool::new(false),
-        capture_metas: Mutex::new(VecDeque::new()),
-        capture_pngs: Mutex::new(HashMap::new()),
+        capture_metas: Mutex::new(cached_metas),
+        capture_pngs: Mutex::new(cached_pngs),
         recording: Arc::new(RecordingService::new()),
         mic_monitor: Mutex::new(None),
         preview_video_path: Mutex::new(None),
@@ -3015,6 +3221,9 @@ pub fn run() {
     };
 
     tauri::Builder::default()
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            focus_main_window(app);
+        }))
         .register_uri_scheme_protocol("lsrframe", |ctx, req| {
             let app = ctx.app_handle();
             let state = app.state::<AppState>();
