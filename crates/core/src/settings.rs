@@ -43,6 +43,26 @@ pub enum ImageExportFormat {
     Jpg,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ThemePreference {
+    System,
+    Dark,
+    Light,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AccentColor {
+    Rose,
+    Violet,
+    Blue,
+    Cyan,
+    Emerald,
+    Amber,
+    Orange,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct AppSettings {
@@ -65,6 +85,8 @@ pub struct AppSettings {
     pub save_separate_audio: bool,
     pub separate_audio_format: SeparateAudioFormat,
     pub encoder_preference: EncoderPreference,
+    pub theme: ThemePreference,
+    pub accent: AccentColor,
 }
 
 impl Default for AppSettings {
@@ -102,6 +124,8 @@ impl Default for AppSettings {
             save_separate_audio: false,
             separate_audio_format: SeparateAudioFormat::M4a,
             encoder_preference: EncoderPreference::Auto,
+            theme: ThemePreference::Dark,
+            accent: AccentColor::Rose,
         }
     }
 }
@@ -142,6 +166,8 @@ mod tests {
         let mut s = AppSettings::default();
         s.save_separate_audio = true;
         s.selected_mic_device_id = Some("BuiltInMicrophoneDevice".into());
+        s.theme = ThemePreference::Light;
+        s.accent = AccentColor::Violet;
         save_settings_to(&path, &s).unwrap();
 
         let loaded = load_settings_from(&path).unwrap();
@@ -166,6 +192,8 @@ mod tests {
         assert_eq!(loaded.snip_hotkey, "Cmd+Option+S");
         assert_eq!(loaded.record_hotkey, defaults.record_hotkey);
         assert_eq!(loaded.quick_menu_hotkey, defaults.quick_menu_hotkey);
+        assert_eq!(loaded.theme, ThemePreference::Dark);
+        assert_eq!(loaded.accent, AccentColor::Rose);
         let _ = fs::remove_dir_all(&dir);
     }
 }

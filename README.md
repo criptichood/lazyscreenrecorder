@@ -48,7 +48,7 @@ LazyScreenRecorder is a free, open-source desktop screenshot and screen recordin
 ## Features
 
 ### Snip & Annotation
-* **Fast capture:** freeze the screen with a global shortcut, drag a region with a 6x pixel loupe, hover a window, or capture a full display. The Studio window hides during capture and reopens with the new snip ready to edit.
+* **Fast capture:** freeze the screen with a global shortcut, drag a region with a 6x pixel loupe, hover a window, or capture a full display. The Studio window stays visible during capture, so you can capture the app itself, then reopens with the new snip ready to edit.
 * **Annotation tools:** Select/Move, Arrow, Rectangle, Ellipse, Pencil, Highlighter, Text, numbered Step Badges, Redaction, Pixelate, Blur, and Crop.
 * **Precise editing:** mouse-wheel zoom, Space + drag panning, per-capture undo/redo, interactive crop, and automatic fit to the stage.
 * **Save and share:** overwrite the original, save a copy, export PNG/JPEG/WebP at 1x or 2x, or copy the flattened image to the clipboard.
@@ -66,10 +66,17 @@ LazyScreenRecorder is a free, open-source desktop screenshot and screen recordin
 * Side-by-side Desktop and Mobile previews for Dual Mode recordings.
 * Export Desktop, Mobile, or both with synchronized audio.
 
+### Appearance
+* **Theme:** Dark, Light, and System themes saved with your settings.
+* **Accent colors:** seven curated accents (Rose, Violet, Blue, Cyan, Emerald, Amber, Orange) applied immediately across the workspace.
+* **Shared shell:** Settings uses the same compact glass navigation rail as the workspace, with a clear Home return.
+* **UI/UX skill:** The shared [lazyscreenrecorder_uiux skill](https://github.com/criptichood/Skills/tree/main/lazyscreenrecorder_uiux) covers this design system and its UI rules.
+
 ### Local MCP Control (Optional)
 * Local-only MCP server that lets an approved agent inspect displays/windows and take staged screenshots or recordings.
 * Off by default and resets on every launch. Uses a local Unix socket on macOS/Linux or a current-user named pipe on Windows with no network port.
 * Scoped tokens, first-use approval, rotation/revocation, agent recording indicators, and a bounded audit log. See [docs/MCP_PLAN.md](docs/MCP_PLAN.md) for the full protocol and security model.
+* A packaged agent skill in [lazyscreenrecorder-skills](https://github.com/criptichood/lazyscreenrecorder-skills) teaches MCP agents target selection, screenshots, recording workflows, and safety rules.
 * A single-instance guard focuses the existing app when launched again instead of starting a second process or MCP endpoint. Multiple agents can still connect concurrently through separate tokens.
 
 ---
@@ -202,6 +209,8 @@ Release packages are built by `.github/workflows/build.yml` when a `v*` tag is p
 ```
 
 On first use, approve the client in the app. Disabling MCP, revoking the token, or quitting closes active sessions and stops agent-owned recordings. MCP cannot select browser tabs, save/export to arbitrary folders, access arbitrary files, or open network connections.
+
+4. Optional: install the agent skill with `npx skills add criptichood/lazyscreenrecorder-skills`. The [skill repository](https://github.com/criptichood/lazyscreenrecorder-skills) guides agents on selecting windows or regions, using `hide_self` and `crop`/`zoom`, recording lifecycle, error handling, and privacy boundaries.
 
 ---
 

@@ -7,12 +7,9 @@ import {
   Github,
   Info,
   Keyboard,
-  Plug,
   RotateCcw,
   Scissors,
-  Sliders,
   Sparkles,
-  X,
 } from "lucide-react";
 import {
   defaultHotkeys,
@@ -26,19 +23,18 @@ import type {
   ImageExportFormat,
   SeparateAudioFormat,
 } from "../types";
+import type { SettingsTab } from "./AppSidebar";
+import { AppearanceSettings } from "./AppearanceSettings";
 import { CustomSelect } from "./CustomSelect";
 import { McpSettingsPanel } from "./McpSettingsPanel";
 import { ToggleSwitch } from "./ToggleSwitch";
 
-export type SettingsTab = "general" | "shortcuts" | "mcp";
-
-interface SettingsDialogProps {
-  open: boolean;
-  initialTab?: SettingsTab;
+interface SettingsViewProps {
+  tab: SettingsTab;
   appVersion: string;
   settings: AppSettings;
-  onClose: () => void;
   onSave: (next: AppSettings) => Promise<void>;
+  onSaveAppearance: (next: AppSettings) => Promise<void>;
 }
 
 const GITHUB_REPO_URL = "https://github.com/criptichood/lazyscreenrecorder";
@@ -68,14 +64,33 @@ function HotkeyKeys({ value }: { value: string }) {
 function HotkeyRecorder({
   value,
   defaultValue,
+  resetKey,
   onChange,
 }: {
   value: string;
   defaultValue: string;
+  resetKey: number;
   onChange: (next: string) => void;
 }) {
   const [recording, setRecording] = useState(false);
   const [hint, setHint] = useState<string | null>(null);
+  const rootRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!recording) return;
+    const onPointerDown = (event: PointerEvent) => {
+      if (rootRef.current?.contains(event.target as Node)) return;
+      setRecording(false);
+      setHint(null);
+    };
+    document.addEventListener("pointerdown", onPointerDown, true);
+    return () => document.removeEventListener("pointerdown", onPointerDown, true);
+  }, [recording]);
+
+  useEffect(() => {
+    setRecording(false);
+    setHint(null);
+  }, [resetKey]);
 
   useEffect(() => {
     if (!recording) return;
@@ -118,7 +133,7 @@ function HotkeyRecorder({
   }, [recording]);
 
   return (
-    <div>
+    <div ref={rootRef}>
       <div className="flex items-center gap-2">
         <button
           type="button"
@@ -175,70 +190,60 @@ function EditorShortcutRow({ label, keys }: { label: string; keys: string[] }) {
   );
 }
 
-const TAB_COPY: Record<SettingsTab, { title: string; subtitle: string }> = {
+export const SETTINGS_TAB_META: Record<SettingsTab, { label: string; subtitle: string }> = {
   general: {
-    title: "General",
+    label: "General",
     subtitle: "Capture defaults, export format, audio, and encoder behavior",
   },
   shortcuts: {
-    title: "Shortcuts",
+    label: "Shortcuts",
     subtitle: "Global hotkeys and Snip editor reference",
   },
   mcp: {
-    title: "Local MCP Control",
+    label: "Local MCP",
     subtitle: "Local-only agent access, scoped tokens, approvals, and audit trail",
+  },
+  appearance: {
+    label: "Appearance",
+    subtitle: "Theme and accent color for the workspace",
   },
 };
 
-export function SettingsDialog({
-  open,
-  initialTab = "general",
+export function SettingsView({
+  tab,
   appVersion,
   settings,
-  onClose,
   onSave,
-}: SettingsDialogProps) {
-  const dialogRef = useRef<HTMLDialogElement | null>(null);
-  const [tab, setTab] = useState<SettingsTab>(initialTab);
+  onSaveAppearance,
+}: SettingsViewProps) {
   const [draft, setDraft] = useState<AppSettings>(settings);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [hotkeyResetKey, setHotkeyResetKey] = useState(0);
 
   useEffect(() => {
     setDraft(settings);
+  }, [settings]);
+
+  useEffect(() => {
     setError(null);
-  }, [settings, open]);
+  }, [tab]);
 
-  useEffect(() => {
-    if (open) setTab(initialTab);
-  }, [open, initialTab]);
-
-  useEffect(() => {
-    const el = dialogRef.current;
-    if (!el) return;
-    if (open && !el.open) {
-      el.showModal();
-    } else if (!open && el.open) {
-      el.close();
-    }
-  }, [open]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (tab === "mcp") return;
+    if (tab === "mcp" || tab === "appearance") return;
     const shortcuts = [
       draft.snip_hotkey.trim(),
       draft.record_hotkey.trim(),
       draft.quick_menu_hotkey.trim(),
     ];
     if (shortcuts.some((value) => !value)) {
-      setTab("shortcuts");
       setError("Each global shortcut needs a key combination.");
       return;
     }
     const normalized = shortcuts.map((value) => value.toLowerCase().replace(/\s+/g, ""));
     if (new Set(normalized).size !== normalized.length) {
-      setTab("shortcuts");
       setError("Global shortcuts must be unique - choose a different combination for each action.");
       return;
     }
@@ -246,7 +251,6 @@ export function SettingsDialog({
     setError(null);
     try {
       await onSave(draft);
-      onClose();
     } catch (err) {
       setError(
         typeof err === "string"
@@ -262,91 +266,13 @@ export function SettingsDialog({
 
   const defaults = defaultHotkeys(IS_MAC);
   const mod = IS_MAC ? "⌘" : "Ctrl";
-  const copy = TAB_COPY[tab];
+  const platformNote = `${PLATFORM_NAME} may ask you to restart the app after a permission change.`;
 
   return (
-    <dialog
-      ref={dialogRef}
-      className={`lsr-settings-dialog ${tab === "mcp" ? "is-wide" : ""}`}
-      aria-labelledby="settings-title"
-      onClose={() => {
-        if (dialogRef.current) dialogRef.current.returnValue = "";
-        onClose();
-      }}
-      onClick={(e) => {
-        if (e.target === dialogRef.current) onClose();
-      }}
-    >
-      <form onSubmit={handleSubmit} className="lsr-settings-form">
-        <div className="lsr-settings-shell">
-          <aside className="lsr-settings-sidebar">
-            <div className="lsr-settings-brand">
-              <div className="brand-mark">
-                <span className="brand-lens" />
-              </div>
-              <div className="lsr-settings-brand-copy">
-                <strong>Settings</strong>
-                <span>LazyScreenRecorder v{appVersion}</span>
-              </div>
-            </div>
-
-            <div className="lsr-settings-tabs" role="tablist" aria-label="Settings sections">
-              <button
-                type="button"
-                role="tab"
-                aria-selected={tab === "general"}
-                onClick={() => setTab("general")}
-                className={`lsr-settings-tab ${tab === "general" ? "is-active" : ""}`}
-              >
-                <Sliders className="h-3.5 w-3.5" />
-                General
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={tab === "shortcuts"}
-                onClick={() => setTab("shortcuts")}
-                className={`lsr-settings-tab ${tab === "shortcuts" ? "is-active" : ""}`}
-              >
-                <Keyboard className="h-3.5 w-3.5" />
-                Shortcuts
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={tab === "mcp"}
-                onClick={() => setTab("mcp")}
-                className={`lsr-settings-tab ${tab === "mcp" ? "is-active" : ""}`}
-              >
-                <Plug className="h-3.5 w-3.5" />
-                MCP
-              </button>
-            </div>
-
-            <div className="lsr-settings-sidebar-note">
-              Preferences are stored locally on this device. Changes apply after saving.{" "}
-              {PLATFORM_NAME} may ask you to restart the app after a permission change.
-            </div>
-          </aside>
-
-          <section className="lsr-settings-main">
-            <header className="lsr-settings-top">
-              <div>
-                <h2 id="settings-title">{copy.title}</h2>
-                <p>{copy.subtitle}</p>
-              </div>
-              <button
-                type="button"
-                onClick={onClose}
-                aria-label="Close settings"
-                className="lsr-icon-close"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </header>
-
-            {tab === "general" ? (
-              <div className="lsr-settings-content">
+    <form onSubmit={handleSubmit} className="settings-view">
+      <div className="lsr-settings-content">
+        {tab === "general" ? (
+              <div className="lsr-settings-panel">
                 <section>
                   <div className="lsr-settings-section-title">Capture and export</div>
                   <div className="lsr-settings-card">
@@ -614,8 +540,10 @@ export function SettingsDialog({
               </div>
             ) : tab === "mcp" ? (
               <McpSettingsPanel />
+            ) : tab === "appearance" ? (
+              <AppearanceSettings settings={settings} onChange={onSaveAppearance} />
             ) : (
-              <div className="lsr-settings-content">
+              <div className="lsr-settings-panel">
                 <section>
                   <div className="lsr-settings-section-title">
                     <Keyboard className="h-3 w-3" />
@@ -640,6 +568,7 @@ export function SettingsDialog({
                       <HotkeyRecorder
                         value={draft.snip_hotkey}
                         defaultValue={defaults.snip_hotkey}
+                        resetKey={hotkeyResetKey}
                         onChange={(next) => setDraft({ ...draft, snip_hotkey: next })}
                       />
                     </div>
@@ -662,6 +591,7 @@ export function SettingsDialog({
                       <HotkeyRecorder
                         value={draft.record_hotkey}
                         defaultValue={defaults.record_hotkey}
+                        resetKey={hotkeyResetKey}
                         onChange={(next) => setDraft({ ...draft, record_hotkey: next })}
                       />
                     </div>
@@ -684,6 +614,7 @@ export function SettingsDialog({
                       <HotkeyRecorder
                         value={draft.quick_menu_hotkey}
                         defaultValue={defaults.quick_menu_hotkey}
+                        resetKey={hotkeyResetKey}
                         onChange={(next) => setDraft({ ...draft, quick_menu_hotkey: next })}
                       />
                     </div>
@@ -728,42 +659,47 @@ export function SettingsDialog({
               </div>
             )}
 
-            <footer className="lsr-settings-footer">
-              {tab === "mcp" ? (
-                <button
-                  type="button"
-                  onClick={onClose}
-                  className="button button-primary button-small"
-                >
-                  Done
-                </button>
-              ) : (
-                <>
-                  {error && (
-                    <div className="lsr-footer-error" title={error}>
-                      {error}
-                    </div>
-                  )}
-                  <button
-                    type="button"
-                    onClick={onClose}
-                    className="button button-glass button-small"
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    type="submit"
-                    disabled={saving}
-                    className="button button-primary button-small"
-                  >
-                    {saving ? "Saving…" : "Save settings"}
-                  </button>
-                </>
-              )}
-            </footer>
-          </section>
-        </div>
-      </form>
-    </dialog>
+      </div>
+
+      <footer className="lsr-settings-footer glass-panel">
+        {tab === "appearance" ? (
+          <span className="lsr-settings-footer-note">
+            Appearance changes apply immediately and are saved automatically.
+          </span>
+        ) : tab === "mcp" ? (
+          <span className="lsr-settings-footer-note">
+            MCP changes apply immediately. Local MCP resets to off every launch.
+          </span>
+        ) : (
+          <>
+            {error ? (
+              <div className="lsr-footer-error" title={error}>
+                {error}
+              </div>
+            ) : (
+              <span className="lsr-settings-footer-note">{platformNote}</span>
+            )}
+            <button
+              type="button"
+              onClick={() => {
+                setDraft(settings);
+                setError(null);
+                setHotkeyResetKey((key) => key + 1);
+              }}
+              className="button button-glass button-small"
+            >
+              Discard
+            </button>
+            <button
+              type="submit"
+              disabled={saving}
+              className="button button-primary button-small"
+            >
+              {saving ? "Saving…" : "Save settings"}
+            </button>
+          </>
+        )}
+      </footer>
+    </form>
   );
 }

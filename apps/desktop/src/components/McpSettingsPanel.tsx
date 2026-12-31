@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import {
   AlertTriangle,
+  BookOpen,
   Bot,
   Check,
   Clock,
@@ -13,6 +14,7 @@ import {
   ShieldCheck,
   Square,
   Trash2,
+  X,
 } from "lucide-react";
 import { subscribeTauriEvent } from "../platform";
 import type {
@@ -37,6 +39,9 @@ const DEFAULT_SCOPES: McpTokenScopes = {
   record_audio: false,
   manage_recordings: true,
 };
+
+const SKILL_REPO_URL = "https://github.com/criptichood/lazyscreenrecorder-skills";
+const SKILL_INSTALL_COMMAND = "npx skills add criptichood/lazyscreenrecorder-skills";
 
 const SCOPE_OPTIONS: {
   key: keyof McpTokenScopes;
@@ -270,9 +275,33 @@ export function McpSettingsPanel() {
     setLabel("Local agent");
     setScopes(DEFAULT_SCOPES);
     setExpiry("never");
+    setRevealed(null);
     setError(null);
     setCreateOpen(true);
   };
+
+  const closeTokenModal = () => {
+    if (busy !== null) return;
+    setCreateOpen(false);
+    setRevealed(null);
+    setError(null);
+  };
+
+  const modalOpen = createOpen || revealed !== null;
+
+  useEffect(() => {
+    if (!modalOpen) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      if (document.querySelector(".lsr-select-menu")) return;
+      if (busy !== null) return;
+      setCreateOpen(false);
+      setRevealed(null);
+      setError(null);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [modalOpen, busy]);
 
   const handleAgentPresetChange = (next: AgentPreset) => {
     setAgentPreset(next);
@@ -378,7 +407,7 @@ export function McpSettingsPanel() {
       : "";
 
   return (
-    <div className="lsr-settings-content">
+    <>
       {error && (
         <div className="lsr-alert is-rose">
           <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
@@ -488,152 +517,6 @@ export function McpSettingsPanel() {
           )}
         </div>
       </section>
-
-      {revealed && setup && (
-        <section className="lsr-mcp-reveal">
-          <div className="flex items-start justify-between gap-3">
-            <div className="min-w-0">
-              <div className="flex items-center gap-1.5 text-[13px] font-semibold text-amber-200">
-                <KeyRound className="h-3.5 w-3.5" />
-                Copy this token now. It will not be shown again
-              </div>
-              <p className="lsr-settings-note mt-1">
-                Token label: <strong className="text-[#f3d9a4]">{revealed.metadata.label}</strong>
-                . Treat it like a password. The app stores only a hash after this card closes.
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={() => setRevealed(null)}
-              className="button button-glass button-small shrink-0"
-            >
-              Close
-            </button>
-          </div>
-
-          <div className="lsr-input-row mt-3">
-            <code className="lsr-code-block !mt-0 min-w-0 flex-1 break-all">
-              {revealed.token}
-            </code>
-            <button
-              type="button"
-              onClick={() => void copyText(revealed.token, "token")}
-              className="button button-glass button-small shrink-0"
-            >
-              {copiedKey === "token" ? (
-                <Check className="h-3.5 w-3.5" />
-              ) : (
-                <Copy className="h-3.5 w-3.5" />
-              )}
-              {copiedKey === "token" ? "Copied" : "Copy token"}
-            </button>
-          </div>
-
-          <pre className="lsr-code-block is-pre">{setupSnippet}</pre>
-
-          <div className="mt-3 flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={() => void copyText(setupSnippet, "snippet")}
-              className="button button-glass button-small"
-            >
-              {copiedKey === "snippet" ? (
-                <Check className="h-3.5 w-3.5" />
-              ) : (
-                <Copy className="h-3.5 w-3.5" />
-              )}
-              {copiedKey === "snippet" ? "Copied config" : "Copy client config"}
-            </button>
-            <span className="lsr-settings-note">
-              Prefer file-based token storage? Save the token in a 0600 private file and set{" "}
-              <code className="font-mono">LSR_MCP_TOKEN_FILE</code> instead of{" "}
-              <code className="font-mono">LSR_MCP_TOKEN</code>.
-            </span>
-          </div>
-        </section>
-      )}
-
-      {createOpen && (
-        <section className="lsr-settings-card">
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-1.5 text-[13px] font-semibold">
-              <Plus className="h-3.5 w-3.5 text-rose-300" />
-              Create MCP token
-            </div>
-            <button
-              type="button"
-              onClick={() => setCreateOpen(false)}
-              className="button button-glass button-small button-muted"
-            >
-              Cancel
-            </button>
-          </div>
-
-          <div className="lsr-field mt-3">
-            <span>Agent preset</span>
-            <CustomSelect<AgentPreset>
-              ariaLabel="Agent preset"
-              value={agentPreset}
-              options={AGENT_PRESET_OPTIONS}
-              onChange={handleAgentPresetChange}
-            />
-          </div>
-
-          <label className="lsr-field mt-3">
-            <span>Token label</span>
-            <input
-              type="text"
-              value={label}
-              maxLength={80}
-              onChange={(e) => handleLabelChange(e.target.value)}
-              placeholder="e.g. OpenCode on this device"
-              className="lsr-input"
-            />
-          </label>
-
-          <div className="mt-3">
-            <div className="lsr-field-label mb-1.5">Allowed scopes</div>
-            {SCOPE_OPTIONS.map((option) => (
-              <div key={option.key} className="lsr-mcp-scope-row">
-                <div className="lsr-row-copy">
-                  <strong>{option.label}</strong>
-                  <small>{option.description}</small>
-                </div>
-                <ToggleSwitch
-                  ariaLabel={option.label}
-                  checked={scopes[option.key]}
-                  onChange={(checked) => setScopes({ ...scopes, [option.key]: checked })}
-                />
-              </div>
-            ))}
-          </div>
-
-          <div className="lsr-field mt-3">
-            <span>Expiry</span>
-            <CustomSelect<ExpiryChoice>
-              ariaLabel="Token expiry"
-              value={expiry}
-              options={EXPIRY_OPTIONS}
-              onChange={setExpiry}
-            />
-          </div>
-
-          <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
-            <span className="lsr-settings-note">
-              Audio recording is off unless you explicitly enable its scope.
-            </span>
-            <button
-              type="button"
-              disabled={createDisabled}
-              onClick={() => void handleCreateToken()}
-              className="button button-primary button-small shrink-0"
-            >
-              <KeyRound className="h-3.5 w-3.5" />
-              {busy === "create" ? "Creating…" : "Generate token"}
-            </button>
-          </div>
-        </section>
-      )}
 
       <section>
         <div className="flex items-center justify-between gap-2">
@@ -784,6 +667,42 @@ export function McpSettingsPanel() {
       </section>
 
       <section>
+        <div className="lsr-settings-section-title">
+          <BookOpen className="h-3 w-3" />
+          Agent skill
+        </div>
+        <div className="lsr-settings-card">
+          <p className="lsr-settings-note">
+            Optional skill for your MCP agent. It explains target selection, window capture,
+            crop and zoom, recording controls, error handling, and privacy rules. Install it
+            with:
+          </p>
+          <div className="lsr-code-block !mt-2">{SKILL_INSTALL_COMMAND}</div>
+          <div className="mt-2 flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => void copyText(SKILL_INSTALL_COMMAND, "skill-install")}
+              className="button button-glass button-small"
+            >
+              {copiedKey === "skill-install" ? (
+                <Check className="h-3.5 w-3.5" />
+              ) : (
+                <Copy className="h-3.5 w-3.5" />
+              )}
+              {copiedKey === "skill-install" ? "Copied" : "Copy install command"}
+            </button>
+            <button
+              type="button"
+              onClick={() => void invoke("open_external_url", { url: SKILL_REPO_URL })}
+              className="button button-glass button-small"
+            >
+              Open skill repo
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <section>
         <div className="mb-2 flex items-center justify-between gap-2">
           <div className="lsr-settings-section-title !mb-0">
             <ShieldCheck className="h-3 w-3" />
@@ -848,9 +767,230 @@ export function McpSettingsPanel() {
         </p>
       </section>
 
+      {createOpen && (
+        <div
+          className="lsr-mcp-modal-backdrop"
+          onMouseDown={(e) => {
+            if (e.target === e.currentTarget) closeTokenModal();
+          }}
+        >
+          <div
+            className="lsr-mcp-modal"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="mcp-create-token-title"
+          >
+            <header className="lsr-mcp-modal-head">
+              <div className="min-w-0">
+                <h3 id="mcp-create-token-title">Create MCP token</h3>
+                <p>Choose which agent and scopes can connect to this local MCP server.</p>
+              </div>
+              <button
+                type="button"
+                disabled={busy !== null}
+                onClick={closeTokenModal}
+                aria-label="Close create token dialog"
+                className="lsr-icon-close"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </header>
+
+            <div className="lsr-mcp-modal-body">
+              {error && (
+                <div className="lsr-alert is-rose mb-3">
+                  <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                  <span>{error}</span>
+                </div>
+              )}
+
+              <div className="lsr-settings-grid">
+                <div className="lsr-field">
+                  <span>Agent preset</span>
+                  <CustomSelect<AgentPreset>
+                    ariaLabel="Agent preset"
+                    value={agentPreset}
+                    options={AGENT_PRESET_OPTIONS}
+                    onChange={handleAgentPresetChange}
+                  />
+                </div>
+                <label className="lsr-field">
+                  <span>Token label</span>
+                  <input
+                    type="text"
+                    value={label}
+                    maxLength={80}
+                    onChange={(e) => handleLabelChange(e.target.value)}
+                    placeholder="e.g. OpenCode on this device"
+                    className="lsr-input"
+                  />
+                </label>
+              </div>
+
+              <div className="mt-4">
+                <div className="lsr-field-label mb-1.5">Allowed scopes</div>
+                {SCOPE_OPTIONS.map((option) => (
+                  <div key={option.key} className="lsr-mcp-scope-row">
+                    <div className="lsr-row-copy">
+                      <strong>{option.label}</strong>
+                      <small>{option.description}</small>
+                    </div>
+                    <ToggleSwitch
+                      ariaLabel={option.label}
+                      checked={scopes[option.key]}
+                      onChange={(checked) => setScopes({ ...scopes, [option.key]: checked })}
+                    />
+                  </div>
+                ))}
+              </div>
+
+              <div className="lsr-field mt-4">
+                <span>Expiry</span>
+                <CustomSelect<ExpiryChoice>
+                  ariaLabel="Token expiry"
+                  value={expiry}
+                  options={EXPIRY_OPTIONS}
+                  onChange={setExpiry}
+                />
+              </div>
+            </div>
+
+            <footer className="lsr-mcp-modal-foot">
+              <span className="lsr-settings-note">
+                Audio recording is off unless you explicitly enable its scope.
+              </span>
+              <div className="lsr-mcp-modal-actions">
+                <button
+                  type="button"
+                  disabled={busy !== null}
+                  onClick={closeTokenModal}
+                  className="button button-glass button-small"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  disabled={createDisabled}
+                  onClick={() => void handleCreateToken()}
+                  className="button button-primary button-small"
+                >
+                  <KeyRound className="h-3.5 w-3.5" />
+                  {busy === "create" ? "Creating…" : "Generate token"}
+                </button>
+              </div>
+            </footer>
+          </div>
+        </div>
+      )}
+
+      {revealed && (
+        <div
+          className="lsr-mcp-modal-backdrop"
+          onMouseDown={(e) => {
+            if (e.target === e.currentTarget) closeTokenModal();
+          }}
+        >
+          <div
+            className="lsr-mcp-modal is-reveal"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="mcp-revealed-token-title"
+          >
+            <header className="lsr-mcp-modal-head">
+              <div className="min-w-0">
+                <h3 id="mcp-revealed-token-title">Copy this token now</h3>
+                <p>It will not be shown again. The app stores only a hash after this dialog closes.</p>
+              </div>
+              <button
+                type="button"
+                disabled={busy !== null}
+                onClick={closeTokenModal}
+                aria-label="Close token dialog"
+                className="lsr-icon-close"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </header>
+
+            <div className="lsr-mcp-modal-body">
+              {error && (
+                <div className="lsr-alert is-rose mb-3">
+                  <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                  <span>{error}</span>
+                </div>
+              )}
+              <p className="lsr-settings-note !text-[12.5px]">
+                Token label:{" "}
+                <strong className="text-[#f3d9a4]">{revealed.metadata.label}</strong>. Treat it
+                like a password.
+              </p>
+
+              <div className="lsr-input-row mt-3">
+                <code className="lsr-code-block !mt-0 min-w-0 flex-1 break-all">
+                  {revealed.token}
+                </code>
+                <button
+                  type="button"
+                  onClick={() => void copyText(revealed.token, "token")}
+                  className="button button-glass button-small shrink-0"
+                >
+                  {copiedKey === "token" ? (
+                    <Check className="h-3.5 w-3.5" />
+                  ) : (
+                    <Copy className="h-3.5 w-3.5" />
+                  )}
+                  {copiedKey === "token" ? "Copied" : "Copy token"}
+                </button>
+              </div>
+
+              {setup && (
+                <>
+                  <div className="lsr-field-label mt-4 mb-1.5">Client configuration</div>
+                  <pre className="lsr-code-block is-pre">{setupSnippet}</pre>
+                  <div className="mt-2 flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => void copyText(setupSnippet, "snippet")}
+                      className="button button-glass button-small"
+                    >
+                      {copiedKey === "snippet" ? (
+                        <Check className="h-3.5 w-3.5" />
+                      ) : (
+                        <Copy className="h-3.5 w-3.5" />
+                      )}
+                      {copiedKey === "snippet" ? "Copied config" : "Copy client config"}
+                    </button>
+                  </div>
+                  <p className="lsr-settings-note mt-3">
+                    Prefer file-based token storage? Save the token in a 0600 private file and set{" "}
+                    <code className="font-mono">LSR_MCP_TOKEN_FILE</code> instead of{" "}
+                    <code className="font-mono">LSR_MCP_TOKEN</code>.
+                  </p>
+                </>
+              )}
+            </div>
+
+            <footer className="lsr-mcp-modal-foot">
+              <span className="lsr-settings-note">
+                Approve the first client connection in the app.
+              </span>
+              <div className="lsr-mcp-modal-actions">
+                <button
+                  type="button"
+                  onClick={closeTokenModal}
+                  className="button button-primary button-small"
+                >
+                  Done
+                </button>
+              </div>
+            </footer>
+          </div>
+        </div>
+      )}
+
       <div className={`lsr-toast ${toast ? "is-visible" : ""}`} role="status">
         {toast}
       </div>
-    </div>
+    </>
   );
 }

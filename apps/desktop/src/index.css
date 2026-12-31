@@ -2,16 +2,192 @@
 
 :root {
   color-scheme: dark;
+  --bg: #07080b;
   --surface-bg: #07080b;
   --surface-panel: #11141c;
   --surface-stage: #0a0c11;
-  --border-subtle: rgba(255, 255, 255, 0.085);
+  --text: #f5f6f8;
   --text-primary: #f5f6f8;
-  --text-muted: #a9b0c2;
+  --text-soft: #e7e9ef;
+  --text-muted: #c0c7d6;
+  --muted: #c0c7d6;
+  --subtle: #a6aec2;
+  --line: rgba(255, 255, 255, 0.085);
+  --line-strong: rgba(255, 255, 255, 0.15);
+  --border-subtle: rgba(255, 255, 255, 0.085);
+  --ink-rgb: 255, 255, 255;
+  --shadow-rgb: 0, 0, 0;
+  --rose: var(--accent);
+  --rose-deep: var(--accent-deep);
+  --violet: #8b5cf6;
+  --sky: #38bdf8;
+  --amber: #f59e0b;
   --accent: #fb5a74;
-  --accent-light: #fb5a74;
-  --accent-dark: #fb5a74;
+  --accent-deep: #e11d48;
+  --accent-strong: #e33a59;
+  --accent-light: #ff6b82;
+  --accent-dark: #e11d48;
+  --accent-rgb: 251, 90, 116;
+  --accent-deep-rgb: 225, 29, 72;
+  --accent-text: #ffc0ca;
+  --danger-text: #ff9eae;
+  --warning-text: #e7c27d;
+  --info-text: var(--info-text);
+  --violet-text: #d8ccff;
+  --glass-panel-bg: linear-gradient(
+    155deg,
+    rgba(255, 255, 255, 0.068),
+    rgba(255, 255, 255, 0.026) 42%,
+    rgba(255, 255, 255, 0.018)
+  );
+  --glass-panel-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.11),
+    0 24px 60px rgba(0, 0, 0, 0.28);
+  --glass-float-bg: linear-gradient(
+    160deg,
+    rgba(29, 31, 42, 0.8),
+    rgba(12, 14, 20, 0.74)
+  );
+  --modal-bg: linear-gradient(
+    160deg,
+    rgba(24, 27, 38, 0.94),
+    rgba(10, 12, 18, 0.92)
+  );
+  --field-bg: rgba(6, 8, 13, 0.4);
+  --field-bg-strong: rgba(7, 9, 14, 0.58);
+  --inset-bg: rgba(5, 7, 11, 0.3);
+  --inset-bg-soft: rgba(5, 7, 11, 0.22);
+  --code-bg: rgba(5, 7, 11, 0.48);
+  --floating-bg: rgba(16, 18, 26, 0.94);
+  --floating-bg-soft: rgba(16, 18, 26, 0.58);
+  --overlay-bg: rgba(12, 14, 20, 0.92);
+  --overlay-bg-soft: rgba(12, 14, 20, 0.55);
+  --ambient-background:
+    radial-gradient(1100px 760px at 88% -12%, rgba(var(--accent-rgb), 0.13), transparent 62%),
+    radial-gradient(900px 720px at -8% 58%, rgba(124, 58, 237, 0.14), transparent 66%),
+    radial-gradient(860px 680px at 64% 124%, rgba(56, 189, 248, 0.09), transparent 66%),
+    linear-gradient(180deg, #090a0e 0%, #06070a 100%);
+  --orb-opacity: 0.58;
+  --orb-accent-alpha: 0.55;
+  --orb-violet-alpha: 0.38;
+  --orb-blue-alpha: 0.26;
+  --radius-xl: 22px;
   accent-color: var(--accent);
+}
+
+:root[data-accent="violet"] {
+  --accent: #8b5cf6;
+  --accent-deep: #6d28d9;
+  --accent-strong: #7c3aed;
+  --accent-light: #a78bfa;
+  --accent-rgb: 139, 92, 246;
+  --accent-deep-rgb: 109, 40, 217;
+}
+
+:root[data-accent="blue"] {
+  --accent: #3b82f6;
+  --accent-deep: #1d4ed8;
+  --accent-strong: #2563eb;
+  --accent-light: #60a5fa;
+  --accent-rgb: 59, 130, 246;
+  --accent-deep-rgb: 29, 78, 216;
+}
+
+:root[data-accent="cyan"] {
+  --accent: #06b6d4;
+  --accent-deep: #0e7490;
+  --accent-strong: #0891b2;
+  --accent-light: #22d3ee;
+  --accent-rgb: 6, 182, 212;
+  --accent-deep-rgb: 14, 116, 144;
+}
+
+:root[data-accent="emerald"] {
+  --accent: #10b981;
+  --accent-deep: #047857;
+  --accent-strong: #059669;
+  --accent-light: #34d399;
+  --accent-rgb: 16, 185, 129;
+  --accent-deep-rgb: 4, 120, 87;
+}
+
+:root[data-accent="amber"] {
+  --accent: #f59e0b;
+  --accent-deep: #b45309;
+  --accent-strong: #d97706;
+  --accent-light: #fbbf24;
+  --accent-rgb: 245, 158, 11;
+  --accent-deep-rgb: 180, 83, 9;
+}
+
+:root[data-accent="orange"] {
+  --accent: #f97316;
+  --accent-deep: #c2410c;
+  --accent-strong: #ea580c;
+  --accent-light: #fb923c;
+  --accent-rgb: 249, 115, 22;
+  --accent-deep-rgb: 194, 65, 12;
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+  --bg: #eef2f7;
+  --surface-bg: #eef2f7;
+  --surface-panel: #ffffff;
+  --surface-stage: #e8edf4;
+  --text: #1a2030;
+  --text-primary: #1a2030;
+  --text-soft: #2b3345;
+  --text-muted: #4b566b;
+  --muted: #4b566b;
+  --subtle: #626d82;
+  --line: rgba(15, 23, 42, 0.12);
+  --line-strong: rgba(15, 23, 42, 0.22);
+  --border-subtle: rgba(15, 23, 42, 0.12);
+  --ink-rgb: 15, 23, 42;
+  --shadow-rgb: 30, 41, 59;
+  --accent-text: var(--accent-deep);
+  --danger-text: #b91c1c;
+  --warning-text: #92400e;
+  --info-text: #0369a1;
+  --violet-text: #6d28d9;
+  --glass-panel-bg: linear-gradient(
+    155deg,
+    rgba(255, 255, 255, 0.82),
+    rgba(255, 255, 255, 0.62) 42%,
+    rgba(255, 255, 255, 0.5)
+  );
+  --glass-panel-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.9),
+    0 20px 48px rgba(30, 41, 59, 0.1);
+  --glass-float-bg: linear-gradient(
+    160deg,
+    rgba(255, 255, 255, 0.96),
+    rgba(237, 242, 249, 0.9)
+  );
+  --modal-bg: linear-gradient(
+    160deg,
+    rgba(255, 255, 255, 0.98),
+    rgba(241, 245, 251, 0.97)
+  );
+  --field-bg: rgba(255, 255, 255, 0.72);
+  --field-bg-strong: rgba(255, 255, 255, 0.95);
+  --inset-bg: rgba(255, 255, 255, 0.56);
+  --inset-bg-soft: rgba(255, 255, 255, 0.4);
+  --code-bg: rgba(15, 23, 42, 0.055);
+  --floating-bg: rgba(255, 255, 255, 0.97);
+  --floating-bg-soft: rgba(255, 255, 255, 0.72);
+  --overlay-bg: rgba(255, 255, 255, 0.97);
+  --overlay-bg-soft: rgba(255, 255, 255, 0.84);
+  --ambient-background:
+    radial-gradient(1100px 760px at 88% -12%, rgba(var(--accent-rgb), 0.14), transparent 62%),
+    radial-gradient(900px 720px at -8% 58%, rgba(124, 58, 237, 0.1), transparent 66%),
+    radial-gradient(860px 680px at 64% 124%, rgba(56, 189, 248, 0.1), transparent 66%),
+    linear-gradient(180deg, #f8fafc 0%, #e9edf5 100%);
+  --orb-opacity: 0.42;
+  --orb-accent-alpha: 0.32;
+  --orb-violet-alpha: 0.22;
+  --orb-blue-alpha: 0.16;
 }
 
 html,
@@ -32,7 +208,7 @@ button:focus-visible,
 input:focus-visible,
 select:focus-visible,
 textarea:focus-visible {
-  outline: 2px solid rgba(251, 90, 116, 0.72);
+  outline: 2px solid rgba(var(--accent-rgb), 0.72);
   outline-offset: 2px;
 }
 
@@ -72,18 +248,14 @@ dialog::backdrop {
   inset: 0;
   overflow: hidden;
   pointer-events: none;
-  background:
-    radial-gradient(1100px 760px at 88% -12%, rgba(251, 90, 116, 0.13), transparent 62%),
-    radial-gradient(900px 720px at -8% 58%, rgba(124, 58, 237, 0.14), transparent 66%),
-    radial-gradient(860px 680px at 64% 124%, rgba(56, 189, 248, 0.09), transparent 66%),
-    linear-gradient(180deg, #090a0e 0%, #06070a 100%);
+  background: var(--ambient-background);
 }
 
 .lsr-studio .orb {
   position: absolute;
   border-radius: 50%;
   filter: blur(100px);
-  opacity: 0.58;
+  opacity: var(--orb-opacity);
 }
 
 .lsr-studio .orb-rose {
@@ -91,7 +263,11 @@ dialog::backdrop {
   height: 420px;
   right: 7%;
   top: -180px;
-  background: radial-gradient(circle, rgba(251, 90, 116, 0.55), rgba(251, 90, 116, 0) 68%);
+  background: radial-gradient(
+    circle,
+    rgba(var(--accent-rgb), var(--orb-accent-alpha)),
+    rgba(var(--accent-rgb), 0) 68%
+  );
 }
 
 .lsr-studio .orb-violet {
@@ -99,7 +275,11 @@ dialog::backdrop {
   height: 480px;
   left: 18%;
   top: 38%;
-  background: radial-gradient(circle, rgba(124, 58, 237, 0.38), rgba(124, 58, 237, 0) 68%);
+  background: radial-gradient(
+    circle,
+    rgba(124, 58, 237, var(--orb-violet-alpha)),
+    rgba(124, 58, 237, 0) 68%
+  );
 }
 
 .lsr-studio .orb-blue {
@@ -107,7 +287,11 @@ dialog::backdrop {
   height: 380px;
   right: 20%;
   bottom: -190px;
-  background: radial-gradient(circle, rgba(56, 189, 248, 0.26), rgba(56, 189, 248, 0) 68%);
+  background: radial-gradient(
+    circle,
+    rgba(56, 189, 248, var(--orb-blue-alpha)),
+    rgba(56, 189, 248, 0) 68%
+  );
 }
 
 .lsr-studio .ambient-grain {
@@ -122,21 +306,19 @@ dialog::backdrop {
   position: relative;
   border: 1px solid var(--line);
   border-radius: var(--radius-xl);
-  background: linear-gradient(155deg, rgba(255, 255, 255, 0.068), rgba(255, 255, 255, 0.026) 42%, rgba(255, 255, 255, 0.018));
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.11),
-    0 24px 60px rgba(0, 0, 0, 0.28);
+  background: var(--glass-panel-bg);
+  box-shadow: var(--glass-panel-shadow);
   backdrop-filter: blur(24px) saturate(130%);
   -webkit-backdrop-filter: blur(24px) saturate(130%);
 }
 
 .lsr-studio .glass-float {
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  background: linear-gradient(160deg, rgba(29, 31, 42, 0.8), rgba(12, 14, 20, 0.74));
+  border: 1px solid rgba(var(--ink-rgb), 0.12);
+  background: var(--glass-float-bg);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.15),
-    0 18px 50px rgba(0, 0, 0, 0.45),
-    0 0 0 1px rgba(0, 0, 0, 0.2);
+    inset 0 1px 0 rgba(var(--ink-rgb), 0.15),
+    0 18px 50px rgba(var(--shadow-rgb), 0.45),
+    0 0 0 1px rgba(var(--shadow-rgb), 0.2);
   backdrop-filter: blur(26px) saturate(140%);
   -webkit-backdrop-filter: blur(26px) saturate(140%);
 }
@@ -157,7 +339,7 @@ dialog::backdrop {
   display: flex;
   flex-direction: column;
   align-items: center;
-  padding: 14px 9px 12px;
+  padding: 14px 4px 12px;
   gap: 18px;
 }
 
@@ -167,11 +349,11 @@ dialog::backdrop {
   border-radius: 15px;
   display: grid;
   place-items: center;
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  background: linear-gradient(145deg, rgba(255, 255, 255, 0.16), rgba(255, 255, 255, 0.04));
+  border: 1px solid rgba(var(--ink-rgb), 0.14);
+  background: linear-gradient(145deg, rgba(var(--ink-rgb), 0.16), rgba(var(--ink-rgb), 0.04));
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.22),
-    0 10px 24px rgba(0, 0, 0, 0.35);
+    inset 0 1px 0 rgba(var(--ink-rgb), 0.22),
+    0 10px 24px rgba(var(--shadow-rgb), 0.35);
 }
 
 .lsr-studio .brand-lens {
@@ -179,10 +361,10 @@ dialog::backdrop {
   width: 20px;
   height: 20px;
   border-radius: 50%;
-  background: radial-gradient(circle at 35% 32%, #fff 0 8%, #ff8fa3 22%, #fb5a74 48%, #be123c 100%);
+  background: radial-gradient(circle at 35% 32%, #fff 0 8%, var(--accent-light) 22%, var(--accent) 48%, var(--accent-deep) 100%);
   box-shadow:
-    0 0 18px rgba(251, 90, 116, 0.65),
-    inset 0 0 0 1px rgba(255, 255, 255, 0.2);
+    0 0 18px rgba(var(--accent-rgb), 0.65),
+    inset 0 0 0 1px rgba(var(--ink-rgb), 0.2);
 }
 
 .lsr-studio .brand-lens::after {
@@ -190,7 +372,7 @@ dialog::backdrop {
   position: absolute;
   inset: -4px;
   border-radius: 50%;
-  border: 1px solid rgba(251, 90, 116, 0.28);
+  border: 1px solid rgba(var(--accent-rgb), 0.28);
 }
 
 .lsr-studio .nav-items {
@@ -203,8 +385,9 @@ dialog::backdrop {
 }
 
 .lsr-studio .nav-item {
-  width: 56px;
+  width: 68px;
   height: 54px;
+  padding: 0 5px;
   border-radius: 16px;
   border: 1px solid transparent;
   display: flex;
@@ -225,17 +408,17 @@ dialog::backdrop {
 
 .lsr-studio .nav-item:hover {
   color: var(--text);
-  background: rgba(255, 255, 255, 0.05);
+  background: rgba(var(--ink-rgb), 0.05);
   transform: translateY(-1px);
 }
 
 .lsr-studio .nav-item.is-active {
-  color: #fff;
-  border-color: rgba(251, 90, 116, 0.25);
-  background: linear-gradient(180deg, rgba(251, 90, 116, 0.24), rgba(251, 90, 116, 0.08));
+  color: var(--text);
+  border-color: rgba(var(--accent-rgb), 0.25);
+  background: linear-gradient(180deg, rgba(var(--accent-rgb), 0.24), rgba(var(--accent-rgb), 0.08));
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.12),
-    0 8px 24px rgba(225, 29, 72, 0.16);
+    inset 0 1px 0 rgba(var(--ink-rgb), 0.12),
+    0 8px 24px rgba(var(--accent-deep-rgb), 0.16);
 }
 
 .lsr-studio .nav-icon {
@@ -252,11 +435,11 @@ dialog::backdrop {
 
 .lsr-studio .rail-chip {
   position: relative;
-  width: 56px;
+  width: 62px;
   height: 52px;
   border-radius: 15px;
-  border: 1px solid rgba(255, 255, 255, 0.075);
-  background: rgba(255, 255, 255, 0.032);
+  border: 1px solid rgba(var(--ink-rgb), 0.075);
+  background: rgba(var(--ink-rgb), 0.032);
   color: var(--muted);
   display: flex;
   flex-direction: column;
@@ -270,7 +453,7 @@ dialog::backdrop {
 
 .lsr-studio .rail-chip:hover {
   color: var(--text);
-  background: rgba(255, 255, 255, 0.06);
+  background: rgba(var(--ink-rgb), 0.06);
 }
 
 .lsr-studio .rail-chip-dot {
@@ -296,7 +479,7 @@ dialog::backdrop {
 
 .lsr-studio .rail-button:hover {
   color: var(--text);
-  background: rgba(255, 255, 255, 0.06);
+  background: rgba(var(--ink-rgb), 0.06);
 }
 
 .lsr-studio .workspace {
@@ -363,8 +546,8 @@ dialog::backdrop {
   height: 28px;
   padding: 0 10px;
   border-radius: 999px;
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  background: rgba(255, 255, 255, 0.035);
+  border: 1px solid rgba(var(--ink-rgb), 0.08);
+  background: rgba(var(--ink-rgb), 0.035);
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -376,7 +559,7 @@ dialog::backdrop {
 .lsr-studio .trust-pill .icon {
   width: 12px;
   height: 12px;
-  color: #cbd0dc;
+  color: var(--muted);
 }
 
 .lsr-studio .version-pill {
@@ -428,12 +611,12 @@ dialog::backdrop {
   height: 6px;
   border-radius: 50%;
   background: var(--rose);
-  box-shadow: 0 0 0 4px rgba(251, 90, 116, 0.12), 0 0 12px rgba(251, 90, 116, 0.7);
+  box-shadow: 0 0 0 4px rgba(var(--accent-rgb), 0.12), 0 0 12px rgba(var(--accent-rgb), 0.7);
 }
 
 .lsr-studio .pulse-dot.is-muted {
-  background: #8f96a8;
-  box-shadow: 0 0 0 4px rgba(255, 255, 255, 0.05);
+  background: var(--subtle);
+  box-shadow: 0 0 0 4px rgba(var(--ink-rgb), 0.05);
 }
 
 .lsr-studio .button {
@@ -465,33 +648,33 @@ dialog::backdrop {
 
 .lsr-studio .button-primary {
   color: #fff;
-  border: 1px solid rgba(255, 255, 255, 0.16);
-  background: linear-gradient(180deg, #ff6b82 0%, #ef3f60 52%, #d92d50 100%);
+  border: 1px solid rgba(var(--ink-rgb), 0.16);
+  background: linear-gradient(180deg, var(--accent-light) 0%, var(--accent) 52%, var(--accent-strong) 100%);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.28),
-    0 10px 24px rgba(225, 29, 72, 0.28);
+    inset 0 1px 0 rgba(var(--ink-rgb), 0.28),
+    0 10px 24px rgba(var(--accent-deep-rgb), 0.28);
 }
 
 .lsr-studio .button-primary:hover {
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.32),
-    0 12px 28px rgba(225, 29, 72, 0.36);
+    inset 0 1px 0 rgba(var(--ink-rgb), 0.32),
+    0 12px 28px rgba(var(--accent-deep-rgb), 0.36);
 }
 
 .lsr-studio .button-primary.button-soft {
-  background: linear-gradient(180deg, rgba(255, 107, 130, 0.92), rgba(225, 29, 72, 0.9));
+  background: linear-gradient(180deg, rgba(255, 107, 130, 0.92), rgba(var(--accent-deep-rgb), 0.9));
 }
 
 .lsr-studio .button-glass {
-  color: #e7e9ef;
-  border: 1px solid rgba(255, 255, 255, 0.09);
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.075), rgba(255, 255, 255, 0.035));
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.11);
+  color: var(--text-soft);
+  border: 1px solid rgba(var(--ink-rgb), 0.09);
+  background: linear-gradient(180deg, rgba(var(--ink-rgb), 0.075), rgba(var(--ink-rgb), 0.035));
+  box-shadow: inset 0 1px 0 rgba(var(--ink-rgb), 0.11);
 }
 
 .lsr-studio .button-glass:hover {
-  border-color: rgba(255, 255, 255, 0.16);
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.1), rgba(255, 255, 255, 0.05));
+  border-color: rgba(var(--ink-rgb), 0.16);
+  background: linear-gradient(180deg, rgba(var(--ink-rgb), 0.1), rgba(var(--ink-rgb), 0.05));
 }
 
 .lsr-studio .button-muted {
@@ -522,12 +705,12 @@ dialog::backdrop {
   height: 19px;
   padding: 0 5px;
   border-radius: 6px;
-  border: 1px solid rgba(255, 255, 255, 0.13);
-  background: rgba(0, 0, 0, 0.18);
+  border: 1px solid rgba(var(--ink-rgb), 0.13);
+  background: rgba(var(--shadow-rgb), 0.18);
   font-family: var(--mono);
   font-size: 11.5px;
   font-weight: 500;
-  color: rgba(255, 255, 255, 0.68);
+  color: rgba(var(--ink-rgb), 0.68);
   display: inline-flex;
   align-items: center;
 }
@@ -536,8 +719,8 @@ dialog::backdrop {
   width: 34px;
   height: 34px;
   border-radius: 12px;
-  border: 1px solid rgba(255, 255, 255, 0.075);
-  background: rgba(255, 255, 255, 0.035);
+  border: 1px solid rgba(var(--ink-rgb), 0.075);
+  background: rgba(var(--ink-rgb), 0.035);
   color: var(--muted);
   display: inline-grid;
   place-items: center;
@@ -550,8 +733,8 @@ dialog::backdrop {
 
 .lsr-studio .icon-button:hover {
   color: var(--text);
-  border-color: rgba(255, 255, 255, 0.13);
-  background: rgba(255, 255, 255, 0.075);
+  border-color: rgba(var(--ink-rgb), 0.13);
+  background: rgba(var(--ink-rgb), 0.075);
   transform: translateY(-1px);
 }
 
@@ -559,7 +742,7 @@ dialog::backdrop {
   display: inline-flex;
   align-items: center;
   gap: 3px;
-  color: #ff8b9d;
+  color: var(--accent-text);
   font-size: 12.5px;
   font-weight: 600;
   white-space: nowrap;
@@ -567,7 +750,7 @@ dialog::backdrop {
 }
 
 .lsr-studio .text-button:hover {
-  color: #ffb1bd;
+  color: var(--accent);
 }
 
 .lsr-studio .text-button .icon {
@@ -593,8 +776,8 @@ dialog::backdrop {
   height: 21px;
   padding: 0 7px;
   border-radius: 7px;
-  border: 1px solid rgba(255, 255, 255, 0.09);
-  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(var(--ink-rgb), 0.09);
+  background: rgba(var(--ink-rgb), 0.05);
   font-family: var(--mono);
   font-size: 11px;
   font-weight: 600;
@@ -605,9 +788,9 @@ dialog::backdrop {
 }
 
 .lsr-studio .glass-chip {
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  background: linear-gradient(160deg, rgba(25, 27, 37, 0.82), rgba(10, 12, 18, 0.7));
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12), 0 12px 32px rgba(0, 0, 0, 0.32);
+  border: 1px solid rgba(var(--ink-rgb), 0.1);
+  background: linear-gradient(160deg, rgba(25, 27, 37, 0.82), var(--overlay-bg-soft));
+  box-shadow: inset 0 1px 0 rgba(var(--ink-rgb), 0.12), 0 12px 32px rgba(var(--shadow-rgb), 0.32);
   backdrop-filter: blur(20px);
   -webkit-backdrop-filter: blur(20px);
 }
@@ -628,7 +811,7 @@ dialog::backdrop {
 .lsr-studio .clip-list::-webkit-scrollbar-thumb,
 .lsr-studio .record-inspector::-webkit-scrollbar-thumb {
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.12);
+  background: rgba(var(--ink-rgb), 0.12);
 }
 
 .lsr-studio .home-grid {
@@ -645,9 +828,9 @@ dialog::backdrop {
   flex-direction: column;
   justify-content: space-between;
   background:
-    radial-gradient(620px 300px at 100% 0%, rgba(251, 90, 116, 0.13), transparent 64%),
+    radial-gradient(620px 300px at 100% 0%, rgba(var(--accent-rgb), 0.13), transparent 64%),
     radial-gradient(480px 340px at 0% 100%, rgba(124, 58, 237, 0.1), transparent 66%),
-    linear-gradient(155deg, rgba(255, 255, 255, 0.075), rgba(255, 255, 255, 0.026) 44%, rgba(255, 255, 255, 0.018));
+    linear-gradient(155deg, rgba(var(--ink-rgb), 0.075), rgba(var(--ink-rgb), 0.026) 44%, rgba(var(--ink-rgb), 0.018));
 }
 
 .lsr-studio .hero-lens {
@@ -660,8 +843,8 @@ dialog::backdrop {
   opacity: 0.6;
   filter: blur(1px);
   background:
-    radial-gradient(circle at 36% 34%, rgba(255, 255, 255, 0.28), rgba(255, 255, 255, 0.03) 40%, transparent 66%),
-    conic-gradient(from 120deg, rgba(251, 90, 116, 0.45), rgba(139, 92, 246, 0.32), rgba(56, 189, 248, 0.22), rgba(251, 90, 116, 0.45));
+    radial-gradient(circle at 36% 34%, rgba(var(--ink-rgb), 0.28), rgba(var(--ink-rgb), 0.03) 40%, transparent 66%),
+    conic-gradient(from 120deg, rgba(var(--accent-rgb), 0.45), rgba(139, 92, 246, 0.32), rgba(56, 189, 248, 0.22), rgba(var(--accent-rgb), 0.45));
   mask-image: radial-gradient(circle, #000 20%, transparent 72%);
   -webkit-mask-image: radial-gradient(circle, #000 20%, transparent 72%);
   pointer-events: none;
@@ -673,7 +856,7 @@ dialog::backdrop {
   right: 0;
   top: 0;
   height: 1px;
-  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.42), transparent);
+  background: linear-gradient(90deg, transparent, rgba(var(--ink-rgb), 0.42), transparent);
   pointer-events: none;
 }
 
@@ -691,7 +874,7 @@ dialog::backdrop {
 }
 
 .lsr-studio .gradient-text {
-  background: linear-gradient(98deg, #ffffff 6%, #ffc0ca 48%, #c9bcff 100%);
+  background: linear-gradient(98deg, var(--text) 6%, var(--accent-text) 48%, var(--violet-text) 100%);
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
@@ -722,9 +905,9 @@ dialog::backdrop {
   gap: 10px;
   padding: 10px 11px;
   border-radius: 17px;
-  border: 1px solid rgba(255, 255, 255, 0.085);
-  background: linear-gradient(160deg, rgba(255, 255, 255, 0.065), rgba(255, 255, 255, 0.025));
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(var(--ink-rgb), 0.085);
+  background: linear-gradient(160deg, rgba(var(--ink-rgb), 0.065), rgba(var(--ink-rgb), 0.025));
+  box-shadow: inset 0 1px 0 rgba(var(--ink-rgb), 0.08);
   text-align: left;
   transition:
     transform 0.2s ease,
@@ -735,21 +918,21 @@ dialog::backdrop {
 
 .lsr-studio .action-tile:hover {
   transform: translateY(-1px);
-  border-color: rgba(255, 255, 255, 0.15);
-  background: linear-gradient(160deg, rgba(255, 255, 255, 0.095), rgba(255, 255, 255, 0.04));
+  border-color: rgba(var(--ink-rgb), 0.15);
+  background: linear-gradient(160deg, rgba(var(--ink-rgb), 0.095), rgba(var(--ink-rgb), 0.04));
 }
 
 .lsr-studio .action-tile.is-primary {
-  border-color: rgba(251, 90, 116, 0.34);
-  background: linear-gradient(140deg, rgba(251, 90, 116, 0.27), rgba(251, 90, 116, 0.08) 65%);
+  border-color: rgba(var(--accent-rgb), 0.34);
+  background: linear-gradient(140deg, rgba(var(--accent-rgb), 0.27), rgba(var(--accent-rgb), 0.08) 65%);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.14),
-    0 12px 32px rgba(225, 29, 72, 0.12);
+    inset 0 1px 0 rgba(var(--ink-rgb), 0.14),
+    0 12px 32px rgba(var(--accent-deep-rgb), 0.12);
 }
 
 .lsr-studio .action-tile.is-primary:hover {
-  border-color: rgba(251, 90, 116, 0.5);
-  background: linear-gradient(140deg, rgba(251, 90, 116, 0.34), rgba(251, 90, 116, 0.11) 65%);
+  border-color: rgba(var(--accent-rgb), 0.5);
+  background: linear-gradient(140deg, rgba(var(--accent-rgb), 0.34), rgba(var(--accent-rgb), 0.11) 65%);
 }
 
 .lsr-studio .action-icon {
@@ -759,16 +942,16 @@ dialog::backdrop {
   display: grid;
   place-items: center;
   flex-shrink: 0;
-  color: #f4f5f8;
-  border: 1px solid rgba(255, 255, 255, 0.09);
-  background: rgba(255, 255, 255, 0.07);
+  color: var(--text);
+  border: 1px solid rgba(var(--ink-rgb), 0.09);
+  background: rgba(var(--ink-rgb), 0.07);
 }
 
 .lsr-studio .action-tile.is-primary .action-icon {
   color: #fff;
-  border-color: rgba(255, 255, 255, 0.2);
-  background: linear-gradient(180deg, #ff6b82, #de2f51);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28), 0 8px 18px rgba(225, 29, 72, 0.25);
+  border-color: rgba(var(--ink-rgb), 0.2);
+  background: linear-gradient(180deg, var(--accent-light), var(--accent-strong));
+  box-shadow: inset 0 1px 0 rgba(var(--ink-rgb), 0.28), 0 8px 18px rgba(var(--accent-deep-rgb), 0.25);
 }
 
 .lsr-studio .action-copy {
@@ -822,8 +1005,8 @@ dialog::backdrop {
 .lsr-studio .featured-clip {
   padding: 10px;
   border-radius: 19px;
-  border: 1px solid rgba(255, 255, 255, 0.07);
-  background: rgba(5, 7, 11, 0.3);
+  border: 1px solid rgba(var(--ink-rgb), 0.07);
+  background: var(--inset-bg);
   display: flex;
   flex-direction: column;
   gap: 9px;
@@ -834,9 +1017,9 @@ dialog::backdrop {
   height: 104px;
   border-radius: 14px;
   overflow: hidden;
-  border: 1px solid rgba(255, 255, 255, 0.085);
+  border: 1px solid rgba(var(--ink-rgb), 0.085);
   background:
-    radial-gradient(260px 150px at 74% 36%, rgba(251, 90, 116, 0.25), transparent 65%),
+    radial-gradient(260px 150px at 74% 36%, rgba(var(--accent-rgb), 0.25), transparent 65%),
     radial-gradient(220px 160px at 28% 74%, rgba(139, 92, 246, 0.22), transparent 68%),
     linear-gradient(145deg, #131622, #080a0f);
   display: block;
@@ -845,7 +1028,7 @@ dialog::backdrop {
 .lsr-studio .poster-glow {
   position: absolute;
   inset: 20% 16% 10%;
-  background: linear-gradient(100deg, rgba(251, 90, 116, 0.22), rgba(56, 189, 248, 0.16));
+  background: linear-gradient(100deg, rgba(var(--accent-rgb), 0.22), rgba(56, 189, 248, 0.16));
   filter: blur(28px);
 }
 
@@ -856,9 +1039,9 @@ dialog::backdrop {
   width: 50%;
   aspect-ratio: 16 / 9;
   border-radius: 8px;
-  border: 1px solid rgba(255, 255, 255, 0.15);
-  background: linear-gradient(145deg, rgba(255, 255, 255, 0.13), rgba(255, 255, 255, 0.04));
-  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.35);
+  border: 1px solid rgba(var(--ink-rgb), 0.15);
+  background: linear-gradient(145deg, rgba(var(--ink-rgb), 0.13), rgba(var(--ink-rgb), 0.04));
+  box-shadow: 0 10px 26px rgba(var(--shadow-rgb), 0.35);
   padding: 8px;
   display: flex;
   flex-direction: column;
@@ -869,15 +1052,15 @@ dialog::backdrop {
   width: 32%;
   height: 4px;
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.38);
+  background: rgba(var(--ink-rgb), 0.38);
 }
 
 .lsr-studio .poster-window-lines {
   flex: 1;
   border-radius: 4px;
   background:
-    linear-gradient(90deg, rgba(255, 255, 255, 0.24) 0 32%, transparent 32% 36%, rgba(255, 255, 255, 0.13) 36% 100%),
-    linear-gradient(180deg, rgba(255, 255, 255, 0.12), rgba(255, 255, 255, 0.04));
+    linear-gradient(90deg, rgba(var(--ink-rgb), 0.24) 0 32%, transparent 32% 36%, rgba(var(--ink-rgb), 0.13) 36% 100%),
+    linear-gradient(180deg, rgba(var(--ink-rgb), 0.12), rgba(var(--ink-rgb), 0.04));
 }
 
 .lsr-studio .poster-phone {
@@ -887,9 +1070,9 @@ dialog::backdrop {
   width: 15%;
   height: 74%;
   border-radius: 11px;
-  border: 1px solid rgba(255, 255, 255, 0.18);
-  background: linear-gradient(160deg, rgba(255, 255, 255, 0.15), rgba(255, 255, 255, 0.05));
-  box-shadow: 0 12px 26px rgba(0, 0, 0, 0.38);
+  border: 1px solid rgba(var(--ink-rgb), 0.18);
+  background: linear-gradient(160deg, rgba(var(--ink-rgb), 0.15), rgba(var(--ink-rgb), 0.05));
+  box-shadow: 0 12px 26px rgba(var(--shadow-rgb), 0.38);
   padding: 6px;
 }
 
@@ -905,9 +1088,9 @@ dialog::backdrop {
   height: 20px;
   padding: 0 7px;
   border-radius: 7px;
-  border: 1px solid rgba(251, 90, 116, 0.28);
-  background: rgba(251, 90, 116, 0.16);
-  color: #ffb0bd;
+  border: 1px solid rgba(var(--accent-rgb), 0.28);
+  background: rgba(var(--accent-rgb), 0.16);
+  color: var(--accent-text);
   font-size: 11px;
   font-weight: 700;
   display: inline-flex;
@@ -926,17 +1109,18 @@ dialog::backdrop {
   border-radius: 50%;
   display: grid;
   place-items: center;
-  color: #fff;
-  border: 1px solid rgba(255, 255, 255, 0.25);
-  background: rgba(12, 14, 20, 0.58);
-  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.4), inset 0 1px 0 rgba(255, 255, 255, 0.2);
+  color: var(--text);
+  border: 1px solid rgba(var(--ink-rgb), 0.25);
+  background: var(--overlay-bg-soft);
+  box-shadow: 0 10px 24px rgba(var(--shadow-rgb), 0.4), inset 0 1px 0 rgba(var(--ink-rgb), 0.2);
   backdrop-filter: blur(12px);
   transition: transform 0.2s ease, background 0.2s ease;
 }
 
 .lsr-studio .featured-poster:hover .poster-play {
   transform: translate(-50%, -50%) scale(1.06);
-  background: rgba(251, 90, 116, 0.72);
+  background: rgba(var(--accent-rgb), 0.72);
+  color: #fff;
 }
 
 .lsr-studio .poster-play .icon {
@@ -977,8 +1161,8 @@ dialog::backdrop {
   height: 7px;
   border-radius: 50%;
   flex-shrink: 0;
-  background: #9aa2b4;
-  box-shadow: 0 0 0 4px rgba(255, 255, 255, 0.05);
+  background: var(--subtle);
+  box-shadow: 0 0 0 4px rgba(var(--ink-rgb), 0.05);
 }
 
 .lsr-studio .clip-actions {
@@ -1010,8 +1194,8 @@ dialog::backdrop {
 }
 
 .lsr-studio .queue-row:hover {
-  background: rgba(255, 255, 255, 0.045);
-  border-color: rgba(255, 255, 255, 0.06);
+  background: rgba(var(--ink-rgb), 0.045);
+  border-color: rgba(var(--ink-rgb), 0.06);
 }
 
 .lsr-studio .queue-thumb {
@@ -1019,7 +1203,7 @@ dialog::backdrop {
   height: 30px;
   border-radius: 9px;
   flex-shrink: 0;
-  border: 1px solid rgba(255, 255, 255, 0.1);
+  border: 1px solid rgba(var(--ink-rgb), 0.1);
 }
 
 .lsr-studio .thumb-violet {
@@ -1030,7 +1214,7 @@ dialog::backdrop {
 
 .lsr-studio .thumb-rose {
   background:
-    radial-gradient(50px 36px at 30% 30%, rgba(251, 90, 116, 0.62), transparent 70%),
+    radial-gradient(50px 36px at 30% 30%, rgba(var(--accent-rgb), 0.62), transparent 70%),
     linear-gradient(145deg, #34202b, #11131d);
 }
 
@@ -1100,13 +1284,13 @@ dialog::backdrop {
   aspect-ratio: 16 / 10;
   border-radius: 13px;
   overflow: hidden;
-  border: 1px solid rgba(255, 255, 255, 0.095);
+  border: 1px solid rgba(var(--ink-rgb), 0.095);
   background: #0d0f15;
-  box-shadow: 0 10px 22px rgba(0, 0, 0, 0.25);
+  box-shadow: 0 10px 22px rgba(var(--shadow-rgb), 0.25);
 }
 
 .lsr-studio .snip-card:hover .snip-thumb {
-  border-color: rgba(251, 90, 116, 0.38);
+  border-color: rgba(var(--accent-rgb), 0.38);
 }
 
 .lsr-studio .snip-info {
@@ -1149,8 +1333,8 @@ dialog::backdrop {
 }
 
 .lsr-studio .saved-row:hover {
-  background: rgba(255, 255, 255, 0.045);
-  border-color: rgba(255, 255, 255, 0.06);
+  background: rgba(var(--ink-rgb), 0.045);
+  border-color: rgba(var(--ink-rgb), 0.06);
 }
 
 .lsr-studio .saved-thumb {
@@ -1160,7 +1344,7 @@ dialog::backdrop {
   border-radius: 9px;
   overflow: hidden;
   flex-shrink: 0;
-  border: 1px solid rgba(255, 255, 255, 0.1);
+  border: 1px solid rgba(var(--ink-rgb), 0.1);
 }
 
 .lsr-studio .saved-copy {
@@ -1200,7 +1384,7 @@ dialog::backdrop {
   background:
     radial-gradient(120% 90% at 80% 10%, rgba(var(--fake-accent-rgb, 251, 90, 116), 0.16), transparent 60%),
     linear-gradient(150deg, #10131c, #090b10);
-  --fake-accent: #fb5a74;
+  --fake-accent: var(--accent);
   --fake-accent-rgb: 251, 90, 116;
 }
 
@@ -1221,18 +1405,18 @@ dialog::backdrop {
 }
 
 .lsr-studio .fake-app[data-fake-app="snip"] {
-  --fake-accent: #fb5a74;
+  --fake-accent: var(--accent);
   --fake-accent-rgb: 251, 90, 116;
   background:
-    radial-gradient(90% 80% at 84% 8%, rgba(251, 90, 116, 0.16), transparent 62%),
+    radial-gradient(90% 80% at 84% 8%, rgba(var(--accent-rgb), 0.16), transparent 62%),
     linear-gradient(155deg, #121522, #0a0c12 70%);
 }
 
 .lsr-studio .fake-app[data-fake-app="library"] {
-  --fake-accent: #fb5a74;
+  --fake-accent: var(--accent);
   --fake-accent-rgb: 251, 90, 116;
   background:
-    radial-gradient(80% 80% at 76% 24%, rgba(251, 90, 116, 0.16), transparent 62%),
+    radial-gradient(80% 80% at 76% 24%, rgba(var(--accent-rgb), 0.16), transparent 62%),
     radial-gradient(70% 70% at 20% 80%, rgba(139, 92, 246, 0.14), transparent 65%),
     linear-gradient(150deg, #111521, #090b10);
 }
@@ -1252,15 +1436,15 @@ dialog::backdrop {
   flex-direction: column;
   align-items: center;
   gap: 7%;
-  background: rgba(0, 0, 0, 0.25);
-  border-right: 1px solid rgba(255, 255, 255, 0.06);
+  background: rgba(var(--shadow-rgb), 0.25);
+  border-right: 1px solid rgba(var(--ink-rgb), 0.06);
 }
 
 .lsr-studio .fake-rail span {
   width: 38%;
   aspect-ratio: 1;
   border-radius: 30%;
-  background: rgba(255, 255, 255, 0.12);
+  background: rgba(var(--ink-rgb), 0.12);
 }
 
 .lsr-studio .fake-rail span:first-child {
@@ -1288,22 +1472,22 @@ dialog::backdrop {
   height: 7px;
   width: 34%;
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.09);
+  background: rgba(var(--ink-rgb), 0.09);
 }
 
 .lsr-studio .fake-avatar {
   width: 13px;
   height: 13px;
   border-radius: 50%;
-  background: linear-gradient(145deg, var(--fake-accent), rgba(255, 255, 255, 0.18));
+  background: linear-gradient(145deg, var(--fake-accent), rgba(var(--ink-rgb), 0.18));
 }
 
 .lsr-studio .fake-hero {
   position: relative;
   padding: 5% 6%;
   border-radius: 10px;
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  background: linear-gradient(135deg, rgba(255, 255, 255, 0.085), rgba(255, 255, 255, 0.025));
+  border: 1px solid rgba(var(--ink-rgb), 0.08);
+  background: linear-gradient(135deg, rgba(var(--ink-rgb), 0.085), rgba(var(--ink-rgb), 0.025));
   display: flex;
   flex-direction: column;
   gap: 5px;
@@ -1321,14 +1505,14 @@ dialog::backdrop {
   width: 46%;
   height: 9px;
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.62);
+  background: rgba(var(--ink-rgb), 0.62);
 }
 
 .lsr-studio .fake-line {
   width: 62%;
   height: 4px;
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.18);
+  background: rgba(var(--ink-rgb), 0.18);
 }
 
 .lsr-studio .fake-line.short {
@@ -1357,8 +1541,8 @@ dialog::backdrop {
 
 .lsr-studio .fake-card {
   border-radius: 9px;
-  border: 1px solid rgba(255, 255, 255, 0.075);
-  background: rgba(255, 255, 255, 0.035);
+  border: 1px solid rgba(var(--ink-rgb), 0.075);
+  background: rgba(var(--ink-rgb), 0.035);
   padding: 7%;
   min-height: 0;
   display: flex;
@@ -1382,7 +1566,7 @@ dialog::backdrop {
 }
 
 .lsr-studio .fake-chart i:nth-child(2n) {
-  background: rgba(255, 255, 255, 0.15);
+  background: rgba(var(--ink-rgb), 0.15);
 }
 
 .lsr-studio .fake-lines {
@@ -1394,7 +1578,7 @@ dialog::backdrop {
 .lsr-studio .fake-lines span {
   height: 4px;
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.13);
+  background: rgba(var(--ink-rgb), 0.13);
 }
 
 .lsr-studio .fake-lines span:nth-child(1) {
@@ -1414,7 +1598,7 @@ dialog::backdrop {
   aspect-ratio: 1;
   margin: auto;
   border-radius: 50%;
-  border: 6px solid rgba(255, 255, 255, 0.09);
+  border: 6px solid rgba(var(--ink-rgb), 0.09);
   border-top-color: var(--fake-accent);
   border-right-color: rgba(var(--fake-accent-rgb), 0.45);
 }
@@ -1446,7 +1630,7 @@ dialog::backdrop {
   width: 1px;
   height: 20px;
   margin: 0 2px;
-  background: rgba(255, 255, 255, 0.1);
+  background: rgba(var(--ink-rgb), 0.1);
 }
 
 .lsr-studio .snip-stage {
@@ -1455,9 +1639,9 @@ dialog::backdrop {
   min-height: 0;
   overflow: hidden;
   background:
-    radial-gradient(60% 55% at 78% 20%, rgba(251, 90, 116, 0.11), transparent 68%),
+    radial-gradient(60% 55% at 78% 20%, rgba(var(--accent-rgb), 0.11), transparent 68%),
     radial-gradient(58% 58% at 16% 76%, rgba(124, 58, 237, 0.12), transparent 68%),
-    linear-gradient(155deg, rgba(255, 255, 255, 0.052), rgba(255, 255, 255, 0.018) 46%, rgba(255, 255, 255, 0.012));
+    linear-gradient(155deg, rgba(var(--ink-rgb), 0.052), rgba(var(--ink-rgb), 0.018) 46%, rgba(var(--ink-rgb), 0.012));
 }
 
 .lsr-studio .stage-ambient {
@@ -1472,7 +1656,7 @@ dialog::backdrop {
   height: 340px;
   right: 8%;
   top: 12%;
-  background: rgba(251, 90, 116, 0.16);
+  background: rgba(var(--accent-rgb), 0.16);
 }
 
 .lsr-studio .stage-ambient-violet {
@@ -1510,9 +1694,9 @@ dialog::backdrop {
   border-radius: 10px;
   display: grid;
   place-items: center;
-  color: #ffc0ca;
-  background: rgba(251, 90, 116, 0.15);
-  border: 1px solid rgba(251, 90, 116, 0.22);
+  color: var(--accent-text);
+  background: rgba(var(--accent-rgb), 0.15);
+  border: 1px solid rgba(var(--accent-rgb), 0.22);
 }
 
 .lsr-studio .document-copy {
@@ -1540,7 +1724,7 @@ dialog::backdrop {
 
 .lsr-studio .stage-top-actions .icon-button,
 .lsr-studio .record-header .icon-button {
-  background: rgba(12, 14, 20, 0.55);
+  background: var(--overlay-bg-soft);
   backdrop-filter: blur(14px);
 }
 
@@ -1560,11 +1744,11 @@ dialog::backdrop {
   max-height: 100%;
   border-radius: 16px;
   overflow: hidden;
-  border: 1px solid rgba(255, 255, 255, 0.14);
+  border: 1px solid rgba(var(--ink-rgb), 0.14);
   box-shadow:
-    0 36px 90px rgba(0, 0, 0, 0.56),
-    0 0 0 1px rgba(0, 0, 0, 0.4),
-    0 0 80px rgba(251, 90, 116, 0.08);
+    0 36px 90px rgba(var(--shadow-rgb), 0.56),
+    0 0 0 1px rgba(var(--shadow-rgb), 0.4),
+    0 0 80px rgba(var(--accent-rgb), 0.08);
   background: #0b0d13;
 }
 
@@ -1574,7 +1758,7 @@ dialog::backdrop {
   width: 100%;
   height: 100%;
   pointer-events: none;
-  filter: drop-shadow(0 2px 5px rgba(0, 0, 0, 0.38));
+  filter: drop-shadow(0 2px 5px rgba(var(--shadow-rgb), 0.38));
 }
 
 .lsr-studio .shot-step {
@@ -1586,13 +1770,13 @@ dialog::backdrop {
   transform: translate(-50%, -50%);
   border-radius: 50%;
   border: 2px solid #0b0d13;
-  background: linear-gradient(180deg, #ff6b82, #e11d48);
+  background: linear-gradient(180deg, var(--accent-light), var(--accent-deep));
   color: #fff;
   font-size: 12.5px;
   font-weight: 700;
   display: grid;
   place-items: center;
-  box-shadow: 0 6px 14px rgba(0, 0, 0, 0.4);
+  box-shadow: 0 6px 14px rgba(var(--shadow-rgb), 0.4);
 }
 
 .lsr-studio .shot-selection {
@@ -1601,9 +1785,9 @@ dialog::backdrop {
   top: 38%;
   width: 12%;
   height: 10%;
-  border: 1.5px solid rgba(251, 90, 116, 0.95);
+  border: 1.5px solid rgba(var(--accent-rgb), 0.95);
   border-radius: 4px;
-  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.25), 0 0 18px rgba(251, 90, 116, 0.26);
+  box-shadow: 0 0 0 1px rgba(var(--shadow-rgb), 0.25), 0 0 18px rgba(var(--accent-rgb), 0.26);
 }
 
 .lsr-studio .shot-selection i {
@@ -1613,7 +1797,7 @@ dialog::backdrop {
   border-radius: 2px;
   border: 1.5px solid #fff;
   background: var(--rose);
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.45);
+  box-shadow: 0 1px 3px rgba(var(--shadow-rgb), 0.45);
 }
 
 .lsr-studio .shot-selection i:nth-child(1) {
@@ -1644,15 +1828,15 @@ dialog::backdrop {
   height: 19px;
   padding: 0 7px;
   border-radius: 6px;
-  background: rgba(12, 14, 20, 0.9);
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  color: #ffc0ca;
+  background: var(--overlay-bg);
+  border: 1px solid rgba(var(--ink-rgb), 0.14);
+  color: var(--accent-text);
   font-size: 11px;
   font-weight: 600;
   white-space: nowrap;
   display: inline-flex;
   align-items: center;
-  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.3);
+  box-shadow: 0 6px 16px rgba(var(--shadow-rgb), 0.3);
 }
 
 .lsr-studio .snip-dock {
@@ -1673,7 +1857,7 @@ dialog::backdrop {
   width: 36px;
   height: 36px;
   border-radius: 12px;
-  color: #a5abba;
+  color: var(--muted);
   display: grid;
   place-items: center;
   transition:
@@ -1684,17 +1868,17 @@ dialog::backdrop {
 }
 
 .lsr-studio .tool-button:hover {
-  color: #fff;
-  background: rgba(255, 255, 255, 0.075);
+  color: var(--text);
+  background: rgba(var(--ink-rgb), 0.075);
   transform: translateY(-1px);
 }
 
 .lsr-studio .tool-button.is-active {
   color: #fff;
-  background: linear-gradient(180deg, #ff6b82, #de2f51);
+  background: linear-gradient(180deg, var(--accent-light), var(--accent-strong));
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.26),
-    0 8px 18px rgba(225, 29, 72, 0.28);
+    inset 0 1px 0 rgba(var(--ink-rgb), 0.26),
+    0 8px 18px rgba(var(--accent-deep-rgb), 0.28);
 }
 
 .lsr-studio .tool-button::after {
@@ -1705,15 +1889,15 @@ dialog::backdrop {
   transform: translateX(-50%) translateY(4px);
   padding: 5px 8px;
   border-radius: 8px;
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  background: rgba(10, 12, 18, 0.94);
-  color: #f4f5f8;
+  border: 1px solid rgba(var(--ink-rgb), 0.12);
+  background: var(--floating-bg);
+  color: var(--text);
   font-size: 12px;
   font-weight: 600;
   white-space: nowrap;
   opacity: 0;
   pointer-events: none;
-  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.38);
+  box-shadow: 0 8px 20px rgba(var(--shadow-rgb), 0.38);
   transition: opacity 0.16s ease, transform 0.16s ease;
 }
 
@@ -1726,7 +1910,7 @@ dialog::backdrop {
   width: 1px;
   height: 20px;
   margin: 0 4px;
-  background: rgba(255, 255, 255, 0.12);
+  background: rgba(var(--ink-rgb), 0.12);
 }
 
 .lsr-studio .snip-context {
@@ -1749,7 +1933,7 @@ dialog::backdrop {
   align-items: center;
   gap: 6px;
   font-size: 12.5px;
-  color: #ffc0ca;
+  color: var(--accent-text);
 }
 
 .lsr-studio .context-tool .icon {
@@ -1764,7 +1948,7 @@ dialog::backdrop {
 .lsr-studio .context-divider {
   width: 1px;
   height: 18px;
-  background: rgba(255, 255, 255, 0.11);
+  background: rgba(var(--ink-rgb), 0.11);
 }
 
 .lsr-studio .swatch-row {
@@ -1778,8 +1962,8 @@ dialog::backdrop {
   height: 16px;
   border-radius: 50%;
   background: var(--swatch);
-  border: 1.5px solid rgba(255, 255, 255, 0.22);
-  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.3);
+  border: 1.5px solid rgba(var(--ink-rgb), 0.22);
+  box-shadow: 0 2px 4px rgba(var(--shadow-rgb), 0.3);
   transition: transform 0.16s ease, box-shadow 0.16s ease;
 }
 
@@ -1803,7 +1987,7 @@ dialog::backdrop {
   height: 4px;
   border-radius: 999px;
   background:
-    linear-gradient(90deg, var(--rose) 0 34%, rgba(255, 255, 255, 0.16) 34% 100%);
+    linear-gradient(90deg, var(--rose) 0 34%, rgba(var(--ink-rgb), 0.16) 34% 100%);
   position: relative;
 }
 
@@ -1817,7 +2001,7 @@ dialog::backdrop {
   border-radius: 50%;
   transform: translate(-50%, -50%);
   background: #fff;
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.4);
+  box-shadow: 0 2px 6px rgba(var(--shadow-rgb), 0.4);
 }
 
 .lsr-studio .stroke-value {
@@ -1879,16 +2063,16 @@ dialog::backdrop {
   border-radius: 8px;
   display: grid;
   place-items: center;
-  color: #e7e9ef;
-  background: rgba(255, 255, 255, 0.06);
-  border: 1px solid rgba(255, 255, 255, 0.1);
+  color: var(--text-soft);
+  background: rgba(var(--ink-rgb), 0.06);
+  border: 1px solid rgba(var(--ink-rgb), 0.1);
   transition: background 0.16s ease, border-color 0.16s ease, color 0.16s ease;
 }
 
 .lsr-studio .lsr-recent-nav:hover {
-  color: #fff;
-  background: rgba(255, 255, 255, 0.12);
-  border-color: rgba(255, 255, 255, 0.18);
+  color: var(--text);
+  background: rgba(var(--ink-rgb), 0.12);
+  border-color: rgba(var(--ink-rgb), 0.18);
 }
 
 .lsr-studio .recent-mini {
@@ -1897,7 +2081,7 @@ dialog::backdrop {
   height: 28px;
   border-radius: 8px;
   overflow: hidden;
-  border: 1px solid rgba(255, 255, 255, 0.1);
+  border: 1px solid rgba(var(--ink-rgb), 0.1);
   transition: transform 0.18s ease, border-color 0.18s ease;
 }
 
@@ -1906,8 +2090,8 @@ dialog::backdrop {
 }
 
 .lsr-studio .recent-mini.is-active {
-  border-color: rgba(251, 90, 116, 0.7);
-  box-shadow: 0 0 0 1px rgba(251, 90, 116, 0.3);
+  border-color: rgba(var(--accent-rgb), 0.7);
+  box-shadow: 0 0 0 1px rgba(var(--accent-rgb), 0.3);
 }
 
 .lsr-studio .zoom-pill {
@@ -1921,7 +2105,7 @@ dialog::backdrop {
   display: flex;
   align-items: center;
   gap: 4px;
-  color: #d5d9e3;
+  color: var(--text);
   font-family: var(--mono);
   font-size: 12px;
 }
@@ -1941,8 +2125,8 @@ dialog::backdrop {
 }
 
 .lsr-studio .zoom-pill button:hover {
-  color: #fff;
-  background: rgba(255, 255, 255, 0.08);
+  color: var(--text);
+  background: rgba(var(--ink-rgb), 0.08);
 }
 
 .lsr-studio .zoom-pill .icon {
@@ -1954,7 +2138,7 @@ dialog::backdrop {
   width: 1px;
   height: 16px;
   margin: 0 2px;
-  background: rgba(255, 255, 255, 0.11);
+  background: rgba(var(--ink-rgb), 0.11);
 }
 
 .lsr-studio .zoom-fit {
@@ -1982,9 +2166,9 @@ dialog::backdrop {
   flex-direction: column;
   gap: 12px;
   background:
-    radial-gradient(70% 60% at 62% 40%, rgba(251, 90, 116, 0.08), transparent 68%),
+    radial-gradient(70% 60% at 62% 40%, rgba(var(--accent-rgb), 0.08), transparent 68%),
     radial-gradient(60% 60% at 18% 82%, rgba(124, 58, 237, 0.12), transparent 68%),
-    linear-gradient(155deg, rgba(255, 255, 255, 0.06), rgba(255, 255, 255, 0.02) 45%, rgba(255, 255, 255, 0.014));
+    linear-gradient(155deg, rgba(var(--ink-rgb), 0.06), rgba(var(--ink-rgb), 0.02) 45%, rgba(var(--ink-rgb), 0.014));
 }
 
 .lsr-studio .record-header {
@@ -2009,9 +2193,9 @@ dialog::backdrop {
   gap: 2px;
   padding: 3px;
   border-radius: 12px;
-  border: 1px solid rgba(255, 255, 255, 0.085);
-  background: rgba(7, 9, 14, 0.42);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(var(--ink-rgb), 0.085);
+  background: var(--field-bg);
+  box-shadow: inset 0 1px 0 rgba(var(--ink-rgb), 0.05);
 }
 
 .lsr-studio .segmented button {
@@ -2030,9 +2214,9 @@ dialog::backdrop {
 }
 
 .lsr-studio .segmented button.is-active {
-  color: #fff;
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.16), rgba(255, 255, 255, 0.075));
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18), 0 4px 12px rgba(0, 0, 0, 0.22);
+  color: var(--text);
+  background: linear-gradient(180deg, rgba(var(--ink-rgb), 0.16), rgba(var(--ink-rgb), 0.075));
+  box-shadow: inset 0 1px 0 rgba(var(--ink-rgb), 0.18), 0 4px 12px rgba(var(--shadow-rgb), 0.22);
 }
 
 .lsr-studio .segmented-small button {
@@ -2059,12 +2243,12 @@ dialog::backdrop {
   aspect-ratio: 16 / 9;
   padding: 7px;
   border-radius: 18px;
-  border: 1px solid rgba(255, 255, 255, 0.16);
-  background: linear-gradient(160deg, rgba(255, 255, 255, 0.14), rgba(255, 255, 255, 0.035));
+  border: 1px solid rgba(var(--ink-rgb), 0.16);
+  background: linear-gradient(160deg, rgba(var(--ink-rgb), 0.14), rgba(var(--ink-rgb), 0.035));
   box-shadow:
-    0 34px 80px rgba(0, 0, 0, 0.52),
-    0 0 0 1px rgba(0, 0, 0, 0.36),
-    0 0 70px rgba(251, 90, 116, 0.08);
+    0 34px 80px rgba(var(--shadow-rgb), 0.52),
+    0 0 0 1px rgba(var(--shadow-rgb), 0.36),
+    0 0 70px rgba(var(--accent-rgb), 0.08);
   transition: max-width 0.34s cubic-bezier(0.22, 0.8, 0.28, 1), aspect-ratio 0.34s ease;
 }
 
@@ -2081,7 +2265,7 @@ dialog::backdrop {
   position: absolute;
   inset: 0;
   pointer-events: none;
-  box-shadow: inset 0 0 60px rgba(0, 0, 0, 0.36);
+  box-shadow: inset 0 0 60px rgba(var(--shadow-rgb), 0.36);
   border-radius: inherit;
 }
 
@@ -2089,7 +2273,7 @@ dialog::backdrop {
   position: absolute;
   width: 16px;
   height: 16px;
-  border-color: rgba(255, 255, 255, 0.72);
+  border-color: rgba(var(--ink-rgb), 0.72);
   border-style: solid;
   opacity: 0.75;
   pointer-events: none;
@@ -2128,16 +2312,16 @@ dialog::backdrop {
   height: 21px;
   padding: 0 8px;
   border-radius: 8px;
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  background: rgba(10, 12, 18, 0.74);
+  border: 1px solid rgba(var(--ink-rgb), 0.12);
+  background: var(--overlay-bg);
   backdrop-filter: blur(10px);
-  color: #d9dde6;
+  color: var(--text);
   font-size: 11px;
   font-weight: 600;
   display: inline-flex;
   align-items: center;
   white-space: nowrap;
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.25);
+  box-shadow: 0 4px 12px rgba(var(--shadow-rgb), 0.25);
 }
 
 .lsr-studio .frame-label-top {
@@ -2150,7 +2334,7 @@ dialog::backdrop {
   bottom: 14px;
   font-family: var(--mono);
   font-weight: 500;
-  color: #aeb5c5;
+  color: var(--muted);
 }
 
 .lsr-studio .frame-portrait-guide {
@@ -2160,7 +2344,7 @@ dialog::backdrop {
   bottom: 7px;
   width: 34%;
   transform: translateX(-50%) scaleX(0.86);
-  border: 1.5px dashed rgba(251, 90, 116, 0.9);
+  border: 1.5px dashed rgba(var(--accent-rgb), 0.9);
   border-radius: 11px;
   opacity: 0;
   pointer-events: none;
@@ -2176,7 +2360,7 @@ dialog::backdrop {
   height: 19px;
   padding: 0 6px;
   border-radius: 6px;
-  background: rgba(251, 90, 116, 0.9);
+  background: rgba(var(--accent-rgb), 0.9);
   color: #fff;
   font-size: 11px;
   font-weight: 700;
@@ -2209,9 +2393,9 @@ dialog::backdrop {
 
 .lsr-studio .record-preview[data-framing="custom"] .record-frame-wrap {
   box-shadow:
-    0 34px 80px rgba(0, 0, 0, 0.52),
-    0 0 0 1px rgba(251, 90, 116, 0.55),
-    0 0 70px rgba(251, 90, 116, 0.12);
+    0 34px 80px rgba(var(--shadow-rgb), 0.52),
+    0 0 0 1px rgba(var(--accent-rgb), 0.55),
+    0 0 70px rgba(var(--accent-rgb), 0.12);
 }
 
 .lsr-studio .record-controls {
@@ -2244,9 +2428,9 @@ dialog::backdrop {
   flex-shrink: 0;
   display: grid;
   place-items: center;
-  color: #ffc0ca;
-  border: 1px solid rgba(251, 90, 116, 0.24);
-  background: rgba(251, 90, 116, 0.13);
+  color: var(--accent-text);
+  border: 1px solid rgba(var(--accent-rgb), 0.24);
+  background: rgba(var(--accent-rgb), 0.13);
 }
 
 .lsr-studio .audio-monitor-copy {
@@ -2267,7 +2451,7 @@ dialog::backdrop {
 }
 
 .lsr-studio .audio-labels .mono {
-  color: #b8bfce;
+  color: var(--muted);
   font-size: 11px;
 }
 
@@ -2282,15 +2466,15 @@ dialog::backdrop {
   flex: 1;
   height: 100%;
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.1);
+  background: rgba(var(--ink-rgb), 0.1);
 }
 
 .lsr-studio .level-meter i.is-lit {
-  background: rgba(255, 255, 255, 0.82);
+  background: rgba(var(--ink-rgb), 0.82);
 }
 
 .lsr-studio .level-meter i.is-warm {
-  background: #fb8fa0;
+  background: var(--accent-light);
 }
 
 .lsr-studio .level-meter i.is-hot {
@@ -2307,25 +2491,25 @@ dialog::backdrop {
   color: #fff;
   font-size: 13.5px;
   font-weight: 650;
-  border: 1px solid rgba(255, 255, 255, 0.18);
-  background: linear-gradient(180deg, #ff6b82 0%, #ef3f60 52%, #d92d50 100%);
+  border: 1px solid rgba(var(--ink-rgb), 0.18);
+  background: linear-gradient(180deg, var(--accent-light) 0%, var(--accent) 52%, var(--accent-strong) 100%);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.3),
-    0 12px 26px rgba(225, 29, 72, 0.32);
+    inset 0 1px 0 rgba(var(--ink-rgb), 0.3),
+    0 12px 26px rgba(var(--accent-deep-rgb), 0.32);
   transition: transform 0.18s ease, box-shadow 0.18s ease;
 }
 
 .lsr-studio .record-button:hover {
   transform: translateY(-1px);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.34),
-    0 14px 30px rgba(225, 29, 72, 0.4);
+    inset 0 1px 0 rgba(var(--ink-rgb), 0.34),
+    0 14px 30px rgba(var(--accent-deep-rgb), 0.4);
 }
 
 .lsr-studio .record-button.is-recording {
   background: linear-gradient(180deg, #2b2f3d, #171a23);
-  border-color: rgba(251, 90, 116, 0.4);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.1), 0 12px 26px rgba(0, 0, 0, 0.35);
+  border-color: rgba(var(--accent-rgb), 0.4);
+  box-shadow: inset 0 1px 0 rgba(var(--ink-rgb), 0.1), 0 12px 26px rgba(var(--shadow-rgb), 0.35);
 }
 
 .lsr-studio .record-dot {
@@ -2333,19 +2517,19 @@ dialog::backdrop {
   height: 9px;
   border-radius: 50%;
   background: #fff;
-  box-shadow: 0 0 0 4px rgba(255, 255, 255, 0.18);
+  box-shadow: 0 0 0 4px rgba(var(--ink-rgb), 0.18);
 }
 
 .lsr-studio .record-button.is-recording .record-dot {
   background: var(--rose);
   border-radius: 2px;
-  box-shadow: 0 0 0 4px rgba(251, 90, 116, 0.16), 0 0 14px rgba(251, 90, 116, 0.7);
+  box-shadow: 0 0 0 4px rgba(var(--accent-rgb), 0.16), 0 0 14px rgba(var(--accent-rgb), 0.7);
 }
 
 .lsr-studio .record-button kbd {
-  border-color: rgba(255, 255, 255, 0.16);
-  background: rgba(0, 0, 0, 0.16);
-  color: rgba(255, 255, 255, 0.72);
+  border-color: rgba(var(--ink-rgb), 0.16);
+  background: rgba(var(--shadow-rgb), 0.16);
+  color: rgba(var(--ink-rgb), 0.72);
 }
 
 .lsr-studio .record-mini-actions {
@@ -2359,7 +2543,7 @@ dialog::backdrop {
   width: 30px;
   height: 30px;
   border-radius: 10px;
-  background: rgba(255, 255, 255, 0.04);
+  background: rgba(var(--ink-rgb), 0.04);
 }
 
 .lsr-studio .countdown-glyph {
@@ -2380,7 +2564,7 @@ dialog::backdrop {
 .lsr-studio .inspector-card {
   padding: 15px 16px;
   border-radius: 21px;
-  background: linear-gradient(155deg, rgba(255, 255, 255, 0.064), rgba(255, 255, 255, 0.024) 45%, rgba(255, 255, 255, 0.016));
+  background: linear-gradient(155deg, rgba(var(--ink-rgb), 0.064), rgba(var(--ink-rgb), 0.024) 45%, rgba(var(--ink-rgb), 0.016));
 }
 
 .lsr-studio .inspector-head {
@@ -2415,15 +2599,15 @@ dialog::backdrop {
   height: 34px;
   padding: 0 10px;
   border-radius: 11px;
-  border: 1px solid rgba(255, 255, 255, 0.085);
-  background: rgba(6, 8, 13, 0.4);
+  border: 1px solid rgba(var(--ink-rgb), 0.085);
+  background: var(--field-bg);
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
   font-size: 12.5px;
   font-weight: 550;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
+  box-shadow: inset 0 1px 0 rgba(var(--ink-rgb), 0.04);
 }
 
 .lsr-studio .select-shell .icon {
@@ -2444,9 +2628,9 @@ dialog::backdrop {
   height: 22px;
   padding: 0 8px;
   border-radius: 8px;
-  border: 1px solid rgba(255, 255, 255, 0.075);
-  background: rgba(255, 255, 255, 0.04);
-  color: #aab1c1;
+  border: 1px solid rgba(var(--ink-rgb), 0.075);
+  background: rgba(var(--ink-rgb), 0.04);
+  color: var(--muted);
   font-family: var(--mono);
   font-size: 11px;
   font-weight: 550;
@@ -2457,7 +2641,7 @@ dialog::backdrop {
 .lsr-studio .region-row {
   margin-top: 11px;
   padding-top: 11px;
-  border-top: 1px solid rgba(255, 255, 255, 0.07);
+  border-top: 1px solid rgba(var(--ink-rgb), 0.07);
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -2488,7 +2672,7 @@ dialog::backdrop {
 }
 
 .lsr-studio .toggle-row + .toggle-row {
-  border-top: 1px solid rgba(255, 255, 255, 0.065);
+  border-top: 1px solid rgba(var(--ink-rgb), 0.065);
 }
 
 .lsr-studio .row-icon {
@@ -2498,24 +2682,24 @@ dialog::backdrop {
   flex-shrink: 0;
   display: grid;
   place-items: center;
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  background: rgba(255, 255, 255, 0.045);
+  border: 1px solid rgba(var(--ink-rgb), 0.08);
+  background: rgba(var(--ink-rgb), 0.045);
 }
 
 .lsr-studio .row-icon.is-rose {
-  color: #ffc0ca;
-  border-color: rgba(251, 90, 116, 0.22);
-  background: rgba(251, 90, 116, 0.12);
+  color: var(--accent-text);
+  border-color: rgba(var(--accent-rgb), 0.22);
+  background: rgba(var(--accent-rgb), 0.12);
 }
 
 .lsr-studio .row-icon.is-sky {
-  color: #bae6fd;
+  color: var(--info-text);
   border-color: rgba(56, 189, 248, 0.2);
   background: rgba(56, 189, 248, 0.1);
 }
 
 .lsr-studio .row-icon.is-violet {
-  color: #d8ccff;
+  color: var(--violet-text);
   border-color: rgba(167, 139, 250, 0.2);
   background: rgba(167, 139, 250, 0.11);
 }
@@ -2543,8 +2727,8 @@ dialog::backdrop {
   width: 34px;
   height: 20px;
   border-radius: 999px;
-  border: 1px solid rgba(255, 255, 255, 0.11);
-  background: rgba(255, 255, 255, 0.09);
+  border: 1px solid rgba(var(--ink-rgb), 0.11);
+  background: rgba(var(--ink-rgb), 0.09);
   padding: 2px;
   flex-shrink: 0;
   transition: background 0.2s ease, border-color 0.2s ease;
@@ -2556,13 +2740,13 @@ dialog::backdrop {
   height: 14px;
   border-radius: 50%;
   background: #eef0f4;
-  box-shadow: 0 2px 5px rgba(0, 0, 0, 0.35);
+  box-shadow: 0 2px 5px rgba(var(--shadow-rgb), 0.35);
   transition: transform 0.2s cubic-bezier(0.22, 0.8, 0.28, 1);
 }
 
 .lsr-studio .toggle.is-on {
-  border-color: rgba(251, 90, 116, 0.4);
-  background: linear-gradient(180deg, #ff6b82, #e33a59);
+  border-color: rgba(var(--accent-rgb), 0.4);
+  background: linear-gradient(180deg, var(--accent-light), var(--accent-strong));
 }
 
 .lsr-studio .toggle.is-on span {
@@ -2593,7 +2777,7 @@ dialog::backdrop {
 .lsr-studio .estimate-row {
   margin-top: 12px;
   padding-top: 10px;
-  border-top: 1px solid rgba(255, 255, 255, 0.07);
+  border-top: 1px solid rgba(var(--ink-rgb), 0.07);
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -2604,7 +2788,7 @@ dialog::backdrop {
 
 .lsr-studio .estimate-row .mono {
   font-size: 11px;
-  color: #aab1c1;
+  color: var(--muted);
 }
 
 .lsr-studio .library-view {
@@ -2684,19 +2868,19 @@ dialog::backdrop {
   height: 34px;
   padding: 0 10px;
   border-radius: 11px;
-  border: 1px solid rgba(255, 255, 255, 0.075);
-  background: rgba(6, 8, 13, 0.38);
+  border: 1px solid rgba(var(--ink-rgb), 0.075);
+  background: var(--field-bg);
   display: flex;
   align-items: center;
   gap: 7px;
   color: var(--subtle);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.035);
+  box-shadow: inset 0 1px 0 rgba(var(--ink-rgb), 0.035);
   transition: border-color 0.18s ease, background 0.18s ease;
 }
 
 .lsr-studio .search-field:focus-within {
-  border-color: rgba(251, 90, 116, 0.38);
-  background: rgba(6, 8, 13, 0.52);
+  border-color: rgba(var(--accent-rgb), 0.38);
+  background: var(--field-bg-strong);
 }
 
 .lsr-studio .search-field .icon {
@@ -2737,7 +2921,7 @@ dialog::backdrop {
   padding: 7px;
   border-radius: 15px;
   border: 1px solid transparent;
-  background: rgba(255, 255, 255, 0.032);
+  background: rgba(var(--ink-rgb), 0.032);
   display: flex;
   align-items: center;
   gap: 9px;
@@ -2750,14 +2934,14 @@ dialog::backdrop {
 }
 
 .lsr-studio .clip-card:hover {
-  background: rgba(255, 255, 255, 0.058);
+  background: rgba(var(--ink-rgb), 0.058);
   transform: translateY(-1px);
 }
 
 .lsr-studio .clip-card.is-selected {
-  border-color: rgba(251, 90, 116, 0.44);
-  background: linear-gradient(145deg, rgba(251, 90, 116, 0.2), rgba(251, 90, 116, 0.06) 68%);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 8px 20px rgba(225, 29, 72, 0.1);
+  border-color: rgba(var(--accent-rgb), 0.44);
+  background: linear-gradient(145deg, rgba(var(--accent-rgb), 0.2), rgba(var(--accent-rgb), 0.06) 68%);
+  box-shadow: inset 0 1px 0 rgba(var(--ink-rgb), 0.08), 0 8px 20px rgba(var(--accent-deep-rgb), 0.1);
 }
 
 .lsr-studio .clip-thumb {
@@ -2767,7 +2951,7 @@ dialog::backdrop {
   border-radius: 10px;
   overflow: hidden;
   flex-shrink: 0;
-  border: 1px solid rgba(255, 255, 255, 0.1);
+  border: 1px solid rgba(var(--ink-rgb), 0.1);
   background: #0b0d13;
 }
 
@@ -2802,28 +2986,28 @@ dialog::backdrop {
 }
 
 .lsr-studio .clip-kind.kind-dual {
-  color: #ffb1be;
-  border: 1px solid rgba(251, 90, 116, 0.26);
-  background: rgba(251, 90, 116, 0.14);
+  color: var(--accent-text);
+  border: 1px solid rgba(var(--accent-rgb), 0.26);
+  background: rgba(var(--accent-rgb), 0.14);
 }
 
 .lsr-studio .clip-kind.kind-portrait {
-  color: #f0d7ff;
+  color: var(--violet-text);
   border: 1px solid rgba(192, 132, 252, 0.26);
   background: rgba(168, 85, 247, 0.14);
 }
 
 .lsr-studio .clip-kind.kind-region {
-  color: #bae6fd;
+  color: var(--info-text);
   border: 1px solid rgba(56, 189, 248, 0.24);
   background: rgba(56, 189, 248, 0.12);
 }
 
 .lsr-studio .clip-kind.kind-landscape,
 .lsr-studio .clip-kind.kind-video {
-  color: #cbd1dd;
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  background: rgba(255, 255, 255, 0.05);
+  color: var(--text-soft);
+  border: 1px solid rgba(var(--ink-rgb), 0.1);
+  background: rgba(var(--ink-rgb), 0.05);
 }
 
 .lsr-studio .clip-size {
@@ -2836,7 +3020,7 @@ dialog::backdrop {
 .lsr-studio .clip-name {
   font-family: var(--mono);
   font-size: 11.5px;
-  color: #d7dbe5;
+  color: var(--text);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -2885,7 +3069,7 @@ dialog::backdrop {
   height: 96px;
   border-radius: 0 15px 15px 0;
   border-left: 0;
-  color: #d9dde7;
+  color: var(--text);
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -2909,7 +3093,7 @@ dialog::backdrop {
 }
 
 .lsr-studio .drawer-reopen:hover {
-  background: linear-gradient(160deg, rgba(40, 43, 58, 0.92), rgba(16, 18, 26, 0.86));
+  background: var(--floating-bg);
 }
 
 .lsr-studio .library-layout.is-drawer-collapsed .drawer-reopen {
@@ -2931,8 +3115,8 @@ dialog::backdrop {
 .lsr-studio .preview-header {
   flex-shrink: 0;
   padding: 13px 16px;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.07);
-  background: rgba(255, 255, 255, 0.018);
+  border-bottom: 1px solid rgba(var(--ink-rgb), 0.07);
+  background: rgba(var(--ink-rgb), 0.018);
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -2953,10 +3137,10 @@ dialog::backdrop {
   flex-shrink: 0;
   display: grid;
   place-items: center;
-  color: #ffc0ca;
-  border: 1px solid rgba(251, 90, 116, 0.24);
-  background: linear-gradient(145deg, rgba(251, 90, 116, 0.2), rgba(251, 90, 116, 0.07));
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.1);
+  color: var(--accent-text);
+  border: 1px solid rgba(var(--accent-rgb), 0.24);
+  background: linear-gradient(145deg, rgba(var(--accent-rgb), 0.2), rgba(var(--accent-rgb), 0.07));
+  box-shadow: inset 0 1px 0 rgba(var(--ink-rgb), 0.1);
 }
 
 .lsr-studio .preview-heading-copy {
@@ -2986,9 +3170,9 @@ dialog::backdrop {
   height: 19px;
   padding: 0 6px;
   border-radius: 6px;
-  border: 1px solid rgba(255, 255, 255, 0.085);
-  background: rgba(255, 255, 255, 0.055);
-  color: #aeb5c5;
+  border: 1px solid rgba(var(--ink-rgb), 0.085);
+  background: rgba(var(--ink-rgb), 0.055);
+  color: var(--muted);
   font-size: 11px;
   font-weight: 650;
   display: inline-flex;
@@ -3016,9 +3200,9 @@ dialog::backdrop {
   display: inline-flex;
   align-items: center;
   border-radius: 12px;
-  border: 1px solid rgba(255, 255, 255, 0.09);
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.07), rgba(255, 255, 255, 0.03));
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.09);
+  border: 1px solid rgba(var(--ink-rgb), 0.09);
+  background: linear-gradient(180deg, rgba(var(--ink-rgb), 0.07), rgba(var(--ink-rgb), 0.03));
+  box-shadow: inset 0 1px 0 rgba(var(--ink-rgb), 0.09);
   overflow: hidden;
 }
 
@@ -3028,7 +3212,7 @@ dialog::backdrop {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  color: #dfe2ea;
+  color: var(--text-soft);
   font-size: 12px;
   font-weight: 600;
   white-space: nowrap;
@@ -3036,17 +3220,17 @@ dialog::backdrop {
 }
 
 .lsr-studio .split-button button + button {
-  border-left: 1px solid rgba(255, 255, 255, 0.08);
+  border-left: 1px solid rgba(var(--ink-rgb), 0.08);
 }
 
 .lsr-studio .split-button button:hover {
-  background: rgba(255, 255, 255, 0.07);
+  background: rgba(var(--ink-rgb), 0.07);
 }
 
 .lsr-studio .split-button .icon {
   width: 12px;
   height: 12px;
-  color: #aab1c1;
+  color: var(--muted);
 }
 
 .lsr-studio .preview-canvas {
@@ -3059,7 +3243,7 @@ dialog::backdrop {
   gap: 16px;
   overflow: hidden;
   background:
-    radial-gradient(54% 58% at 80% 18%, rgba(251, 90, 116, 0.08), transparent 68%),
+    radial-gradient(54% 58% at 80% 18%, rgba(var(--accent-rgb), 0.08), transparent 68%),
     radial-gradient(46% 58% at 14% 86%, rgba(124, 58, 237, 0.09), transparent 68%);
 }
 
@@ -3091,7 +3275,7 @@ dialog::backdrop {
 .lsr-studio .player-label {
   font-size: 12px;
   font-weight: 600;
-  color: #aab1c1;
+  color: var(--muted);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -3109,9 +3293,9 @@ dialog::backdrop {
   height: 19px;
   padding: 0 6px;
   border-radius: 6px;
-  border: 1px solid rgba(251, 90, 116, 0.24);
-  background: rgba(251, 90, 116, 0.11);
-  color: #ffc0ca;
+  border: 1px solid rgba(var(--accent-rgb), 0.24);
+  background: rgba(var(--accent-rgb), 0.11);
+  color: var(--accent-text);
   font-size: 11px;
   font-weight: 650;
   display: inline-flex;
@@ -3130,11 +3314,11 @@ dialog::backdrop {
   width: 100%;
   overflow: hidden;
   border-radius: 15px;
-  border: 1px solid rgba(255, 255, 255, 0.11);
+  border: 1px solid rgba(var(--ink-rgb), 0.11);
   background: #07080b;
   box-shadow:
-    0 24px 54px rgba(0, 0, 0, 0.48),
-    inset 0 1px 0 rgba(255, 255, 255, 0.08);
+    0 24px 54px rgba(var(--shadow-rgb), 0.48),
+    inset 0 1px 0 rgba(var(--ink-rgb), 0.08);
 }
 
 .lsr-studio .player-desktop .video-frame {
@@ -3144,11 +3328,11 @@ dialog::backdrop {
 .lsr-studio .player-portrait .video-frame {
   aspect-ratio: 9 / 16;
   border-radius: 19px;
-  border-color: rgba(251, 90, 116, 0.32);
+  border-color: rgba(var(--accent-rgb), 0.32);
   box-shadow:
-    0 24px 54px rgba(0, 0, 0, 0.5),
-    0 0 0 1px rgba(251, 90, 116, 0.14),
-    0 0 36px rgba(251, 90, 116, 0.1);
+    0 24px 54px rgba(var(--shadow-rgb), 0.5),
+    0 0 0 1px rgba(var(--accent-rgb), 0.14),
+    0 0 36px rgba(var(--accent-rgb), 0.1);
 }
 
 .lsr-studio .video-art {
@@ -3166,7 +3350,7 @@ dialog::backdrop {
   inset: 0;
   background:
     radial-gradient(52% 52% at 50% 44%, rgba(8, 10, 16, 0.14), rgba(8, 10, 16, 0.46)),
-    linear-gradient(180deg, rgba(0, 0, 0, 0.12), transparent 30%, rgba(0, 0, 0, 0.5));
+    linear-gradient(180deg, rgba(var(--shadow-rgb), 0.12), transparent 30%, rgba(var(--shadow-rgb), 0.5));
   pointer-events: none;
 }
 
@@ -3180,17 +3364,18 @@ dialog::backdrop {
   border-radius: 50%;
   display: grid;
   place-items: center;
-  color: #fff;
-  border: 1px solid rgba(255, 255, 255, 0.26);
-  background: rgba(12, 14, 20, 0.5);
-  box-shadow: 0 12px 26px rgba(0, 0, 0, 0.4), inset 0 1px 0 rgba(255, 255, 255, 0.2);
+  color: var(--text);
+  border: 1px solid rgba(var(--ink-rgb), 0.26);
+  background: var(--overlay-bg-soft);
+  box-shadow: 0 12px 26px rgba(var(--shadow-rgb), 0.4), inset 0 1px 0 rgba(var(--ink-rgb), 0.2);
   backdrop-filter: blur(12px);
   transition: transform 0.2s ease, background 0.2s ease;
 }
 
 .lsr-studio .video-play:hover {
   transform: translate(-50%, -50%) scale(1.06);
-  background: rgba(251, 90, 116, 0.76);
+  background: rgba(var(--accent-rgb), 0.76);
+  color: #fff;
 }
 
 .lsr-studio .video-play .icon {
@@ -3210,7 +3395,7 @@ dialog::backdrop {
   display: flex;
   align-items: center;
   gap: 7px;
-  background: linear-gradient(180deg, transparent, rgba(0, 0, 0, 0.74));
+  background: linear-gradient(180deg, transparent, rgba(var(--shadow-rgb), 0.74));
   color: #eceef4;
   font-size: 11px;
 }
@@ -3235,7 +3420,7 @@ dialog::backdrop {
   flex: 1;
   height: 3px;
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.22);
+  background: rgba(var(--ink-rgb), 0.22);
   overflow: hidden;
 }
 
@@ -3244,7 +3429,7 @@ dialog::backdrop {
   width: 25%;
   height: 100%;
   border-radius: inherit;
-  background: linear-gradient(90deg, #ff7d91, #fb5a74);
+  background: linear-gradient(90deg, var(--accent-light), var(--accent));
 }
 
 .lsr-studio .preview-canvas.is-single .player-portrait {
@@ -3273,8 +3458,8 @@ dialog::backdrop {
 .lsr-studio .preview-footer {
   flex-shrink: 0;
   padding: 11px 16px;
-  border-top: 1px solid rgba(255, 255, 255, 0.07);
-  background: rgba(255, 255, 255, 0.015);
+  border-top: 1px solid rgba(var(--ink-rgb), 0.07);
+  background: rgba(var(--ink-rgb), 0.015);
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -3303,12 +3488,12 @@ dialog::backdrop {
   max-width: min(520px, calc(100vw - 48px));
   padding: 9px 13px;
   border-radius: 12px;
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  background: rgba(12, 14, 20, 0.92);
-  color: #eef0f5;
+  border: 1px solid rgba(var(--ink-rgb), 0.12);
+  background: var(--overlay-bg);
+  color: var(--text);
   font-size: 13px;
   font-weight: 550;
-  box-shadow: 0 18px 44px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  box-shadow: 0 18px 44px rgba(var(--shadow-rgb), 0.5), inset 0 1px 0 rgba(var(--ink-rgb), 0.08);
   backdrop-filter: blur(18px);
   opacity: 0;
   pointer-events: none;
@@ -3625,17 +3810,6 @@ dialog::backdrop {
 
 
 .lsr-studio {
-  --bg: #07080b;
-  --text: #f5f6f8;
-  --muted: #a9b0c2;
-  --subtle: #8991a4;
-  --line: rgba(255, 255, 255, 0.085);
-  --line-strong: rgba(255, 255, 255, 0.15);
-  --rose: #fb5a74;
-  --rose-deep: #e11d48;
-  --violet: #8b5cf6;
-  --sky: #38bdf8;
-  --amber: #f59e0b;
   --font: "Inter Variable", "Inter", -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", sans-serif;
   --mono: "JetBrains Mono Variable", "JetBrains Mono", "SF Mono", ui-monospace, Menlo, Consolas, monospace;
   position: relative;
@@ -3684,12 +3858,12 @@ dialog::backdrop {
 }
 
 .lsr-studio select option {
-  background: #12151d;
-  color: #f5f6f8;
+  background: var(--floating-bg);
+  color: var(--text);
 }
 
 .lsr-studio ::selection {
-  background: rgba(251, 90, 116, 0.32);
+  background: rgba(var(--accent-rgb), 0.32);
 }
 
 .lsr-loading {
@@ -3713,17 +3887,17 @@ dialog::backdrop {
   border: 1px solid rgba(245, 158, 11, 0.28);
   border-radius: 14px;
   background: linear-gradient(160deg, rgba(245, 158, 11, 0.13), rgba(245, 158, 11, 0.05));
-  color: #f2cd83;
+  color: var(--warning-text);
   font-size: 12.5px;
   line-height: 1.45;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.07);
+  box-shadow: inset 0 1px 0 rgba(var(--ink-rgb), 0.07);
   backdrop-filter: blur(18px);
 }
 
 .lsr-banner.is-rose {
-  border-color: rgba(251, 90, 116, 0.28);
-  background: linear-gradient(160deg, rgba(251, 90, 116, 0.14), rgba(251, 90, 116, 0.05));
-  color: #ffc0ca;
+  border-color: rgba(var(--accent-rgb), 0.28);
+  background: linear-gradient(160deg, rgba(var(--accent-rgb), 0.14), rgba(var(--accent-rgb), 0.05));
+  color: var(--accent-text);
 }
 
 .lsr-banner-copy {
@@ -3734,11 +3908,11 @@ dialog::backdrop {
 }
 
 .lsr-banner-copy strong {
-  color: #f8dfb0;
+  color: var(--warning-text);
 }
 
 .lsr-banner.is-rose .lsr-banner-copy strong {
-  color: #ffd5dc;
+  color: var(--accent-text);
 }
 
 .lsr-banner-actions {
@@ -3753,7 +3927,7 @@ dialog::backdrop {
   border-radius: 10px;
   border: 1px solid rgba(245, 158, 11, 0.32);
   background: rgba(245, 158, 11, 0.12);
-  color: #f6dca7;
+  color: var(--warning-text);
   font-size: 12.5px;
   font-weight: 600;
   display: inline-flex;
@@ -3768,9 +3942,9 @@ dialog::backdrop {
 }
 
 .lsr-banner.is-rose .lsr-banner-btn {
-  border-color: rgba(251, 90, 116, 0.32);
-  background: rgba(251, 90, 116, 0.12);
-  color: #ffd5dc;
+  border-color: rgba(var(--accent-rgb), 0.32);
+  background: rgba(var(--accent-rgb), 0.12);
+  color: var(--accent-text);
 }
 
 .lsr-banner-link {
@@ -3790,12 +3964,12 @@ dialog::backdrop {
   max-width: min(560px, calc(100vw - 48px));
   padding: 9px 13px;
   border-radius: 12px;
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  background: rgba(12, 14, 20, 0.92);
-  color: #eef0f5;
+  border: 1px solid rgba(var(--ink-rgb), 0.12);
+  background: var(--overlay-bg);
+  color: var(--text);
   font-size: 13px;
   font-weight: 550;
-  box-shadow: 0 18px 44px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  box-shadow: 0 18px 44px rgba(var(--shadow-rgb), 0.5), inset 0 1px 0 rgba(var(--ink-rgb), 0.08);
   backdrop-filter: blur(18px);
   opacity: 0;
   pointer-events: none;
@@ -3809,7 +3983,7 @@ dialog::backdrop {
 
 .lsr-rail-mcp.is-live .rail-chip-dot {
   background: var(--rose);
-  box-shadow: 0 0 0 2px rgba(10, 12, 17, 0.9), 0 0 10px rgba(251, 90, 116, 0.8);
+  box-shadow: 0 0 0 2px rgba(10, 12, 17, 0.9), 0 0 10px rgba(var(--accent-rgb), 0.8);
 }
 
 .lsr-rail-mcp.is-pending .rail-chip-dot {
@@ -3823,9 +3997,9 @@ dialog::backdrop {
   min-width: 188px;
   padding: 6px;
   border-radius: 14px;
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  background: rgba(16, 18, 26, 0.94);
-  box-shadow: 0 20px 48px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.1);
+  border: 1px solid rgba(var(--ink-rgb), 0.12);
+  background: var(--floating-bg);
+  box-shadow: 0 20px 48px rgba(var(--shadow-rgb), 0.5), inset 0 1px 0 rgba(var(--ink-rgb), 0.1);
   backdrop-filter: blur(24px);
   font-size: 13px;
 }
@@ -3839,26 +4013,26 @@ dialog::backdrop {
   border-radius: 9px;
   text-align: left;
   font-weight: 550;
-  color: #e7e9ef;
+  color: var(--text-soft);
   transition: background 0.16s ease, color 0.16s ease;
 }
 
 .lsr-context-menu button:hover {
-  background: rgba(255, 255, 255, 0.07);
+  background: rgba(var(--ink-rgb), 0.07);
 }
 
 .lsr-context-menu button.is-danger {
-  color: #ff8d9f;
+  color: var(--danger-text);
 }
 
 .lsr-context-menu button.is-danger:hover {
-  background: rgba(251, 90, 116, 0.12);
+  background: rgba(var(--accent-rgb), 0.12);
 }
 
 .lsr-context-menu .lsr-menu-sep {
   height: 1px;
   margin: 5px 4px;
-  background: rgba(255, 255, 255, 0.08);
+  background: rgba(var(--ink-rgb), 0.08);
 }
 
 .lsr-context-menu .icon {
@@ -3879,10 +4053,10 @@ dialog::backdrop {
 .lsr-drop-card {
   padding: 30px 38px;
   border-radius: 24px;
-  border: 1px dashed rgba(251, 90, 116, 0.55);
+  border: 1px dashed rgba(var(--accent-rgb), 0.55);
   background: rgba(17, 19, 27, 0.9);
   text-align: center;
-  box-shadow: 0 30px 80px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.1);
+  box-shadow: 0 30px 80px rgba(var(--shadow-rgb), 0.5), inset 0 1px 0 rgba(var(--ink-rgb), 0.1);
 }
 
 .lsr-drop-card strong {
@@ -3919,9 +4093,9 @@ dialog::backdrop {
   display: flex;
   flex-direction: column;
   border-radius: 24px;
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  background: linear-gradient(160deg, rgba(24, 27, 38, 0.94), rgba(10, 12, 18, 0.92));
-  box-shadow: 0 32px 90px rgba(0, 0, 0, 0.58), inset 0 1px 0 rgba(255, 255, 255, 0.11);
+  border: 1px solid rgba(var(--ink-rgb), 0.12);
+  background: var(--modal-bg);
+  box-shadow: 0 32px 90px rgba(var(--shadow-rgb), 0.58), inset 0 1px 0 rgba(var(--ink-rgb), 0.11);
   backdrop-filter: blur(28px) saturate(140%);
 }
 
@@ -3936,7 +4110,7 @@ dialog::backdrop {
   justify-content: space-between;
   gap: 12px;
   padding: 18px 20px 14px;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.075);
+  border-bottom: 1px solid rgba(var(--ink-rgb), 0.075);
 }
 
 .lsr-modal-heading {
@@ -3953,9 +4127,9 @@ dialog::backdrop {
   flex-shrink: 0;
   display: grid;
   place-items: center;
-  color: #ffc0ca;
-  border: 1px solid rgba(251, 90, 116, 0.24);
-  background: linear-gradient(145deg, rgba(251, 90, 116, 0.22), rgba(251, 90, 116, 0.07));
+  color: var(--accent-text);
+  border: 1px solid rgba(var(--accent-rgb), 0.24);
+  background: linear-gradient(145deg, rgba(var(--accent-rgb), 0.22), rgba(var(--accent-rgb), 0.07));
 }
 
 .lsr-modal-heading h2 {
@@ -3986,25 +4160,25 @@ dialog::backdrop {
   justify-content: space-between;
   gap: 10px;
   padding: 12px 20px 14px;
-  border-top: 1px solid rgba(255, 255, 255, 0.075);
-  background: rgba(255, 255, 255, 0.018);
+  border-top: 1px solid rgba(var(--ink-rgb), 0.075);
+  background: rgba(var(--ink-rgb), 0.018);
 }
 
-.lsr-icon-close {
+.lsr-studio .lsr-icon-close {
   width: 32px;
   height: 32px;
   border-radius: 10px;
   display: grid;
   place-items: center;
   color: var(--muted);
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  background: rgba(255, 255, 255, 0.035);
+  border: 1px solid rgba(var(--ink-rgb), 0.08);
+  background: rgba(var(--ink-rgb), 0.035);
   transition: color 0.18s ease, background 0.18s ease;
 }
 
-.lsr-icon-close:hover {
+.lsr-studio .lsr-icon-close:hover {
   color: var(--text);
-  background: rgba(255, 255, 255, 0.08);
+  background: rgba(var(--ink-rgb), 0.08);
 }
 
 .lsr-snip-stage {
@@ -4029,10 +4203,10 @@ dialog::backdrop {
   gap: 14px;
   padding: 28px 30px;
   border-radius: 22px;
-  border: 1px dashed rgba(255, 255, 255, 0.13);
-  background: rgba(16, 18, 26, 0.58);
+  border: 1px dashed rgba(var(--ink-rgb), 0.13);
+  background: var(--floating-bg-soft);
   text-align: center;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06), 0 20px 60px rgba(0, 0, 0, 0.25);
+  box-shadow: inset 0 1px 0 rgba(var(--ink-rgb), 0.06), 0 20px 60px rgba(var(--shadow-rgb), 0.25);
   backdrop-filter: blur(18px);
   pointer-events: auto;
 }
@@ -4043,9 +4217,9 @@ dialog::backdrop {
   border-radius: 16px;
   display: grid;
   place-items: center;
-  color: #ffc0ca;
-  border: 1px solid rgba(251, 90, 116, 0.26);
-  background: linear-gradient(145deg, rgba(251, 90, 116, 0.22), rgba(251, 90, 116, 0.07));
+  color: var(--accent-text);
+  border: 1px solid rgba(var(--accent-rgb), 0.26);
+  background: linear-gradient(145deg, rgba(var(--accent-rgb), 0.22), rgba(var(--accent-rgb), 0.07));
 }
 
 .lsr-snip-empty h2 {
@@ -4063,11 +4237,11 @@ dialog::backdrop {
 .lsr-snip-empty kbd {
   padding: 2px 6px;
   border-radius: 6px;
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  background: rgba(0, 0, 0, 0.22);
+  border: 1px solid rgba(var(--ink-rgb), 0.12);
+  background: rgba(var(--shadow-rgb), 0.22);
   font-family: var(--mono);
   font-size: 12px;
-  color: #dfe2ea;
+  color: var(--text-soft);
 }
 
 .lsr-snip-empty-actions {
@@ -4116,14 +4290,14 @@ dialog::backdrop {
   align-items: center;
   font-size: 12px;
   font-weight: 650;
-  color: #ffc0ca;
-  background: rgba(251, 90, 116, 0.13);
-  border: 1px solid rgba(251, 90, 116, 0.2);
+  color: var(--accent-text);
+  background: rgba(var(--accent-rgb), 0.13);
+  border: 1px solid rgba(var(--accent-rgb), 0.2);
   white-space: nowrap;
 }
 
 .lsr-context-label.is-editing {
-  color: #bae6fd;
+  color: var(--info-text);
   background: rgba(56, 189, 248, 0.11);
   border-color: rgba(56, 189, 248, 0.2);
 }
@@ -4138,9 +4312,9 @@ dialog::backdrop {
   height: 28px;
   padding: 0 9px;
   border-radius: 9px;
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  background: rgba(255, 255, 255, 0.045);
-  color: #e7e9ef;
+  border: 1px solid rgba(var(--ink-rgb), 0.1);
+  background: rgba(var(--ink-rgb), 0.045);
+  color: var(--text-soft);
   font-size: 12.5px;
   font-weight: 600;
   display: inline-flex;
@@ -4151,21 +4325,21 @@ dialog::backdrop {
 }
 
 .lsr-context-btn:hover {
-  background: rgba(255, 255, 255, 0.085);
-  border-color: rgba(255, 255, 255, 0.16);
+  background: rgba(var(--ink-rgb), 0.085);
+  border-color: rgba(var(--ink-rgb), 0.16);
 }
 
 .lsr-context-btn.is-primary {
-  border-color: rgba(255, 255, 255, 0.16);
-  background: linear-gradient(180deg, #ff6b82, #e33a59);
+  border-color: rgba(var(--ink-rgb), 0.16);
+  background: linear-gradient(180deg, var(--accent-light), var(--accent-strong));
   color: #fff;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.24), 0 6px 16px rgba(225, 29, 72, 0.24);
+  box-shadow: inset 0 1px 0 rgba(var(--ink-rgb), 0.24), 0 6px 16px rgba(var(--accent-deep-rgb), 0.24);
 }
 
 .lsr-context-btn.is-danger {
-  color: #ff8d9f;
-  border-color: rgba(251, 90, 116, 0.22);
-  background: rgba(251, 90, 116, 0.08);
+  color: var(--danger-text);
+  border-color: rgba(var(--accent-rgb), 0.22);
+  background: rgba(var(--accent-rgb), 0.08);
 }
 
 .lsr-context-btn .icon {
@@ -4215,10 +4389,10 @@ dialog::backdrop {
   display: none;
   align-items: center;
   justify-content: center;
-  background: #e11d48;
+  background: var(--accent-deep);
   color: #fff;
-  border: 1px solid rgba(255, 255, 255, 0.25);
-  box-shadow: 0 3px 8px rgba(0, 0, 0, 0.4);
+  border: 1px solid rgba(var(--ink-rgb), 0.25);
+  box-shadow: 0 3px 8px rgba(var(--shadow-rgb), 0.4);
 }
 
 .lsr-recent-mini-wrap:hover .lsr-recent-delete {
@@ -4236,11 +4410,11 @@ dialog::backdrop {
   min-width: 190px;
   padding: 6px 10px;
   border-radius: 10px;
-  border: 1px solid rgba(251, 90, 116, 0.9);
+  border: 1px solid rgba(var(--accent-rgb), 0.9);
   background: rgba(8, 10, 16, 0.96);
   color: #fff;
   font-size: 15px;
-  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.45);
+  box-shadow: 0 12px 28px rgba(var(--shadow-rgb), 0.45);
 }
 
 .lsr-snip-crop-float {
@@ -4254,12 +4428,12 @@ dialog::backdrop {
   gap: 8px;
   padding: 7px 10px;
   border-radius: 14px;
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  background: rgba(12, 14, 20, 0.88);
-  box-shadow: 0 14px 34px rgba(0, 0, 0, 0.42);
+  border: 1px solid rgba(var(--ink-rgb), 0.12);
+  background: var(--overlay-bg);
+  box-shadow: 0 14px 34px rgba(var(--shadow-rgb), 0.42);
   backdrop-filter: blur(18px);
   font-size: 12.5px;
-  color: #e9ebf1;
+  color: var(--text-soft);
   white-space: nowrap;
 }
 
@@ -4309,7 +4483,7 @@ dialog::backdrop {
   height: 10px;
   border-radius: 50%;
   background: var(--rose);
-  box-shadow: 0 0 0 4px rgba(251, 90, 116, 0.14), 0 0 16px rgba(251, 90, 116, 0.6);
+  box-shadow: 0 0 0 4px rgba(var(--accent-rgb), 0.14), 0 0 16px rgba(var(--accent-rgb), 0.6);
   flex-shrink: 0;
 }
 
@@ -4339,8 +4513,8 @@ dialog::backdrop {
 .lsr-record-live-meta span {
   padding: 2px 6px;
   border-radius: 6px;
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(var(--ink-rgb), 0.08);
+  background: rgba(var(--ink-rgb), 0.04);
 }
 
 .lsr-record-live-actions {
@@ -4366,8 +4540,8 @@ dialog::backdrop {
   max-width: 480px;
   padding: 7px 10px;
   border-radius: 12px;
-  border: 1px solid rgba(255, 255, 255, 0.085);
-  background: rgba(10, 12, 18, 0.72);
+  border: 1px solid rgba(var(--ink-rgb), 0.085);
+  background: var(--overlay-bg);
   color: var(--muted);
   font-size: 12px;
   line-height: 1.45;
@@ -4378,26 +4552,26 @@ dialog::backdrop {
   margin-top: 9px;
   padding: 8px 9px;
   border-radius: 11px;
-  border: 1px solid rgba(255, 255, 255, 0.075);
-  background: rgba(5, 7, 11, 0.3);
+  border: 1px solid rgba(var(--ink-rgb), 0.075);
+  background: var(--inset-bg);
   font-size: 12px;
   line-height: 1.5;
   color: var(--muted);
 }
 
 .lsr-inspector-note.is-rose {
-  border-color: rgba(251, 90, 116, 0.24);
-  background: rgba(251, 90, 116, 0.07);
+  border-color: rgba(var(--accent-rgb), 0.24);
+  background: rgba(var(--accent-rgb), 0.07);
 }
 
 .lsr-inspector-note.is-amber {
   border-color: rgba(245, 158, 11, 0.24);
   background: rgba(245, 158, 11, 0.07);
-  color: #e7c27d;
+  color: var(--warning-text);
 }
 
 .lsr-inspector-note strong {
-  color: #f3d4d9;
+  color: var(--text);
   font-weight: 620;
 }
 
@@ -4435,7 +4609,7 @@ dialog::backdrop {
 }
 
 .lsr-range-head .mono {
-  color: #b8bfce;
+  color: var(--muted);
   font-size: 11.5px;
 }
 
@@ -4451,7 +4625,7 @@ dialog::backdrop {
   gap: 10px;
   margin-top: 8px;
   padding-top: 8px;
-  border-top: 1px solid rgba(255, 255, 255, 0.065);
+  border-top: 1px solid rgba(var(--ink-rgb), 0.065);
   font-size: 12px;
   color: var(--muted);
 }
@@ -4517,9 +4691,9 @@ dialog::backdrop {
   border-radius: 17px;
   display: grid;
   place-items: center;
-  color: #ffc0ca;
-  border: 1px solid rgba(251, 90, 116, 0.25);
-  background: linear-gradient(145deg, rgba(251, 90, 116, 0.22), rgba(251, 90, 116, 0.07));
+  color: var(--accent-text);
+  border: 1px solid rgba(var(--accent-rgb), 0.25);
+  background: linear-gradient(145deg, rgba(var(--accent-rgb), 0.22), rgba(var(--accent-rgb), 0.07));
 }
 
 .lsr-preview-empty h2 {
@@ -4564,15 +4738,15 @@ dialog::backdrop {
   gap: 10px;
   padding: 7px 11px;
   border-radius: 13px;
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  background: rgba(255, 255, 255, 0.032);
+  border: 1px solid rgba(var(--ink-rgb), 0.08);
+  background: rgba(var(--ink-rgb), 0.032);
   font-size: 12.5px;
   color: var(--muted);
 }
 
 .lsr-crop-bar.is-follow {
-  border-color: rgba(251, 90, 116, 0.24);
-  background: rgba(251, 90, 116, 0.06);
+  border-color: rgba(var(--accent-rgb), 0.24);
+  background: rgba(var(--accent-rgb), 0.06);
 }
 
 .lsr-crop-bar .icon {
@@ -4588,7 +4762,7 @@ dialog::backdrop {
 }
 
 .lsr-crop-bar-copy strong {
-  color: #ffc0ca;
+  color: var(--accent-text);
   font-weight: 620;
 }
 
@@ -4615,7 +4789,7 @@ dialog::backdrop {
 }
 
 .lsr-preview-shell .player-portrait .video-frame {
-  box-shadow: 0 0 0 1px rgba(251, 90, 116, 0.3), 0 0 32px rgba(251, 90, 116, 0.12);
+  box-shadow: 0 0 0 1px rgba(var(--accent-rgb), 0.3), 0 0 32px rgba(var(--accent-rgb), 0.12);
   border-radius: 19px;
   overflow: hidden;
 }
@@ -4636,199 +4810,67 @@ dialog::backdrop {
   height: 11px;
 }
 
-.lsr-settings-dialog {
-  color-scheme: dark;
-}
-
-.lsr-studio dialog.lsr-settings-dialog:modal,
 .lsr-studio dialog.mcp-approval-dialog:modal {
   margin: auto;
   padding: 0;
-  border: 1px solid rgba(255, 255, 255, 0.12);
+  width: min(92vw, 540px);
+  max-width: 540px;
+  height: auto;
+  max-height: min(86vh, 720px);
+  border: 1px solid rgba(var(--ink-rgb), 0.12);
   border-radius: 26px;
-  background: linear-gradient(160deg, rgba(22, 25, 36, 0.96), rgba(9, 11, 16, 0.95));
-  color: #f5f6f8;
-  box-shadow: 0 36px 110px rgba(0, 0, 0, 0.64), inset 0 1px 0 rgba(255, 255, 255, 0.1);
+  background: var(--modal-bg);
+  color: var(--text);
+  box-shadow:
+    0 36px 110px rgba(var(--shadow-rgb), 0.64),
+    inset 0 1px 0 rgba(var(--ink-rgb), 0.1);
   backdrop-filter: blur(30px) saturate(140%);
   overflow: hidden;
 }
 
-.lsr-studio dialog.lsr-settings-dialog:modal {
-  width: min(92vw, 900px);
-  max-width: 900px;
-  height: min(88vh, 680px);
-  max-height: 680px;
-}
-
-.lsr-studio dialog.lsr-settings-dialog.is-wide:modal {
-  width: min(95vw, 1060px);
-  max-width: 1060px;
-  height: min(90vh, 760px);
-  max-height: 760px;
-}
-
-.lsr-studio dialog.settings-dialog-wide {
-  width: min(95vw, 1060px);
-  max-width: 1060px;
-  height: min(90vh, 760px);
-  max-height: 760px;
-}
-
-.lsr-studio dialog.lsr-settings-dialog::backdrop,
 .lsr-studio dialog.mcp-approval-dialog::backdrop {
   background: rgba(4, 5, 9, 0.62);
   backdrop-filter: blur(12px);
 }
 
-.lsr-studio dialog.mcp-approval-dialog:modal {
-  width: min(92vw, 540px);
-  max-width: 540px;
-  height: auto;
-  max-height: min(86vh, 720px);
+.lsr-studio .nav-rail.is-settings .nav-item {
+  gap: 3px;
+  padding: 0 4px;
+  font-size: 10px;
+  line-height: 1.1;
+  letter-spacing: 0;
+  white-space: nowrap;
 }
 
-.lsr-settings-form {
-  height: 100%;
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
+.lsr-studio .nav-rail.is-settings .nav-item span {
+  max-width: 100%;
+  text-align: center;
 }
 
-.lsr-settings-shell {
+.settings-view {
   flex: 1;
   min-height: 0;
   display: flex;
-}
-
-.lsr-settings-sidebar {
-  width: 194px;
-  flex-shrink: 0;
-  padding: 18px 12px 14px;
-  display: flex;
   flex-direction: column;
-  gap: 18px;
-  border-right: 1px solid rgba(255, 255, 255, 0.07);
-  background: rgba(255, 255, 255, 0.018);
-}
-
-.lsr-settings-brand {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 0 6px;
-}
-
-.lsr-settings-brand .brand-mark {
-  width: 36px;
-  height: 36px;
-  border-radius: 12px;
-}
-
-.lsr-settings-brand-copy strong {
-  display: block;
-  font-size: 14.5px;
-  font-weight: 630;
-  letter-spacing: -0.015em;
-}
-
-.lsr-settings-brand-copy span {
-  display: block;
-  margin-top: 1px;
-  font-family: var(--mono);
-  font-size: 11px;
-  color: var(--subtle);
-}
-
-.lsr-settings-tabs {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
-.lsr-settings-tab {
-  width: 100%;
-  height: 38px;
-  padding: 0 10px;
-  border-radius: 12px;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  border: 1px solid transparent;
-  color: var(--muted);
-  font-size: 13px;
-  font-weight: 600;
-  text-align: left;
-  transition: color 0.18s ease, background 0.18s ease, border-color 0.18s ease;
-}
-
-.lsr-settings-tab:hover {
-  color: var(--text);
-  background: rgba(255, 255, 255, 0.05);
-}
-
-.lsr-settings-tab.is-active {
-  color: #fff;
-  border-color: rgba(251, 90, 116, 0.25);
-  background: linear-gradient(140deg, rgba(251, 90, 116, 0.22), rgba(251, 90, 116, 0.07));
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.1);
-}
-
-.lsr-settings-tab .icon {
-  width: 14px;
-  height: 14px;
-}
-
-.lsr-settings-sidebar-note {
-  margin-top: auto;
-  padding: 9px 10px;
-  border-radius: 12px;
-  border: 1px solid rgba(255, 255, 255, 0.07);
-  background: rgba(255, 255, 255, 0.025);
-  color: var(--subtle);
-  font-size: 11.5px;
-  line-height: 1.5;
-}
-
-.lsr-settings-main {
-  flex: 1;
-  min-width: 0;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-}
-
-.lsr-settings-top {
-  flex-shrink: 0;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
   gap: 12px;
-  padding: 16px 20px 12px;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.07);
-}
-
-.lsr-settings-top h2 {
-  font-size: 16px;
-  font-weight: 630;
-  letter-spacing: -0.02em;
-}
-
-.lsr-settings-top p {
-  margin-top: 2px;
-  font-size: 12.5px;
-  color: var(--muted);
 }
 
 .lsr-settings-content {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
-  padding: 16px 20px 20px;
+  padding: 2px 4px 8px 2px;
   font-size: 13px;
 }
 
 .lsr-settings-content > * + * {
   margin-top: 14px;
+}
+
+.lsr-settings-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
 }
 
 .lsr-settings-section-title {
@@ -4849,11 +4891,13 @@ dialog::backdrop {
 }
 
 .lsr-settings-card {
-  padding: 13px 14px;
-  border-radius: 17px;
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  background: linear-gradient(155deg, rgba(255, 255, 255, 0.052), rgba(255, 255, 255, 0.02));
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  padding: 16px;
+  border-radius: var(--radius-xl);
+  border: 1px solid var(--line);
+  background: var(--glass-panel-bg);
+  box-shadow: var(--glass-panel-shadow);
+  backdrop-filter: blur(24px) saturate(130%);
+  -webkit-backdrop-filter: blur(24px) saturate(130%);
 }
 
 .lsr-settings-card + .lsr-settings-card {
@@ -4877,29 +4921,37 @@ dialog::backdrop {
 .lsr-field-label {
   font-size: 12px;
   font-weight: 600;
-  color: var(--subtle);
+  color: var(--muted);
   letter-spacing: 0.02em;
 }
 
 .lsr-input,
 .lsr-select {
   width: 100%;
-  min-height: 34px;
-  padding: 0 10px;
+  min-height: 38px;
+  padding: 0 11px;
   border-radius: 11px;
-  border: 1px solid rgba(255, 255, 255, 0.085);
-  background: rgba(6, 8, 13, 0.4);
+  border: 1px solid rgba(var(--ink-rgb), 0.17);
+  background: var(--field-bg-strong);
   color: var(--text);
   font-size: 12.5px;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.035);
-  transition: border-color 0.18s ease, background 0.18s ease;
+  box-shadow:
+    inset 0 1px 0 rgba(var(--ink-rgb), 0.045),
+    0 1px 2px rgba(var(--shadow-rgb), 0.18);
+  transition: border-color 0.18s ease, background 0.18s ease, box-shadow 0.18s ease;
+}
+
+.lsr-input:hover,
+.lsr-select:hover {
+  border-color: rgba(var(--ink-rgb), 0.27);
 }
 
 .lsr-input:focus,
 .lsr-select:focus {
   outline: none;
-  border-color: rgba(251, 90, 116, 0.45);
-  background: rgba(6, 8, 13, 0.56);
+  border-color: rgba(var(--accent-rgb), 0.55);
+  background: var(--field-bg-strong);
+  box-shadow: 0 0 0 3px rgba(var(--accent-rgb), 0.12);
 }
 
 .lsr-input::placeholder {
@@ -4909,7 +4961,7 @@ dialog::backdrop {
 .lsr-select {
   appearance: none;
   padding-right: 28px;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%23a9b0c2' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%239aa3b5' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
   background-repeat: no-repeat;
   background-position: right 9px center;
 }
@@ -4930,8 +4982,8 @@ dialog::backdrop {
   height: 34px;
   padding: 0 10px;
   border-radius: 11px;
-  border: 1px solid rgba(255, 255, 255, 0.085);
-  background: rgba(6, 8, 13, 0.34);
+  border: 1px solid rgba(var(--ink-rgb), 0.085);
+  background: var(--field-bg);
   display: flex;
   align-items: center;
   overflow: hidden;
@@ -4956,7 +5008,7 @@ dialog::backdrop {
 .lsr-row + .lsr-row {
   margin-top: 9px;
   padding-top: 9px;
-  border-top: 1px solid rgba(255, 255, 255, 0.065);
+  border-top: 1px solid rgba(var(--ink-rgb), 0.065);
 }
 
 .lsr-row-copy {
@@ -4968,14 +5020,14 @@ dialog::backdrop {
   display: block;
   font-size: 12.5px;
   font-weight: 600;
-  color: #e7e9ef;
+  color: var(--text);
 }
 
 .lsr-row-copy small,
 .lsr-row-desc {
   display: block;
   margin-top: 2px;
-  font-size: 11.5px;
+  font-size: 12px;
   line-height: 1.5;
   color: var(--muted);
 }
@@ -4987,19 +5039,19 @@ dialog::backdrop {
   flex-shrink: 0;
   display: grid;
   place-items: center;
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  background: rgba(255, 255, 255, 0.045);
-  color: #dfe2ea;
+  border: 1px solid rgba(var(--ink-rgb), 0.08);
+  background: rgba(var(--ink-rgb), 0.045);
+  color: var(--text-soft);
 }
 
 .lsr-row-icon.is-rose {
-  color: #ffc0ca;
-  border-color: rgba(251, 90, 116, 0.22);
-  background: rgba(251, 90, 116, 0.13);
+  color: var(--accent-text);
+  border-color: rgba(var(--accent-rgb), 0.22);
+  background: rgba(var(--accent-rgb), 0.13);
 }
 
 .lsr-row-icon.is-violet {
-  color: #d8ccff;
+  color: var(--violet-text);
   border-color: rgba(167, 139, 250, 0.2);
   background: rgba(167, 139, 250, 0.11);
 }
@@ -5012,7 +5064,7 @@ dialog::backdrop {
 }
 
 .lsr-settings-note {
-  font-size: 11.5px;
+  font-size: 12px;
   line-height: 1.55;
   color: var(--subtle);
 }
@@ -5023,9 +5075,17 @@ dialog::backdrop {
   align-items: center;
   justify-content: flex-end;
   gap: 8px;
-  padding: 11px 20px 13px;
-  border-top: 1px solid rgba(255, 255, 255, 0.07);
-  background: rgba(255, 255, 255, 0.018);
+  padding: 10px 14px;
+  border-radius: 18px;
+}
+
+.lsr-settings-footer-note {
+  margin-right: auto;
+  min-width: 0;
+  flex: 1;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--subtle);
 }
 
 .lsr-settings-footer .lsr-footer-error {
@@ -5036,24 +5096,203 @@ dialog::backdrop {
   text-overflow: ellipsis;
   white-space: nowrap;
   font-size: 12.5px;
-  color: #ff8d9f;
+  color: var(--danger-text);
+}
+
+.lsr-studio .appearance-settings {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.lsr-studio .appearance-theme-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.lsr-studio .appearance-theme-card {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  min-height: 72px;
+  padding: 14px 40px 14px 14px;
+  border-radius: 16px;
+  border: 1px solid rgba(var(--ink-rgb), 0.1);
+  background: rgba(var(--ink-rgb), 0.035);
+  text-align: left;
+  transition: border-color 0.18s ease, background 0.18s ease, box-shadow 0.18s ease;
+}
+
+.lsr-studio .appearance-theme-card:hover {
+  border-color: rgba(var(--ink-rgb), 0.2);
+  background: rgba(var(--ink-rgb), 0.06);
+}
+
+.lsr-studio .appearance-theme-card.is-active {
+  border-color: rgba(var(--accent-rgb), 0.45);
+  background: linear-gradient(140deg, rgba(var(--accent-rgb), 0.18), rgba(var(--accent-rgb), 0.06));
+  box-shadow:
+    inset 0 1px 0 rgba(var(--ink-rgb), 0.1),
+    0 10px 24px rgba(var(--accent-deep-rgb), 0.12);
+}
+
+.lsr-studio .appearance-theme-icon {
+  width: 34px;
+  height: 34px;
+  border-radius: 12px;
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+  border: 1px solid rgba(var(--ink-rgb), 0.1);
+  background: rgba(var(--ink-rgb), 0.05);
+  color: var(--muted);
+}
+
+.lsr-studio .appearance-theme-card.is-active .appearance-theme-icon {
+  color: var(--accent-text);
+  border-color: rgba(var(--accent-rgb), 0.28);
+  background: rgba(var(--accent-rgb), 0.16);
+}
+
+.lsr-studio .appearance-theme-copy {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.lsr-studio .appearance-theme-copy strong {
+  font-size: 12.5px;
+  font-weight: 620;
+  color: var(--text);
+}
+
+.lsr-studio .appearance-theme-copy small {
+  font-size: 11px;
+  line-height: 1.35;
+  color: var(--muted);
+}
+
+.lsr-studio .appearance-check {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: linear-gradient(180deg, var(--accent-light), var(--accent-strong));
+  color: #fff;
+}
+
+.lsr-studio .appearance-accent-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.lsr-studio .appearance-accent-option {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 8px 11px;
+  border-radius: 14px;
+  border: 1px solid transparent;
+  transition: background 0.18s ease, border-color 0.18s ease;
+}
+
+.lsr-studio .appearance-accent-option:hover {
+  background: rgba(var(--ink-rgb), 0.045);
+}
+
+.lsr-studio .appearance-accent-option.is-active {
+  border-color: rgba(var(--accent-rgb), 0.35);
+  background: rgba(var(--accent-rgb), 0.1);
+}
+
+.lsr-studio .appearance-accent-swatch {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  border: 2px solid rgba(var(--ink-rgb), 0.35);
+  color: #fff;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.35),
+    0 6px 16px rgba(var(--shadow-rgb), 0.25);
+}
+
+.lsr-studio .appearance-accent-option.is-active .appearance-accent-swatch {
+  box-shadow:
+    0 0 0 3px var(--bg),
+    0 0 0 5px rgba(var(--accent-rgb), 0.55);
+}
+
+.lsr-studio .appearance-accent-label {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.lsr-studio .appearance-accent-option.is-active .appearance-accent-label {
+  color: var(--text);
+}
+
+.lsr-studio .appearance-current-accent {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 24px;
+  padding: 0 8px;
+  border-radius: 999px;
+  border: 1px solid rgba(var(--ink-rgb), 0.1);
+  background: rgba(var(--ink-rgb), 0.045);
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.lsr-studio .appearance-swatch-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+}
+
+.lsr-studio .appearance-note-card {
+  padding: 13px 15px;
+}
+
+@media (max-width: 900px) {
+  .lsr-studio .appearance-theme-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .lsr-studio .appearance-accent-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
 }
 
 .lsr-kbd {
   height: 20px;
   padding: 0 6px;
   border-radius: 6px;
-  border: 1px solid rgba(255, 255, 255, 0.11);
-  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(var(--ink-rgb), 0.11);
+  background: rgba(var(--ink-rgb), 0.04);
   display: inline-flex;
   align-items: center;
   font-family: var(--mono);
   font-size: 11.5px;
   font-weight: 550;
-  color: #dfe2ea;
+  color: var(--text-soft);
 }
 
-.lsr-hotkey-button {
+.lsr-studio .lsr-hotkey-button {
   min-width: 0;
   flex: 1;
   min-height: 36px;
@@ -5063,26 +5302,26 @@ dialog::backdrop {
   gap: 8px;
   padding: 0 10px;
   border-radius: 11px;
-  border: 1px solid rgba(255, 255, 255, 0.085);
-  background: rgba(6, 8, 13, 0.36);
+  border: 1px solid rgba(var(--ink-rgb), 0.085);
+  background: var(--field-bg);
   text-align: left;
   transition: border-color 0.18s ease, background 0.18s ease;
 }
 
-.lsr-hotkey-button:hover {
-  border-color: rgba(255, 255, 255, 0.15);
-  background: rgba(255, 255, 255, 0.04);
+.lsr-studio .lsr-hotkey-button:hover {
+  border-color: rgba(var(--ink-rgb), 0.15);
+  background: rgba(var(--ink-rgb), 0.04);
 }
 
-.lsr-hotkey-button.is-recording {
-  border-color: rgba(251, 90, 116, 0.45);
-  background: rgba(251, 90, 116, 0.1);
+.lsr-studio .lsr-hotkey-button.is-recording {
+  border-color: rgba(var(--accent-rgb), 0.45);
+  background: rgba(var(--accent-rgb), 0.1);
 }
 
-.lsr-hotkey-hint {
+.lsr-studio .lsr-hotkey-hint {
   margin-top: 5px;
   font-size: 11.5px;
-  color: #e7c27d;
+  color: var(--warning-text);
 }
 
 .lsr-shortcut-row {
@@ -5092,8 +5331,8 @@ dialog::backdrop {
   gap: 10px;
   padding: 7px 9px;
   border-radius: 10px;
-  border: 1px solid rgba(255, 255, 255, 0.065);
-  background: rgba(255, 255, 255, 0.022);
+  border: 1px solid rgba(var(--ink-rgb), 0.065);
+  background: rgba(var(--ink-rgb), 0.022);
   font-size: 12.5px;
   color: var(--muted);
 }
@@ -5108,8 +5347,8 @@ dialog::backdrop {
   gap: 10px;
   padding: 11px 12px;
   border-radius: 14px;
-  border: 1px solid rgba(255, 255, 255, 0.075);
-  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(var(--ink-rgb), 0.075);
+  background: rgba(var(--ink-rgb), 0.03);
 }
 
 .lsr-about-banner .brand-mark {
@@ -5132,47 +5371,129 @@ dialog::backdrop {
   color: var(--subtle);
 }
 
-.lsr-github-button {
+.lsr-studio .lsr-github-button {
   width: 100%;
   min-height: 36px;
   padding: 0 11px;
   border-radius: 11px;
-  border: 1px solid rgba(255, 255, 255, 0.085);
-  background: rgba(255, 255, 255, 0.035);
+  border: 1px solid rgba(var(--ink-rgb), 0.085);
+  background: rgba(var(--ink-rgb), 0.035);
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
   font-size: 12.5px;
   font-weight: 550;
-  color: #dfe2ea;
+  color: var(--text-soft);
   transition: border-color 0.18s ease, background 0.18s ease;
 }
 
-.lsr-github-button:hover {
-  border-color: rgba(251, 90, 116, 0.35);
-  background: rgba(255, 255, 255, 0.06);
+.lsr-studio .lsr-github-button:hover {
+  border-color: rgba(var(--accent-rgb), 0.35);
+  background: rgba(var(--ink-rgb), 0.06);
 }
 
-.lsr-mcp-reveal {
-  padding: 13px 14px;
-  border-radius: 17px;
-  border: 1px solid rgba(245, 158, 11, 0.38);
-  background: linear-gradient(155deg, rgba(245, 158, 11, 0.13), rgba(245, 158, 11, 0.045));
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.07);
+.lsr-mcp-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 300;
+  margin: 0 !important;
+  padding: 28px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(4, 5, 9, 0.68);
+  backdrop-filter: blur(10px);
+}
+
+.lsr-mcp-modal {
+  width: min(640px, 100%);
+  max-height: min(88vh, 780px);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border-radius: 22px;
+  border: 1px solid rgba(var(--ink-rgb), 0.14);
+  background: var(--modal-bg);
+  box-shadow: 0 32px 96px rgba(var(--shadow-rgb), 0.68), inset 0 1px 0 rgba(var(--ink-rgb), 0.1);
+}
+
+.lsr-mcp-modal.is-reveal {
+  width: min(700px, 100%);
+  border-color: rgba(245, 158, 11, 0.36);
+}
+
+.lsr-mcp-modal-head {
+  flex-shrink: 0;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 18px 20px 14px;
+  border-bottom: 1px solid rgba(var(--ink-rgb), 0.08);
+}
+
+.lsr-mcp-modal-head h3 {
+  font-size: 16px;
+  font-weight: 640;
+  letter-spacing: -0.02em;
+  color: var(--text);
+}
+
+.lsr-mcp-modal-head p {
+  margin-top: 3px;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--muted);
+}
+
+.lsr-mcp-modal-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 18px 20px;
+  font-size: 13px;
+}
+
+.lsr-mcp-modal-foot {
+  flex-shrink: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 20px 14px;
+  border-top: 1px solid rgba(var(--ink-rgb), 0.08);
+  background: rgba(var(--ink-rgb), 0.022);
+}
+
+.lsr-mcp-modal-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+}
+
+.lsr-mcp-modal-body::-webkit-scrollbar {
+  width: 5px;
+}
+
+.lsr-mcp-modal-body::-webkit-scrollbar-thumb {
+  border-radius: 999px;
+  background: rgba(var(--ink-rgb), 0.14);
 }
 
 .lsr-code-block {
   margin-top: 9px;
   padding: 10px;
   border-radius: 11px;
-  border: 1px solid rgba(255, 255, 255, 0.085);
-  background: rgba(5, 7, 11, 0.48);
+  border: 1px solid rgba(var(--ink-rgb), 0.085);
+  background: var(--code-bg);
   font-family: var(--mono);
   font-size: 12px;
   line-height: 1.6;
   overflow-wrap: anywhere;
-  color: #dfe2ea;
+  color: var(--text-soft);
 }
 
 .lsr-code-block.is-pre {
@@ -5191,8 +5512,8 @@ dialog::backdrop {
   margin-top: 10px;
   padding: 9px 10px;
   border-radius: 12px;
-  border: 1px solid rgba(255, 255, 255, 0.075);
-  background: rgba(5, 7, 11, 0.32);
+  border: 1px solid rgba(var(--ink-rgb), 0.075);
+  background: var(--inset-bg);
 }
 
 .lsr-mcp-status-main {
@@ -5213,7 +5534,7 @@ dialog::backdrop {
 
 .lsr-status-dot.is-on {
   background: var(--rose);
-  box-shadow: 0 0 10px rgba(251, 90, 116, 0.65);
+  box-shadow: 0 0 10px rgba(var(--accent-rgb), 0.65);
 }
 
 .lsr-status-dot.is-agent {
@@ -5230,8 +5551,8 @@ dialog::backdrop {
   height: 20px;
   padding: 0 7px;
   border-radius: 999px;
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(var(--ink-rgb), 0.08);
+  background: rgba(var(--ink-rgb), 0.04);
   display: inline-flex;
   align-items: center;
   gap: 4px;
@@ -5243,7 +5564,7 @@ dialog::backdrop {
 .lsr-status-pill.is-pending {
   border-color: rgba(245, 158, 11, 0.3);
   background: rgba(245, 158, 11, 0.1);
-  color: #e7c27d;
+  color: var(--warning-text);
 }
 
 .lsr-mcp-actions {
@@ -5277,8 +5598,8 @@ dialog::backdrop {
   gap: 12px;
   padding: 8px 9px;
   border-radius: 11px;
-  border: 1px solid rgba(255, 255, 255, 0.065);
-  background: rgba(255, 255, 255, 0.022);
+  border: 1px solid rgba(var(--ink-rgb), 0.065);
+  background: rgba(var(--ink-rgb), 0.022);
 }
 
 .lsr-mcp-scope-row + .lsr-mcp-scope-row {
@@ -5288,8 +5609,8 @@ dialog::backdrop {
 .lsr-token-card {
   padding: 11px 12px;
   border-radius: 14px;
-  border: 1px solid rgba(255, 255, 255, 0.075);
-  background: rgba(5, 7, 11, 0.32);
+  border: 1px solid rgba(var(--ink-rgb), 0.075);
+  background: var(--inset-bg);
 }
 
 .lsr-token-card + .lsr-token-card {
@@ -5339,7 +5660,7 @@ dialog::backdrop {
 .lsr-token-scopes span {
   padding: 2px 6px;
   border-radius: 6px;
-  background: rgba(255, 255, 255, 0.055);
+  background: rgba(var(--ink-rgb), 0.055);
   font-size: 11px;
   color: var(--muted);
 }
@@ -5356,8 +5677,8 @@ dialog::backdrop {
   max-height: 240px;
   overflow: auto;
   border-radius: 12px;
-  border: 1px solid rgba(255, 255, 255, 0.075);
-  background: rgba(5, 7, 11, 0.22);
+  border: 1px solid rgba(var(--ink-rgb), 0.075);
+  background: var(--inset-bg-soft);
 }
 
 .lsr-audit-row {
@@ -5369,7 +5690,7 @@ dialog::backdrop {
 }
 
 .lsr-audit-row + .lsr-audit-row {
-  border-top: 1px solid rgba(255, 255, 255, 0.06);
+  border-top: 1px solid rgba(var(--ink-rgb), 0.06);
 }
 
 .lsr-audit-row .is-time {
@@ -5391,29 +5712,29 @@ dialog::backdrop {
   border-radius: 12px;
   border: 1px solid rgba(245, 158, 11, 0.35);
   background: rgba(245, 158, 11, 0.09);
-  color: #e7c27d;
+  color: var(--warning-text);
   font-size: 12.5px;
   line-height: 1.5;
 }
 
 .lsr-alert.is-rose {
-  border-color: rgba(251, 90, 116, 0.36);
-  background: rgba(251, 90, 116, 0.09);
-  color: #ff9eae;
+  border-color: rgba(var(--accent-rgb), 0.36);
+  background: rgba(var(--accent-rgb), 0.09);
+  color: var(--danger-text);
 }
 
-.lsr-select-root {
+.lsr-studio .lsr-select-root {
   position: relative;
   width: 100%;
 }
 
-.lsr-select-trigger {
+.lsr-studio .lsr-select-trigger {
   width: 100%;
-  min-height: 34px;
-  padding: 0 10px;
-  border-radius: 11px;
-  border: 1px solid rgba(255, 255, 255, 0.085);
-  background: rgba(6, 8, 13, 0.4);
+  min-height: 40px;
+  padding: 0 7px 0 13px;
+  border-radius: 12px;
+  border: 1px solid rgba(var(--ink-rgb), 0.17);
+  background: var(--field-bg-strong);
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -5421,86 +5742,119 @@ dialog::backdrop {
   font-size: 12.5px;
   font-weight: 550;
   color: var(--text);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.035);
+  box-shadow: inset 0 1px 0 rgba(var(--ink-rgb), 0.045), 0 1px 2px rgba(var(--shadow-rgb), 0.18);
   text-align: left;
-  transition: border-color 0.18s ease, background 0.18s ease;
+  transition: border-color 0.18s ease, background 0.18s ease, box-shadow 0.18s ease;
 }
 
-.lsr-select-trigger:hover {
-  border-color: rgba(255, 255, 255, 0.15);
-  background: rgba(255, 255, 255, 0.04);
+.lsr-studio .lsr-select-trigger:hover {
+  border-color: rgba(var(--ink-rgb), 0.28);
+  background: rgba(var(--ink-rgb), 0.055);
 }
 
-.lsr-select-trigger:disabled {
+.lsr-studio .lsr-select-trigger.is-open {
+  border-color: rgba(var(--accent-rgb), 0.55);
+  background: var(--field-bg-strong);
+  box-shadow: 0 0 0 3px rgba(var(--accent-rgb), 0.12);
+}
+
+.lsr-studio .lsr-select-trigger:disabled {
   opacity: 0.45;
   cursor: not-allowed;
 }
 
-.lsr-select-trigger .icon {
-  width: 13px;
-  height: 13px;
-  color: var(--subtle);
-  transition: transform 0.15s ease;
+.lsr-studio .lsr-select-value {
+  min-width: 0;
+  flex: 1;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
 }
 
-.lsr-select-trigger.is-open .icon {
+.lsr-studio .lsr-select-trigger .icon {
+  width: 28px;
+  height: 28px;
+  padding: 7px;
+  flex-shrink: 0;
+  border-radius: 9px;
+  border: 1px solid rgba(var(--ink-rgb), 0.09);
+  background: rgba(var(--ink-rgb), 0.06);
+  color: var(--text);
+  transition: transform 0.15s ease, background 0.18s ease;
+}
+
+.lsr-studio .lsr-select-trigger.is-open .icon {
   transform: rotate(180deg);
+  background: rgba(var(--accent-rgb), 0.16);
 }
 
-.lsr-select-menu {
-  position: absolute;
-  z-index: 220;
-  left: 0;
-  right: 0;
-  margin-top: 6px;
-  padding: 5px;
-  max-height: 240px;
+.lsr-studio .lsr-select-menu {
+  position: fixed;
+  z-index: 1000;
+  padding: 8px;
+  max-height: 300px;
   overflow-y: auto;
-  border-radius: 14px;
-  border: 1px solid rgba(255, 255, 255, 0.13);
-  background: rgba(16, 18, 26, 0.96);
-  box-shadow: 0 20px 48px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.09);
+  border-radius: 15px;
+  border: 1px solid rgba(var(--ink-rgb), 0.18);
+  background: var(--floating-bg);
+  box-shadow: 0 22px 54px rgba(var(--shadow-rgb), 0.62), inset 0 1px 0 rgba(var(--ink-rgb), 0.08);
   backdrop-filter: blur(24px);
 }
 
-.lsr-select-option {
+.lsr-studio .lsr-select-option {
   width: 100%;
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: space-between;
-  gap: 8px;
-  padding: 7px 8px;
-  border-radius: 9px;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 10px;
   text-align: left;
   font-size: 12.5px;
-  color: #dfe2ea;
+  color: var(--text);
   transition: background 0.15s ease;
 }
 
-.lsr-select-option:hover {
-  background: rgba(255, 255, 255, 0.065);
+.lsr-studio .lsr-select-option:hover {
+  background: rgba(var(--ink-rgb), 0.075);
 }
 
-.lsr-select-option.is-active {
-  background: linear-gradient(180deg, #ff6b82, #e33a59);
+.lsr-studio .lsr-select-option.is-active {
+  background: linear-gradient(180deg, var(--accent-light), var(--accent-strong));
   color: #fff;
   font-weight: 600;
 }
 
-.lsr-select-option small {
+.lsr-studio .lsr-select-copy {
+  min-width: 0;
+  flex: 1;
   display: block;
-  margin-top: 1px;
+}
+
+.lsr-studio .lsr-select-label {
+  display: block;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.lsr-studio .lsr-select-option small {
+  display: block;
+  margin-top: 3px;
   font-size: 11px;
-  color: var(--subtle);
+  line-height: 1.45;
+  color: var(--muted);
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
-.lsr-select-option.is-active small {
-  color: rgba(255, 255, 255, 0.75);
+.lsr-studio .lsr-select-option.is-active small {
+  color: rgba(var(--ink-rgb), 0.84);
 }
 
-.lsr-select-option .icon {
-  width: 13px;
-  height: 13px;
+.lsr-studio .lsr-select-option .icon {
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+  margin-top: 2px;
 }
 
 .lsr-toggle {
@@ -5510,8 +5864,8 @@ dialog::backdrop {
   flex-shrink: 0;
   padding: 2px;
   border-radius: 999px;
-  border: 1px solid rgba(255, 255, 255, 0.11);
-  background: rgba(255, 255, 255, 0.09);
+  border: 1px solid rgba(var(--ink-rgb), 0.11);
+  background: rgba(var(--ink-rgb), 0.09);
   transition: background 0.2s ease, border-color 0.2s ease;
 }
 
@@ -5526,13 +5880,13 @@ dialog::backdrop {
   height: 15px;
   border-radius: 50%;
   background: #eef0f4;
-  box-shadow: 0 2px 5px rgba(0, 0, 0, 0.35);
+  box-shadow: 0 2px 5px rgba(var(--shadow-rgb), 0.35);
   transition: transform 0.2s cubic-bezier(0.22, 0.8, 0.28, 1);
 }
 
 .lsr-toggle.is-on {
-  border-color: rgba(251, 90, 116, 0.4);
-  background: linear-gradient(180deg, #ff6b82, #e33a59);
+  border-color: rgba(var(--accent-rgb), 0.4);
+  background: linear-gradient(180deg, var(--accent-light), var(--accent-strong));
 }
 
 .lsr-toggle.is-on span {
@@ -5545,7 +5899,7 @@ dialog::backdrop {
 }
 
 .lsr-save-dialog .lsr-modal-header {
-  border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+  border-bottom: 1px solid rgba(var(--ink-rgb), 0.07);
 }
 
 .lsr-save-dialog p {
@@ -5556,7 +5910,7 @@ dialog::backdrop {
 }
 
 .lsr-save-dialog p strong {
-  color: #e7e9ef;
+  color: var(--text-soft);
 }
 
 .lsr-mcp-approval-shell {
@@ -5572,7 +5926,7 @@ dialog::backdrop {
   justify-content: space-between;
   gap: 12px;
   padding: 18px 20px 14px;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+  border-bottom: 1px solid rgba(var(--ink-rgb), 0.07);
 }
 
 .lsr-mcp-approval-head h2 {
@@ -5601,8 +5955,8 @@ dialog::backdrop {
 .lsr-approval-block {
   padding: 10px 11px;
   border-radius: 13px;
-  border: 1px solid rgba(255, 255, 255, 0.075);
-  background: rgba(5, 7, 11, 0.3);
+  border: 1px solid rgba(var(--ink-rgb), 0.075);
+  background: var(--inset-bg);
 }
 
 .lsr-approval-block-label {
@@ -5617,7 +5971,7 @@ dialog::backdrop {
   margin-top: 4px;
   font-size: 12.5px;
   font-weight: 600;
-  color: #e7e9ef;
+  color: var(--text-soft);
 }
 
 .lsr-approval-block .mono-line {
@@ -5636,8 +5990,8 @@ dialog::backdrop {
   justify-content: flex-end;
   gap: 7px;
   padding: 11px 20px 13px;
-  border-top: 1px solid rgba(255, 255, 255, 0.07);
-  background: rgba(255, 255, 255, 0.018);
+  border-top: 1px solid rgba(var(--ink-rgb), 0.07);
+  background: rgba(var(--ink-rgb), 0.018);
 }
 
 .lsr-record-options-grid {
@@ -5667,24 +6021,24 @@ dialog::backdrop {
   gap: 3px;
   padding: 8px;
   border-radius: 12px;
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(var(--ink-rgb), 0.08);
+  background: rgba(var(--ink-rgb), 0.03);
   text-align: left;
   font-size: 12px;
   font-weight: 600;
-  color: #dfe2ea;
+  color: var(--text-soft);
   transition: border-color 0.18s ease, background 0.18s ease;
 }
 
 .lsr-framing-option:hover {
-  border-color: rgba(255, 255, 255, 0.16);
-  background: rgba(255, 255, 255, 0.055);
+  border-color: rgba(var(--ink-rgb), 0.16);
+  background: rgba(var(--ink-rgb), 0.055);
 }
 
 .lsr-framing-option.is-active {
-  border-color: rgba(251, 90, 116, 0.42);
-  background: linear-gradient(145deg, rgba(251, 90, 116, 0.2), rgba(251, 90, 116, 0.06));
-  color: #ffc0ca;
+  border-color: rgba(var(--accent-rgb), 0.42);
+  background: linear-gradient(145deg, rgba(var(--accent-rgb), 0.2), rgba(var(--accent-rgb), 0.06));
+  color: var(--accent-text);
 }
 
 .lsr-framing-option .icon {
@@ -5731,7 +6085,7 @@ dialog::backdrop {
   gap: 8px;
   margin-top: 9px;
   padding-top: 9px;
-  border-top: 1px solid rgba(255, 255, 255, 0.065);
+  border-top: 1px solid rgba(var(--ink-rgb), 0.065);
 }
 
 .lsr-record-stage .record-preview {
@@ -5752,28 +6106,28 @@ dialog::backdrop {
   position: fixed;
   inset: 8px;
   border-radius: 18px;
-  border: 1.5px solid rgba(255, 255, 255, 0.52);
+  border: 1.5px solid rgba(var(--ink-rgb), 0.52);
   box-shadow:
-    inset 0 0 0 1px rgba(0, 0, 0, 0.22),
-    inset 0 0 36px rgba(255, 255, 255, 0.025),
-    0 0 28px rgba(251, 90, 116, 0.16);
+    inset 0 0 0 1px rgba(var(--shadow-rgb), 0.22),
+    inset 0 0 36px rgba(var(--ink-rgb), 0.025),
+    0 0 28px rgba(var(--accent-rgb), 0.16);
   pointer-events: none;
 }
 
 .guide-frame {
   position: absolute;
   border-radius: 18px;
-  border: 1.5px solid rgba(255, 255, 255, 0.58);
+  border: 1.5px solid rgba(var(--ink-rgb), 0.58);
   box-shadow:
-    0 0 0 1px rgba(0, 0, 0, 0.36),
-    0 0 34px rgba(255, 255, 255, 0.08);
+    0 0 0 1px rgba(var(--shadow-rgb), 0.36),
+    0 0 34px rgba(var(--ink-rgb), 0.08);
   pointer-events: auto;
 }
 
 .guide-frame.is-desktop {
   border-color: rgba(203, 225, 255, 0.7);
   box-shadow:
-    0 0 0 1px rgba(0, 0, 0, 0.36),
+    0 0 0 1px rgba(var(--shadow-rgb), 0.36),
     0 0 0 4px rgba(125, 211, 252, 0.08),
     0 0 34px rgba(125, 211, 252, 0.16);
 }
@@ -5781,9 +6135,9 @@ dialog::backdrop {
 .guide-frame.is-mobile {
   border-color: rgba(255, 126, 148, 0.94);
   box-shadow:
-    0 0 0 1px rgba(0, 0, 0, 0.36),
-    0 0 0 4px rgba(251, 90, 116, 0.08),
-    0 0 34px rgba(251, 90, 116, 0.24);
+    0 0 0 1px rgba(var(--shadow-rgb), 0.36),
+    0 0 0 4px rgba(var(--accent-rgb), 0.08),
+    0 0 34px rgba(var(--accent-rgb), 0.24);
   transition: left 70ms linear;
   pointer-events: none;
 }
@@ -5791,22 +6145,22 @@ dialog::backdrop {
 .guide-frame.is-rose {
   border-color: rgba(255, 126, 148, 0.94);
   box-shadow:
-    0 0 0 1px rgba(0, 0, 0, 0.36),
-    0 0 0 4px rgba(251, 90, 116, 0.08),
-    0 0 34px rgba(251, 90, 116, 0.24);
+    0 0 0 1px rgba(var(--shadow-rgb), 0.36),
+    0 0 0 4px rgba(var(--accent-rgb), 0.08),
+    0 0 34px rgba(var(--accent-rgb), 0.24);
 }
 
 .guide-frame.is-recording {
   box-shadow:
-    0 0 0 9999px rgba(0, 0, 0, 0.46),
-    0 0 0 1px rgba(0, 0, 0, 0.36),
-    0 0 34px rgba(251, 90, 116, 0.24);
+    0 0 0 9999px rgba(var(--shadow-rgb), 0.46),
+    0 0 0 1px rgba(var(--shadow-rgb), 0.36),
+    0 0 34px rgba(var(--accent-rgb), 0.24);
 }
 
 .guide-frame.is-dual-recording {
   box-shadow:
-    0 0 0 9999px rgba(0, 0, 0, 0.46),
-    0 0 0 1px rgba(0, 0, 0, 0.36),
+    0 0 0 9999px rgba(var(--shadow-rgb), 0.46),
+    0 0 0 1px rgba(var(--shadow-rgb), 0.36),
     0 0 0 4px rgba(125, 211, 252, 0.08),
     0 0 34px rgba(125, 211, 252, 0.16);
 }
@@ -5818,14 +6172,14 @@ dialog::backdrop {
   height: 28px;
   padding: 0 11px;
   border-radius: 999px;
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  background: rgba(12, 14, 20, 0.72);
+  border: 1px solid rgba(var(--ink-rgb), 0.14);
+  background: var(--overlay-bg);
   color: #f2f4f8;
   font-size: 12.5px;
   font-weight: 650;
   letter-spacing: 0.02em;
   white-space: nowrap;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.34), inset 0 1px 0 rgba(255, 255, 255, 0.12);
+  box-shadow: 0 8px 24px rgba(var(--shadow-rgb), 0.34), inset 0 1px 0 rgba(var(--ink-rgb), 0.12);
   backdrop-filter: blur(20px) saturate(140%);
   -webkit-backdrop-filter: blur(20px) saturate(140%);
 }
@@ -5838,7 +6192,7 @@ dialog::backdrop {
 
 .guide-label.is-mobile {
   color: #ffc5cf;
-  border-color: rgba(251, 90, 116, 0.4);
+  border-color: rgba(var(--accent-rgb), 0.4);
   background: rgba(30, 13, 19, 0.74);
 }
 
@@ -5846,8 +6200,8 @@ dialog::backdrop {
   width: 6px;
   height: 6px;
   border-radius: 50%;
-  background: #fb5a74;
-  box-shadow: 0 0 10px rgba(251, 90, 116, 0.75);
+  background: var(--accent);
+  box-shadow: 0 0 10px rgba(var(--accent-rgb), 0.75);
 }
 
 .guide-label.is-desktop .guide-label-dot {
@@ -5864,14 +6218,14 @@ dialog::backdrop {
   max-width: calc(100vw - 32px);
   padding: 8px 14px;
   border-radius: 999px;
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  background: rgba(12, 14, 20, 0.82);
-  color: #e9ebf1;
+  border: 1px solid rgba(var(--ink-rgb), 0.12);
+  background: var(--overlay-bg);
+  color: var(--text-soft);
   font-size: 12.5px;
   font-weight: 600;
   line-height: 1.35;
   text-align: center;
-  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.11);
+  box-shadow: 0 14px 36px rgba(var(--shadow-rgb), 0.42), inset 0 1px 0 rgba(var(--ink-rgb), 0.11);
   backdrop-filter: blur(22px) saturate(140%);
   -webkit-backdrop-filter: blur(22px) saturate(140%);
   pointer-events: none;
@@ -5888,9 +6242,9 @@ dialog::backdrop {
   gap: 2px;
   padding: 5px;
   border-radius: 999px;
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  background: rgba(12, 14, 20, 0.86);
-  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.48), inset 0 1px 0 rgba(255, 255, 255, 0.12);
+  border: 1px solid rgba(var(--ink-rgb), 0.12);
+  background: var(--overlay-bg);
+  box-shadow: 0 18px 48px rgba(var(--shadow-rgb), 0.48), inset 0 1px 0 rgba(var(--ink-rgb), 0.12);
   backdrop-filter: blur(24px) saturate(140%);
   -webkit-backdrop-filter: blur(24px) saturate(140%);
 }
@@ -5903,7 +6257,7 @@ dialog::backdrop {
   align-items: center;
   gap: 6px;
   border: 1px solid transparent;
-  color: #b8bfce;
+  color: var(--muted);
   font-size: 12.5px;
   font-weight: 600;
   white-space: nowrap;
@@ -5912,26 +6266,26 @@ dialog::backdrop {
 
 .guide-toolbar-btn:hover {
   color: #fff;
-  background: rgba(255, 255, 255, 0.08);
+  background: rgba(var(--ink-rgb), 0.08);
 }
 
 .guide-toolbar-btn.is-active {
   color: #fff;
-  border-color: rgba(255, 255, 255, 0.16);
-  background: linear-gradient(180deg, #ff6b82, #e33a59);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.24), 0 8px 18px rgba(225, 29, 72, 0.28);
+  border-color: rgba(var(--ink-rgb), 0.16);
+  background: linear-gradient(180deg, var(--accent-light), var(--accent-strong));
+  box-shadow: inset 0 1px 0 rgba(var(--ink-rgb), 0.24), 0 8px 18px rgba(var(--accent-deep-rgb), 0.28);
 }
 
 .guide-toolbar-btn.is-sky.is-active {
   background: linear-gradient(180deg, #49bdf5, #0d8ecf);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22), 0 8px 18px rgba(14, 165, 233, 0.26);
+  box-shadow: inset 0 1px 0 rgba(var(--ink-rgb), 0.22), 0 8px 18px rgba(14, 165, 233, 0.26);
 }
 
 .guide-toolbar-sep {
   width: 1px;
   height: 18px;
   margin: 0 4px;
-  background: rgba(255, 255, 255, 0.12);
+  background: rgba(var(--ink-rgb), 0.12);
 }
 
 .guide-action-bar {
@@ -5942,11 +6296,11 @@ dialog::backdrop {
   gap: 8px;
   padding: 7px 9px 7px 11px;
   border-radius: 16px;
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  background: rgba(12, 14, 20, 0.86);
-  color: #f4f5f8;
+  border: 1px solid rgba(var(--ink-rgb), 0.12);
+  background: var(--overlay-bg);
+  color: var(--text);
   font-size: 12.5px;
-  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.48), inset 0 1px 0 rgba(255, 255, 255, 0.12);
+  box-shadow: 0 18px 48px rgba(var(--shadow-rgb), 0.48), inset 0 1px 0 rgba(var(--ink-rgb), 0.12);
   backdrop-filter: blur(24px) saturate(140%);
   -webkit-backdrop-filter: blur(24px) saturate(140%);
 }
@@ -5963,8 +6317,8 @@ dialog::backdrop {
   align-items: center;
   gap: 4px;
   padding-left: 8px;
-  border-left: 1px solid rgba(255, 255, 255, 0.12);
-  color: #ffc0ca;
+  border-left: 1px solid rgba(var(--ink-rgb), 0.12);
+  color: var(--accent-text);
   font-size: 12.5px;
   white-space: nowrap;
 }
@@ -5976,9 +6330,9 @@ dialog::backdrop {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  background: rgba(255, 255, 255, 0.055);
-  color: #e7e9ef;
+  border: 1px solid rgba(var(--ink-rgb), 0.1);
+  background: rgba(var(--ink-rgb), 0.055);
+  color: var(--text-soft);
   font-size: 12.5px;
   font-weight: 600;
   white-space: nowrap;
@@ -5986,16 +6340,16 @@ dialog::backdrop {
 }
 
 .guide-action-btn:hover {
-  background: rgba(255, 255, 255, 0.09);
-  border-color: rgba(255, 255, 255, 0.16);
+  background: rgba(var(--ink-rgb), 0.09);
+  border-color: rgba(var(--ink-rgb), 0.16);
   transform: translateY(-1px);
 }
 
 .guide-action-btn.is-primary {
   color: #fff;
-  border-color: rgba(255, 255, 255, 0.16);
-  background: linear-gradient(180deg, #ff6b82, #e33a59);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.24), 0 8px 18px rgba(225, 29, 72, 0.28);
+  border-color: rgba(var(--ink-rgb), 0.16);
+  background: linear-gradient(180deg, var(--accent-light), var(--accent-strong));
+  box-shadow: inset 0 1px 0 rgba(var(--ink-rgb), 0.24), 0 8px 18px rgba(var(--accent-deep-rgb), 0.28);
 }
 
 .guide-handle {
@@ -6003,18 +6357,18 @@ dialog::backdrop {
   width: 14px;
   height: 14px;
   border-radius: 50%;
-  border: 2px solid #fb5a74;
-  background: rgba(255, 255, 255, 0.96);
+  border: 2px solid var(--accent);
+  background: rgba(var(--ink-rgb), 0.96);
   box-shadow:
-    0 0 0 3px rgba(251, 90, 116, 0.22),
-    0 6px 14px rgba(0, 0, 0, 0.38);
+    0 0 0 3px rgba(var(--accent-rgb), 0.22),
+    0 6px 14px rgba(var(--shadow-rgb), 0.38);
 }
 
 .guide-frame.is-desktop .guide-handle {
   border-color: #7dd3fc;
   box-shadow:
     0 0 0 3px rgba(125, 211, 252, 0.2),
-    0 6px 14px rgba(0, 0, 0, 0.38);
+    0 6px 14px rgba(var(--shadow-rgb), 0.38);
 }
 
 .guide-selection-frame {
@@ -6022,9 +6376,9 @@ dialog::backdrop {
   border-radius: 12px;
   border: 1.5px solid rgba(255, 132, 153, 0.95);
   box-shadow:
-    0 0 0 9999px rgba(0, 0, 0, 0.44),
-    0 0 0 1px rgba(0, 0, 0, 0.3),
-    0 0 30px rgba(251, 90, 116, 0.26);
+    0 0 0 9999px rgba(var(--shadow-rgb), 0.44),
+    0 0 0 1px rgba(var(--shadow-rgb), 0.3),
+    0 0 30px rgba(var(--accent-rgb), 0.26);
 }
 
 .guide-window-highlight {
@@ -6033,8 +6387,8 @@ dialog::backdrop {
   border: 1.5px solid rgba(125, 211, 252, 0.9);
   background: rgba(56, 189, 248, 0.08);
   box-shadow:
-    0 0 0 9999px rgba(0, 0, 0, 0.36),
-    0 0 0 1px rgba(0, 0, 0, 0.3),
+    0 0 0 9999px rgba(var(--shadow-rgb), 0.36),
+    0 0 0 1px rgba(var(--shadow-rgb), 0.3),
     0 0 30px rgba(56, 189, 248, 0.22);
   transition: left 75ms linear, top 75ms linear, width 75ms linear, height 75ms linear;
 }
@@ -6047,9 +6401,9 @@ dialog::backdrop {
   align-items: center;
   overflow: hidden;
   border-radius: 16px;
-  border: 1px solid rgba(255, 255, 255, 0.16);
-  background: rgba(12, 14, 20, 0.92);
-  box-shadow: 0 18px 44px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.12);
+  border: 1px solid rgba(var(--ink-rgb), 0.16);
+  background: var(--overlay-bg);
+  box-shadow: 0 18px 44px rgba(var(--shadow-rgb), 0.5), inset 0 1px 0 rgba(var(--ink-rgb), 0.12);
   backdrop-filter: blur(20px);
   pointer-events: none;
 }
@@ -6063,18 +6417,18 @@ dialog::backdrop {
   padding: 5px 8px;
   font-family: "SF Mono", ui-monospace, Menlo, monospace;
   font-size: 11.5px;
-  color: #dfe2ea;
+  color: var(--text-soft);
 }
 
 .lsr-studio .button.is-danger {
-  color: #ff8d9f;
-  border-color: rgba(251, 90, 116, 0.22);
-  background: rgba(251, 90, 116, 0.07);
+  color: var(--danger-text);
+  border-color: rgba(var(--accent-rgb), 0.22);
+  background: rgba(var(--accent-rgb), 0.07);
 }
 
 .lsr-studio .button.is-danger:hover {
-  background: rgba(251, 90, 116, 0.13);
-  border-color: rgba(251, 90, 116, 0.34);
+  background: rgba(var(--accent-rgb), 0.13);
+  border-color: rgba(var(--accent-rgb), 0.34);
 }
 
 .lsr-studio .button:disabled,
@@ -6098,8 +6452,8 @@ dialog::backdrop {
   gap: 11px;
   padding: 16px;
   border-radius: 16px;
-  border: 1px dashed rgba(255, 255, 255, 0.11);
-  background: rgba(255, 255, 255, 0.018);
+  border: 1px dashed rgba(var(--ink-rgb), 0.11);
+  background: rgba(var(--ink-rgb), 0.018);
 }
 
 .lsr-empty-item-icon {
@@ -6109,9 +6463,9 @@ dialog::backdrop {
   flex-shrink: 0;
   display: grid;
   place-items: center;
-  color: #ffc0ca;
-  border: 1px solid rgba(251, 90, 116, 0.22);
-  background: rgba(251, 90, 116, 0.11);
+  color: var(--accent-text);
+  border: 1px solid rgba(var(--accent-rgb), 0.22);
+  background: rgba(var(--accent-rgb), 0.11);
 }
 
 .lsr-empty-item-copy {
@@ -6146,7 +6500,7 @@ dialog::backdrop {
 
 .lsr-studio .saved-art-rose {
   background:
-    radial-gradient(34px 26px at 32% 30%, rgba(251, 90, 116, 0.66), transparent 72%),
+    radial-gradient(34px 26px at 32% 30%, rgba(var(--accent-rgb), 0.66), transparent 72%),
     linear-gradient(145deg, #301923, #0e1018);
 }
 
@@ -6164,8 +6518,8 @@ dialog::backdrop {
   top: 30%;
   height: 4px;
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.4);
-  box-shadow: 0 7px 0 rgba(255, 255, 255, 0.14);
+  background: rgba(var(--ink-rgb), 0.4);
+  box-shadow: 0 7px 0 rgba(var(--ink-rgb), 0.14);
 }
 
 .lsr-studio .saved-thumb {
@@ -6173,13 +6527,13 @@ dialog::backdrop {
 }
 
 .lsr-studio .record-mini-actions .icon-button.is-on {
-  color: #ffc0ca;
-  border-color: rgba(251, 90, 116, 0.28);
-  background: rgba(251, 90, 116, 0.11);
+  color: var(--accent-text);
+  border-color: rgba(var(--accent-rgb), 0.28);
+  background: rgba(var(--accent-rgb), 0.11);
 }
 
 .lsr-studio .record-mini-actions .icon-button.is-on:hover {
-  background: rgba(251, 90, 116, 0.18);
+  background: rgba(var(--accent-rgb), 0.18);
 }
 
 .lsr-studio .home-view::-webkit-scrollbar,
@@ -6198,12 +6552,13 @@ dialog::backdrop {
 .lsr-studio .lsr-modal-body::-webkit-scrollbar-thumb,
 .lsr-studio .lsr-audit-list::-webkit-scrollbar-thumb {
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.12);
+  background: rgba(var(--ink-rgb), 0.12);
 }
 
 .lsr-studio .view.snip-view,
 .lsr-studio .view.record-view,
-.lsr-studio .view.library-view {
+.lsr-studio .view.library-view,
+.lsr-studio .view.settings-view {
   min-height: 0;
 }
 
@@ -6224,7 +6579,7 @@ dialog::backdrop {
 }
 
 .lsr-studio .lsr-snip-empty p strong {
-  color: #e7e9ef;
+  color: var(--text-soft);
 }
 
 .lsr-studio .lsr-preview-shell .player-desktop .video-frame,
@@ -6240,20 +6595,20 @@ dialog::backdrop {
 .lsr-studio .lsr-preview-shell .player-desktop .video-frame > div {
   border-radius: 16px;
   box-shadow:
-    0 24px 54px rgba(0, 0, 0, 0.48),
-    0 0 0 1px rgba(255, 255, 255, 0.09);
+    0 24px 54px rgba(var(--shadow-rgb), 0.48),
+    0 0 0 1px rgba(var(--ink-rgb), 0.09);
 }
 
 .lsr-studio .lsr-preview-shell .player-portrait .video-frame > div {
   border-radius: 19px;
   box-shadow:
-    0 24px 54px rgba(0, 0, 0, 0.5),
-    0 0 0 1px rgba(251, 90, 116, 0.38),
-    0 0 36px rgba(251, 90, 116, 0.1);
+    0 24px 54px rgba(var(--shadow-rgb), 0.5),
+    0 0 0 1px rgba(var(--accent-rgb), 0.38),
+    0 0 36px rgba(var(--accent-rgb), 0.1);
 }
 
 .lsr-studio .lsr-preview-shell .player .video-frame > div > div:last-child {
-  background: rgba(0, 0, 0, 0.82);
+  background: rgba(var(--shadow-rgb), 0.82);
 }
 
 .lsr-thumb-fallback {
@@ -6262,9 +6617,9 @@ dialog::backdrop {
   display: flex;
   align-items: center;
   justify-content: center;
-  color: rgba(255, 255, 255, 0.48);
+  color: rgba(var(--ink-rgb), 0.48);
   background:
-    radial-gradient(80% 80% at 72% 28%, rgba(251, 90, 116, 0.18), transparent 66%),
+    radial-gradient(80% 80% at 72% 28%, rgba(var(--accent-rgb), 0.18), transparent 66%),
     linear-gradient(145deg, #1b1d29, #0b0d13);
 }
 
@@ -6301,7 +6656,7 @@ dialog::backdrop {
   position: absolute;
   inset: 0;
   pointer-events: none;
-  background: linear-gradient(180deg, rgba(0, 0, 0, 0.05) 0%, rgba(0, 0, 0, 0.46) 100%);
+  background: linear-gradient(180deg, rgba(var(--shadow-rgb), 0.05) 0%, rgba(var(--shadow-rgb), 0.46) 100%);
 }
 
 .lsr-studio .clip-thumb .clip-thumb-img {
@@ -6335,7 +6690,7 @@ dialog::backdrop {
   font-size: 12.5px;
   line-height: 1.45;
   background:
-    radial-gradient(70% 70% at 70% 24%, rgba(251, 90, 116, 0.13), transparent 66%),
+    radial-gradient(70% 70% at 70% 24%, rgba(var(--accent-rgb), 0.13), transparent 66%),
     radial-gradient(60% 60% at 20% 82%, rgba(124, 58, 237, 0.13), transparent 66%),
     linear-gradient(145deg, #10131c, #080a0f);
 }

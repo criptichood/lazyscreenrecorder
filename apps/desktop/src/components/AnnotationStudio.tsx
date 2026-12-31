@@ -1,6 +1,7 @@
 import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
+import { applySettingsAppearance, watchSystemTheme } from "../appearance";
 import { formatHotkeyLabel } from "../hotkey";
 import { lsrframeUrl, modShortcutLabel, subscribeTauriEvent } from "../platform";
 import {
@@ -18,9 +19,7 @@ import {
   Grid2x2,
   Highlighter,
   Hash,
-  Home,
   Image as ImageIcon,
-  Library,
   Lock,
   Maximize2,
   Monitor,
@@ -30,14 +29,11 @@ import {
   RefreshCw,
   Save,
   Scissors,
-  Settings,
   ShieldAlert,
-  ShieldCheck,
   Square,
   Trash2,
   Type,
   Undo2,
-  Video,
   X,
   ZoomIn,
   ZoomOut,
@@ -90,14 +86,15 @@ import type {
   ServiceStatus,
   ToolId,
 } from "../types";
+import { AppSidebar, type PrimaryView, type SettingsTab } from "./AppSidebar";
 import { ErrorBoundary } from "./ErrorBoundary";
 import { HomeWorkspace } from "./HomeWorkspace";
 import { LibraryWorkspace, type LibraryTarget } from "./LibraryWorkspace";
 import { McpApprovalDialog } from "./McpApprovalDialog";
 import { RecorderPanel } from "./RecorderPanel";
-import { SettingsDialog, type SettingsTab } from "./SettingsDialog";
+import { SETTINGS_TAB_META, SettingsView } from "./SettingsView";
 
-type WorkspaceView = "home" | "snip" | "record" | "library";
+type WorkspaceView = PrimaryView | "settings";
 
 const VIEW_META: Record<WorkspaceView, { kicker: string; label: string; subtitle: string }> = {
   home: {
@@ -120,6 +117,11 @@ const VIEW_META: Record<WorkspaceView, { kicker: string; label: string; subtitle
     label: "Library",
     subtitle: "Review, save, and export recordings",
   },
+  settings: {
+    kicker: "APPLICATION SETTINGS",
+    label: "Settings",
+    subtitle: "Preferences, shortcuts, MCP, and appearance",
+  },
 };
 
 const IS_MAC = navigator.userAgent.includes("Mac");
@@ -132,17 +134,6 @@ const PENCIL_CURSOR = `url("data:image/svg+xml,${encodeURIComponent(
 const BRUSH_CURSOR = `url("data:image/svg+xml,${encodeURIComponent(
   `<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24"><path d="M20.6 3.4a2 2 0 0 0-2.8 0L9.6 11.6l2.8 2.8 8.2-8.2a2 2 0 0 0 0-2.8z" fill="#ffffff" stroke="#111318" stroke-width="1.6" stroke-linejoin="round"/><path d="M4 20c.2-4.4 1.8-7.2 4.4-7.6 2.2-.3 3.6 1.2 3.8 3 0 1.4-.8 2.4-2 3-1.8.8-3.8 1.4-6.2 1.6z" fill="#fde047" stroke="#111318" stroke-width="1.6" stroke-linejoin="round"/></svg>`,
 )}") 3 17, crosshair`;
-
-const NAV_ITEMS: Array<{
-  id: WorkspaceView;
-  label: string;
-  icon: React.ComponentType<{ className?: string }>;
-}> = [
-  { id: "home", label: "Home", icon: Home },
-  { id: "snip", label: "Snip", icon: Scissors },
-  { id: "record", label: "Record", icon: Video },
-  { id: "library", label: "Library", icon: Library },
-];
 
 const COLOR_SWATCHES = [
   "#e11d48", // rose
@@ -256,8 +247,12 @@ export function AnnotationStudio() {
   const [spacePressed, setSpacePressed] = useState(false);
   const [isPanning, setIsPanning] = useState(false);
   const [hoverCursor, setHoverCursor] = useState<string>("grab");
-  const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsTab, setSettingsTab] = useState<SettingsTab>("general");
+  const settingsOpen = activeView === "settings";
+  const openSettings = useCallback((tab: SettingsTab) => {
+    setSettingsTab(tab);
+    setActiveView("settings");
+  }, []);
   const [toast, setToast] = useState<string | null>(null);
   const [savePrompt, setSavePrompt] = useState<{ path: string } | null>(null);
   const [savingImage, setSavingImage] = useState(false);
@@ -593,13 +588,11 @@ export function AnnotationStudio() {
     });
 
     const unlistenOpenSettings = subscribeTauriEvent("open-settings-request", () => {
-      setSettingsTab("general");
-      setSettingsOpen(true);
+      openSettings("general");
     });
 
     const unlistenOpenMcpSettings = subscribeTauriEvent("open-mcp-settings-request", () => {
-      setSettingsTab("mcp");
-      setSettingsOpen(true);
+      openSettings("mcp");
     });
 
     return () => {
@@ -609,7 +602,7 @@ export function AnnotationStudio() {
       unlistenOpenSettings();
       unlistenOpenMcpSettings();
     };
-  }, [selectCapture, showToast]);
+  }, [openSettings, selectCapture, showToast]);
 
   // Keep native OS drag-and-drop callback in a ref and subscribe once on mount
   useEffect(() => {
@@ -1444,6 +1437,27 @@ export function AnnotationStudio() {
     );
   };
 
+  const handleSaveAppearance = async (next: AppSettings) => {
+    applySettingsAppearance(next);
+    setBootstrap((b) => (b ? { ...b, settings: next } : b));
+    try {
+      const saved = await invoke<AppSettings>("save_settings", { settings: next });
+      applySettingsAppearance(saved);
+      setBootstrap((b) => (b ? { ...b, settings: saved } : b));
+    } catch (err) {
+      showToast(formatInvokeError(err, "Could not save appearance"));
+      await refreshBootstrap();
+    }
+  };
+
+  useEffect(() => {
+    const theme = bootstrap?.settings.theme ?? "dark";
+    const accent = bootstrap?.settings.accent ?? "rose";
+    applySettingsAppearance({ theme, accent });
+    if (theme !== "system") return;
+    return watchSystemTheme(() => applySettingsAppearance({ theme, accent }));
+  }, [bootstrap?.settings.theme, bootstrap?.settings.accent]);
+
   const needsScreenPermission = bootstrap && !bootstrap.permissions.screen_recording;
   const effectiveCursor = isPanning
     ? "grabbing"
@@ -1495,80 +1509,36 @@ export function AnnotationStudio() {
       </div>
 
       <div className="app-shell">
-        <aside className="nav-rail glass-panel" aria-label="Primary navigation">
-          <button
-            className="brand-mark"
-            type="button"
-            onClick={() => setActiveView("home")}
-            aria-label="LazyScreenRecorder home"
-          >
-            <span className="brand-lens" />
-          </button>
-
-          <nav className="nav-items">
-            {NAV_ITEMS.map(({ id, label, icon: Icon }) => {
-              const active = activeView === id;
-              return (
-                <button
-                  key={id}
-                  type="button"
-                  className={`nav-item ${active ? "is-active" : ""}`}
-                  aria-current={active ? "page" : undefined}
-                  onClick={() => setActiveView(id)}
-                >
-                  <Icon className="nav-icon h-4 w-4" />
-                  <span>{label}</span>
-                </button>
-              );
-            })}
-          </nav>
-
-          <div className="rail-footer">
-            <button
-              className={`rail-chip lsr-rail-mcp ${
-                mcpRail.live ? "is-live" : mcpRail.pending ? "is-pending" : ""
-              }`}
-              type="button"
-              onClick={() => {
-                setSettingsTab("mcp");
-                setSettingsOpen(true);
-              }}
-              title={
-                mcpRail.live
-                  ? "Local MCP active"
-                  : mcpRail.pending
-                    ? "Local MCP approval pending"
-                    : mcpRail.enabled
-                      ? "Local MCP enabled"
-                      : "Local MCP off"
-              }
-            >
-              <span className="rail-chip-dot" />
-              <ShieldCheck className="h-3.5 w-3.5" />
-              <span>MCP</span>
-            </button>
-            <button
-              className="rail-button"
-              type="button"
-              onClick={() => {
-                setSettingsTab("general");
-                setSettingsOpen(true);
-              }}
-              aria-label="Open Settings"
-              title="Settings"
-            >
-              <Settings className="h-4 w-4" />
-            </button>
-          </div>
-        </aside>
+        <AppSidebar
+          mode={activeView === "settings" ? "settings" : "workspace"}
+          activeView={activeView}
+          activeSettingsTab={settingsTab}
+          mcpRail={mcpRail}
+          onSelectView={(view) => setActiveView(view)}
+          onOpenSettings={openSettings}
+          onSelectSettingsTab={setSettingsTab}
+          onHome={() => setActiveView("home")}
+        />
 
         <div className="workspace">
           <header className="topbar">
             <div className="topbar-copy">
-              <span className="topbar-kicker">{VIEW_META[activeView].kicker}</span>
+              <span className="topbar-kicker">
+                {activeView === "settings"
+                  ? "APPLICATION SETTINGS"
+                  : VIEW_META[activeView].kicker}
+              </span>
               <div className="topbar-title-line">
-                <h1>{VIEW_META[activeView].label}</h1>
-                <span className="topbar-subtitle">{VIEW_META[activeView].subtitle}</span>
+                <h1>
+                  {activeView === "settings"
+                    ? SETTINGS_TAB_META[settingsTab].label
+                    : VIEW_META[activeView].label}
+                </h1>
+                <span className="topbar-subtitle">
+                  {activeView === "settings"
+                    ? SETTINGS_TAB_META[settingsTab].subtitle
+                    : VIEW_META[activeView].subtitle}
+                </span>
               </div>
             </div>
             <div className="topbar-tools">
@@ -1616,10 +1586,7 @@ export function AnnotationStudio() {
               </div>
               <button
                 type="button"
-                onClick={() => {
-                  setSettingsTab("shortcuts");
-                  setSettingsOpen(true);
-                }}
+                onClick={() => openSettings("shortcuts")}
                 className="lsr-banner-link"
               >
                 Remap in Settings
@@ -1643,10 +1610,7 @@ export function AnnotationStudio() {
                   }}
                   onOpenLibraryItem={openLibraryItem}
                   onNewRecording={() => setActiveView("record")}
-                  onOpenGeneralSettings={() => {
-                    setSettingsTab("general");
-                    setSettingsOpen(true);
-                  }}
+                  onOpenGeneralSettings={() => openSettings("general")}
                 />
               ) : (
                 <div className="lsr-loading">Loading workspace...</div>
@@ -2275,6 +2239,20 @@ export function AnnotationStudio() {
                 />
               )}
             </section>
+
+            <section
+              className={`view settings-view ${activeView === "settings" ? "is-active" : ""}`}
+            >
+              {bootstrap && (
+                <SettingsView
+                  tab={settingsTab}
+                  appVersion={bootstrap.app_version}
+                  settings={bootstrap.settings}
+                  onSave={handleSaveSettings}
+                  onSaveAppearance={handleSaveAppearance}
+                />
+              )}
+            </section>
           </main>
         </div>
       </div>
@@ -2451,16 +2429,6 @@ export function AnnotationStudio() {
         </div>
       )}
 
-      {bootstrap && (
-        <SettingsDialog
-          open={settingsOpen}
-          initialTab={settingsTab}
-          appVersion={bootstrap.app_version}
-          settings={bootstrap.settings}
-          onClose={() => setSettingsOpen(false)}
-          onSave={handleSaveSettings}
-        />
-      )}
       <McpApprovalDialog onToast={showToast} />
     </div>
   );

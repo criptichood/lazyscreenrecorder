@@ -55,7 +55,19 @@ export interface AppSettings {
   save_separate_audio: boolean;
   separate_audio_format: SeparateAudioFormat;
   encoder_preference: EncoderPreference;
+  theme: ThemePreference;
+  accent: AccentColor;
 }
+
+export type ThemePreference = "system" | "dark" | "light";
+export type AccentColor =
+  | "rose"
+  | "violet"
+  | "blue"
+  | "cyan"
+  | "emerald"
+  | "amber"
+  | "orange";
 
 export interface EncoderCapability {
   kind: string;

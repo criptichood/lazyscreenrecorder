@@ -288,23 +288,6 @@ fn end_snip(app: &AppHandle) {
     state.snip_active.store(false, Ordering::SeqCst);
 }
 
-fn hide_main_for_capture(app: &AppHandle) {
-    if let Some(main) = app.get_webview_window("main") {
-        let _ = main.hide();
-    }
-    for _ in 0..30 {
-        let visible = app
-            .get_webview_window("main")
-            .and_then(|win| win.is_visible().ok())
-            .unwrap_or(false);
-        if !visible {
-            break;
-        }
-        std::thread::sleep(std::time::Duration::from_millis(15));
-    }
-    std::thread::sleep(std::time::Duration::from_millis(220));
-}
-
 fn run_on_main_thread_sync<T, F>(app: &AppHandle, f: F) -> Result<T, String>
 where
     T: Send + 'static,
@@ -717,7 +700,6 @@ fn prepare_region_snip(app: AppHandle) -> Result<(), String> {
     }
 
     close_quick_menu_window(&app);
-    hide_main_for_capture(&app);
 
     let windows = state.capture.list_windows().unwrap_or_default();
 
@@ -1046,7 +1028,6 @@ fn perform_fullscreen_snip(app: AppHandle, display_id: Option<u32>) -> Result<Ca
         .ok_or_else(|| "No active displays found".to_string())?;
 
     close_quick_menu_window(&app);
-    hide_main_for_capture(&app);
 
     let frame = state
         .capture
