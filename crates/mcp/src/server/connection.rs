@@ -545,9 +545,7 @@ fn handle_connection(
                             Err(IpcErrorCode::Disabled)
                         } else {
                             runtime
-                                .approve_client_for_token_with_revision(
-                                    &token_id, revision, &peer,
-                                )
+                                .approve_client_for_token_with_revision(&token_id, revision, &peer)
                                 .map_err(|_| IpcErrorCode::Unauthorized)
                         }
                     };

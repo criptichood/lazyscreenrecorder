@@ -4,7 +4,9 @@ use serde_json::{json, Value};
 
 use crate::protocol::{IpcError, IpcErrorCode, TokenScopes, ToolName};
 
-use super::transport::{read_token_file, resolve_token_values, LocalTransport, SecretToken, ToolTransport};
+use super::transport::{
+    read_token_file, resolve_token_values, LocalTransport, SecretToken, ToolTransport,
+};
 use super::{
     base64_encode, serve_mcp_stdio, BridgeCallError, BridgeError, ServeOutcome,
     LATEST_MCP_PROTOCOL_VERSION, MAX_MCP_STDIO_LINE_BYTES,
