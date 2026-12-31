@@ -1,5 +1,7 @@
 # LazyScreenRecorder - Production Readiness Audit (`docs/AUDIT_PLAN.md`)
 
+> Historical snapshot from 2026-12-27. Test counts, version labels (`v0.1.0`), and file sizes reflect the audit date, not the current release (`v0.4.0`). The only open follow-up is `MOD-01`, the large-file split delegated for separate handling. Current product state and known limitations live in `README.md`; MCP behavior lives in `docs/MCP_PLAN.md`.
+
 **Date:** 2026-12-27  
 **Scope:** Full-stack Rust workspace (`crates/*`), Tauri v2 desktop shell (`apps/desktop/src-tauri`), React 19 / TypeScript UI (`apps/desktop/src`), native macOS Swift helper (`crates/media/native/macos_recorder.swift`), and 3-OS release packaging.
 
@@ -21,7 +23,7 @@
 | `REL-01` | **P1** | Process Lifecycle | `apps/desktop/src-tauri/src/lib.rs` (`run()`) | Quitting the app mid-recording did not send `{"cmd":"stop"}` to the active macOS recorder helper, risking an orphaned process. | Hooked `tauri::RunEvent::Exit` to cleanly stop any active recording and finalize staged MP4 fragments. | ✅ Fixed |
 | `PLAT-01` | **P2** | macOS / Windows Parity | `apps/desktop/src-tauri/Info.plist`, `lib.rs`, `tauri.conf.json` | Missing `NSMicrophoneUsageDescription`, `NSSupportsAutomaticGraphicsSwitching`, Windows `WDA_EXCLUDEFROMCAPTURE`, and multi-size `icon.ico`. | Added `Info.plist`, Windows `SetWindowDisplayAffinity(WDA_EXCLUDEFROMCAPTURE)`, and generated `icons/icon.ico`. | ✅ Fixed |
 | `UX-01` | **P2** | Fault Isolation | `apps/desktop/src/components/AnnotationStudio.tsx` | `<RecorderPanel>` shared only the root `<ErrorBoundary>`. | Wrapped `<RecorderPanel>` in an isolated `<ErrorBoundary>` so recorder faults cannot break Snip Studio. | ✅ Fixed |
-| `MOD-01` | **P3** | Modularity (Non-blocking) | `apps/desktop/src/components/AnnotationStudio.tsx`, `src-tauri/src/lib.rs` | Both files exceed 500 lines as features accumulated across Phases 1A–3. | Tracked as post-v1 cleanup (extract toolbar/inspector subcomponents & Rust command modules) once Windows/Linux native backends are added. | ⬜ Follow-up |
+| `MOD-01` | **P3** | Modularity (Non-blocking) | `apps/desktop/src/components/AnnotationStudio.tsx`, `src-tauri/src/lib.rs` | Both files exceed 500 lines as features accumulated across Phases 1A–3. | Split the large frontend component and Rust command shell into cohesive modules without changing behavior. | ⬜ Open follow-up |
 
 ---
 

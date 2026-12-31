@@ -229,6 +229,7 @@ To publish a release, update the version in `Cargo.toml`, `apps/desktop/package.
 - Dual Mode cursor tracking on Wayland depends on the compositor; without global cursor access the mobile crop stays centered.
 - AI features, Smart Cuts, transcription, timeline trimming, and automatic editing are not implemented.
 - CI macOS builds are ad-hoc signed, so TCC permissions must be re-granted after installing a new build, and MCP peer verification fails closed on those builds.
+- Windows installers bundle `lsr-mcp.exe` but the binaries are not code-signed, so SmartScreen may warn.
 - Auto-update is not implemented.
 
 ---
