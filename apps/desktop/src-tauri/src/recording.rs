@@ -427,11 +427,11 @@ pub(crate) async fn export_dual_dialog(
         None => None,
     };
 
-    let (default_dir, stem) = {
+    let (default_dir, stem, encoder_preference) = {
         let settings = state.settings.lock().map_err(|e| e.to_string())?;
         let dir = resolve_existing_dir(settings.default_save_dir.as_deref());
         let stem = default_capture_stem("DualRecording");
-        (dir, stem)
+        (dir, stem, settings.encoder_preference)
     };
 
     let folder = rfd::AsyncFileDialog::new()
@@ -462,6 +462,7 @@ pub(crate) async fn export_dual_dialog(
         mobile_offset_ratio,
         desktop_output_path: desktop_out.display().to_string(),
         mobile_output_path: mobile_out.display().to_string(),
+        encoder_preference,
     };
 
     let mut result = tauri::async_runtime::spawn_blocking(move || export_dual_outputs(&req))
@@ -513,7 +514,7 @@ pub(crate) async fn export_single_variant_dialog(
     }
 
     let is_mobile = variant == "mobile";
-    let (default_dir, stem) = {
+    let (default_dir, stem, encoder_preference) = {
         let settings = state.settings.lock().map_err(|e| e.to_string())?;
         let dir = resolve_existing_dir(settings.default_save_dir.as_deref());
         let stem = default_capture_stem(if is_mobile {
@@ -521,7 +522,7 @@ pub(crate) async fn export_single_variant_dialog(
         } else {
             "Recording_landscape"
         });
-        (dir, stem)
+        (dir, stem, settings.encoder_preference)
     };
 
     let file = rfd::AsyncFileDialog::new()
@@ -560,6 +561,7 @@ pub(crate) async fn export_single_variant_dialog(
         } else {
             String::new()
         },
+        encoder_preference,
     };
 
     let result = tauri::async_runtime::spawn_blocking(move || export_dual_outputs(&req))

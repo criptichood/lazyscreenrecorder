@@ -2,10 +2,16 @@ use std::path::Path;
 use std::time::Instant;
 
 use lsr_core::geometry::{centered_16x9_crop, dual_mode_portrait_crop};
+use lsr_core::settings::EncoderPreference;
 
-use crate::desktop::ffmpeg::{find_ffmpeg, run_ffmpeg_checked};
+use crate::desktop::ffmpeg::{
+    find_ffmpeg, find_vaapi_render_device, run_ffmpeg_checked, select_desktop_encoders,
+};
 use crate::desktop::motion::{simplify_motion_keyframes, FollowMotionFile};
-use crate::{motion_sidecar_path, DualExportRequest, DualExportResult, MediaError};
+use crate::{
+    build_export_ffmpeg_args, motion_sidecar_path, run_with_encoder_fallback, DualExportRequest,
+    DualExportResult, MediaError,
+};
 
 pub fn export_dual_outputs(req: &DualExportRequest) -> Result<DualExportResult, MediaError> {
     let ffmpeg = find_ffmpeg()?;
@@ -26,7 +32,7 @@ pub fn export_dual_outputs(req: &DualExportRequest) -> Result<DualExportResult, 
 
     if !req.desktop_output_path.is_empty() {
         let filter = format!(
-            "crop={}:{}:{}:{},scale={}:{}:flags=lanczos,format=yuv420p",
+            "crop={}:{}:{}:{},scale={}:{}:flags=lanczos",
             desktop_crop.width,
             desktop_crop.height,
             desktop_crop.x,
@@ -34,7 +40,13 @@ pub fn export_dual_outputs(req: &DualExportRequest) -> Result<DualExportResult, 
             desktop_w,
             desktop_h
         );
-        run_variant(&ffmpeg, &safe_master, &filter, &req.desktop_output_path)?;
+        run_variant(
+            &ffmpeg,
+            &safe_master,
+            &filter,
+            &req.desktop_output_path,
+            req.encoder_preference,
+        )?;
         desktop_bytes = std::fs::metadata(&req.desktop_output_path)
             .map(|meta| meta.len())
             .unwrap_or(0);
@@ -57,7 +69,7 @@ pub fn export_dual_outputs(req: &DualExportRequest) -> Result<DualExportResult, 
                 f64::from(mobile_crop_slack(req, mobile_crop.width)),
             ) {
                 format!(
-                    "crop=w={}:h={}:x='{}':y={},scale={}:{}:flags=lanczos,format=yuv420p",
+                    "crop=w={}:h={}:x='{}':y={},scale={}:{}:flags=lanczos",
                     mobile_crop.width, mobile_crop.height, expr, mobile_crop.y, mobile_w, mobile_h
                 )
             } else {
@@ -66,7 +78,13 @@ pub fn export_dual_outputs(req: &DualExportRequest) -> Result<DualExportResult, 
         } else {
             mobile_static_filter(req, mobile_crop, mobile_w, mobile_h)
         };
-        run_variant(&ffmpeg, &safe_master, &filter, &req.mobile_output_path)?;
+        run_variant(
+            &ffmpeg,
+            &safe_master,
+            &filter,
+            &req.mobile_output_path,
+            req.encoder_preference,
+        )?;
         mobile_bytes = std::fs::metadata(&req.mobile_output_path)
             .map(|meta| meta.len())
             .unwrap_or(0);
@@ -94,7 +112,7 @@ fn mobile_static_filter(
 ) -> String {
     let _ = req;
     format!(
-        "crop={}:{}:{}:{},scale={}:{}:flags=lanczos,format=yuv420p",
+        "crop={}:{}:{}:{},scale={}:{}:flags=lanczos",
         crop.width, crop.height, crop.x, crop.y, mobile_w, mobile_h
     )
 }
@@ -102,8 +120,9 @@ fn mobile_static_filter(
 fn run_variant(
     ffmpeg: &Path,
     master: &Path,
-    video_filter: &str,
+    base_video_filter: &str,
     output_path: &str,
+    encoder_preference: EncoderPreference,
 ) -> Result<(), MediaError> {
     if let Some(parent) = Path::new(output_path).parent() {
         if !parent.as_os_str().is_empty() {
@@ -112,36 +131,25 @@ fn run_variant(
             })?;
         }
     }
-    let args: Vec<String> = vec![
-        "-y".into(),
-        "-hide_banner".into(),
-        "-loglevel".into(),
-        "error".into(),
-        "-i".into(),
-        master.display().to_string(),
-        "-vf".into(),
-        video_filter.to_string(),
-        "-map".into(),
-        "0:v:0".into(),
-        "-map".into(),
-        "0:a?".into(),
-        "-c:v".into(),
-        "libx264".into(),
-        "-preset".into(),
-        "veryfast".into(),
-        "-crf".into(),
-        "18".into(),
-        "-pix_fmt".into(),
-        "yuv420p".into(),
-        "-c:a".into(),
-        "aac".into(),
-        "-b:a".into(),
-        "192k".into(),
-        "-movflags".into(),
-        "+faststart".into(),
-        output_path.to_string(),
-    ];
-    run_ffmpeg_checked(ffmpeg, &args, "Dual export failed").map(|_| ())
+    let candidates = select_desktop_encoders(ffmpeg, encoder_preference);
+    let vaapi_device = find_vaapi_render_device();
+    let master_str = master.display().to_string();
+    run_with_encoder_fallback(&candidates, |encoder| {
+        let _ = std::fs::remove_file(output_path);
+        let args = build_export_ffmpeg_args(
+            encoder,
+            &master_str,
+            base_video_filter,
+            output_path,
+            vaapi_device.as_deref(),
+        );
+        let result = run_ffmpeg_checked(ffmpeg, &args, "Dual export failed").map(|_| ());
+        if result.is_err() {
+            let _ = std::fs::remove_file(output_path);
+        }
+        result
+    })
+    .map(|_| ())
 }
 
 pub(crate) fn motion_x_expression(points: &[(f64, f64)], slack: f64) -> Option<String> {

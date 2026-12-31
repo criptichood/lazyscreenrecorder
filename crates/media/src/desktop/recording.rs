@@ -16,11 +16,14 @@ use xcap::image::RgbaImage;
 use crate::desktop::audio::{
     open_mic_track, open_system_track, OpenAudioTrack, RecorderAudioControl,
 };
-use crate::desktop::ffmpeg::{find_ffmpeg, VideoEncoderProcess};
+use crate::desktop::ffmpeg::{
+    find_ffmpeg, find_vaapi_render_device, select_desktop_encoders, VideoEncoderProcess,
+};
 use crate::desktop::motion::{CursorMapper, MotionTracker};
 use crate::{
-    motion_sidecar_path, CompletedRecording, MediaError, RecordingConfig, RecordingPhase,
-    RecordingTelemetry, StagingManager,
+    build_recording_ffmpeg_args, motion_sidecar_path, run_with_encoder_fallback,
+    CompletedRecording, MediaError, RecordingConfig, RecordingPhase, RecordingTelemetry,
+    StagingManager,
 };
 
 type TelemetryCallback = Box<dyn Fn(RecordingTelemetry) + Send>;
@@ -398,49 +401,81 @@ fn run_worker(
         }
     }
 
-    let encoder_args = vec![
-        "-y".to_string(),
-        "-hide_banner".to_string(),
-        "-loglevel".to_string(),
-        "error".to_string(),
-        "-f".to_string(),
-        "rawvideo".to_string(),
-        "-pixel_format".to_string(),
-        "rgba".to_string(),
-        "-video_size".to_string(),
-        format!("{output_width}x{output_height}"),
-        "-framerate".to_string(),
-        fps.to_string(),
-        "-i".to_string(),
-        "-".to_string(),
-        "-an".to_string(),
-        "-c:v".to_string(),
-        "libx264".to_string(),
-        "-preset".to_string(),
-        "veryfast".to_string(),
-        "-pix_fmt".to_string(),
-        "yuv420p".to_string(),
-        "-b:v".to_string(),
-        format!("{}k", config.bitrate_mbps.max(1) * 1000),
-        "-movflags".to_string(),
-        "+frag_keyframe+empty_moov+default_base_moof".to_string(),
-        work_video.display().to_string(),
-    ];
-    let mut encoder = match VideoEncoderProcess::spawn(&ffmpeg, &encoder_args) {
-        Ok(encoder) => encoder,
-        Err(err) => {
-            drop(streams);
-            cleanup_temps(&[&work_video, &mic_path, &sys_path]);
-            return Err(err);
-        }
-    };
+    let candidates = select_desktop_encoders(&ffmpeg, config.encoder_preference);
+    let vaapi_device = find_vaapi_render_device();
+    let first_crop = frame_crop_px(
+        first_frame.width(),
+        first_frame.height(),
+        logical_width,
+        logical_height,
+        config.crop_rect,
+    );
+    let first_prepared = prepare_frame(&first_frame, first_crop, output_width, output_height);
+    let work_video_str = work_video.display().to_string();
+
+    let (selected_encoder, mut encoder) =
+        match run_with_encoder_fallback(&candidates, |candidate| {
+            let _ = std::fs::remove_file(&work_video);
+            let encoder_args = build_recording_ffmpeg_args(
+                candidate,
+                output_width,
+                output_height,
+                fps,
+                config.bitrate_mbps,
+                &work_video_str,
+                vaapi_device.as_deref(),
+            );
+            let mut proc = VideoEncoderProcess::spawn(&ffmpeg, &encoder_args)?;
+            if let Err(err) = proc
+                .stdin
+                .write_all(first_prepared.as_raw())
+                .and_then(|_| proc.stdin.flush())
+            {
+                proc.abort();
+                let _ = std::fs::remove_file(&work_video);
+                log_desktop(&format!(
+                    "encoder {} rejected initial frame ({err}); trying fallback",
+                    candidate.ffmpeg_name()
+                ));
+                return Err(MediaError::Encoder(format!(
+                    "FFmpeg encoder {} failed on initial frame: {err}",
+                    candidate.ffmpeg_name()
+                )));
+            }
+            if candidate.hardware_accelerated() {
+                std::thread::sleep(Duration::from_millis(120));
+                if let Err(err) = proc.check_startup_alive() {
+                    proc.abort();
+                    let _ = std::fs::remove_file(&work_video);
+                    log_desktop(&format!(
+                        "hardware encoder {} failed during startup ({err}); falling back",
+                        candidate.ffmpeg_name()
+                    ));
+                    return Err(err);
+                }
+            }
+            Ok(proc)
+        }) {
+            Ok(selected) => selected,
+            Err(err) => {
+                drop(streams);
+                cleanup_temps(&[&work_video, &mic_path, &sys_path]);
+                return Err(err);
+            }
+        };
+    let active_encoder_name = selected_encoder.display_name().to_string();
+    log_desktop(&format!(
+        "active desktop encoder={} (ffmpeg={})",
+        active_encoder_name,
+        selected_encoder.ffmpeg_name()
+    ));
 
     {
         let mut guard = telemetry
             .lock()
             .map_err(|_| MediaError::Encoder("Recording telemetry lock failed".into()))?;
         guard.staging_video_path = Some(video_path.display().to_string());
-        guard.active_encoder = "FFmpeg H.264".into();
+        guard.active_encoder = active_encoder_name.clone();
         guard.mouse_follow = config.mouse_follow && is_dual;
     }
 
@@ -462,9 +497,15 @@ fn run_worker(
 
     let frame_interval = Duration::from_secs_f64(1.0 / f64::from(fps));
     let mut latest_frame = Some(first_frame);
-    let mut next_due = Duration::ZERO;
-    let mut frames_written: u64 = 0;
+    let mut next_due = frame_interval;
+    let mut frames_written: u64 = 1;
     let mut dropped_frames: u64 = 0;
+    motion.update(
+        0.0,
+        cursor_mapper.cursor_u(),
+        follow_paused.load(Ordering::Relaxed),
+        |offset| on_follow(offset),
+    );
     let mut last_telemetry_emit = Instant::now() - Duration::from_secs(1);
     let mut capture_disconnected = false;
 
@@ -563,7 +604,7 @@ fn run_worker(
                 guard.mouse_follow = config.mouse_follow && is_dual;
                 guard.mouse_follow_paused = follow_paused.load(Ordering::Relaxed);
                 guard.dropped_frames = dropped_frames;
-                guard.active_encoder = "FFmpeg H.264".into();
+                guard.active_encoder = active_encoder_name.clone();
                 guard.staging_video_path = Some(video_path.display().to_string());
                 guard.clone()
             };
@@ -627,7 +668,7 @@ fn run_worker(
         height: output_height,
         fps,
         size_bytes,
-        active_encoder: "FFmpeg H.264".into(),
+        active_encoder: active_encoder_name,
         is_dual_mode: is_dual,
         follow_mouse: follow_saved,
     })
