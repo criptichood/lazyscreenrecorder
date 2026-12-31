@@ -219,7 +219,7 @@ On first use, approve the client in the app. Disabling MCP, revoking the token, 
 - **CI** runs Rust workspace tests on macOS, Ubuntu, and Windows, plus frontend typecheck, Node tests, and Vite build.
 - **Build & Release** runs on `v*` tags and manual workflow dispatch, packaging DMG (macOS), `.deb`/`.AppImage` (Linux), and NSIS/MSI (Windows) installers with SHA256 checksums.
 
-To publish a release, update the version in `Cargo.toml`, `apps/desktop/package.json`, `apps/desktop/src-tauri/Cargo.toml`, and `apps/desktop/src-tauri/tauri.conf.json`, commit, then push a matching tag such as `git tag v0.3.4 && git push origin v0.3.4`.
+To publish a release, update the version in `Cargo.toml`, `apps/desktop/package.json`, `apps/desktop/src-tauri/Cargo.toml`, and `apps/desktop/src-tauri/tauri.conf.json`, commit, then push a matching tag such as `git tag v0.4.0 && git push origin v0.4.0`.
 
 ---
 
