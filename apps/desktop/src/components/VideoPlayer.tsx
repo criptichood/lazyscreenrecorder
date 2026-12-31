@@ -1,4 +1,11 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  forwardRef,
+  useCallback,
+  useEffect,
+  useImperativeHandle,
+  useRef,
+  useState,
+} from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import {
   Maximize2,
@@ -32,6 +39,8 @@ interface VideoPlayerProps {
   autoPlay?: boolean;
   /** Opens the same video in a dedicated player window. */
   onDetach?: () => void;
+  /** Reports playback state so a parent preview can coordinate multiple players. */
+  onPlayStateChange?: (playing: boolean) => void;
   /** Reports playback time + duration (used to drive the edit timeline). */
   onTimeUpdate?: (current: number, duration: number) => void;
   /** Fill the parent container instead of using a fixed aspect-ratio card. */
@@ -39,31 +48,46 @@ interface VideoPlayerProps {
   className?: string;
 }
 
-export function VideoPlayer({
-  src,
-  poster,
-  title,
-  badge,
-  crop = "none",
-  motion = null,
-  staticCropPos = 0.5,
-  initialMuted = true,
-  autoPlay = false,
-  onDetach,
-  onTimeUpdate,
-  fill = false,
-  className = "",
-}: VideoPlayerProps) {
+export interface VideoPlayerHandle {
+  play: () => void;
+  pause: () => void;
+  seek: (time: number) => void;
+  getPlayableTime: () => number;
+  isMuted: () => boolean;
+  setMuted: (muted: boolean) => void;
+}
+
+export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(function VideoPlayer(
+  {
+    src,
+    poster,
+    title,
+    badge,
+    crop = "none",
+    motion = null,
+    staticCropPos = 0.5,
+    initialMuted = true,
+    autoPlay = false,
+    onDetach,
+    onPlayStateChange,
+    onTimeUpdate,
+    fill = false,
+    className = "",
+  }: VideoPlayerProps,
+  ref,
+) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const wrapperRef = useRef<HTMLDivElement>(null);
   const wasFullscreenRef = useRef(false);
   const [playing, setPlaying] = useState(false);
-  const [muted, setMuted] = useState(initialMuted);
+  const [muted, setMutedState] = useState(initialMuted);
   const [current, setCurrent] = useState(0);
   const [duration, setDuration] = useState(0);
   const [expanded, setExpanded] = useState(false);
   const expandedRef = useRef(false);
+  const onPlayStateChangeRef = useRef(onPlayStateChange);
   expandedRef.current = expanded;
+  onPlayStateChangeRef.current = onPlayStateChange;
 
   const isPortrait = crop === "portrait";
   const isFillMode = expanded || fill;
@@ -217,6 +241,57 @@ export function VideoPlayer({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [src]);
 
+  useEffect(() => {
+    onPlayStateChangeRef.current?.(playing);
+  }, [playing]);
+
+  const seek = useCallback((time: number) => {
+    const video = videoRef.current;
+    if (!video) return;
+    const limit = Number.isFinite(video.duration) && video.duration > 0 ? video.duration : time;
+    const next = Math.max(0, Math.min(time, limit));
+    video.currentTime = next;
+    setCurrent(next);
+  }, []);
+
+  const play = useCallback(() => {
+    const video = videoRef.current;
+    if (!video) return;
+    if (video.ended) {
+      video.currentTime = 0;
+      setCurrent(0);
+    }
+    void video.play().catch(() => {});
+  }, []);
+
+  const pause = useCallback(() => {
+    videoRef.current?.pause();
+  }, []);
+
+  const getPlayableTime = useCallback(() => {
+    const video = videoRef.current;
+    if (!video || video.ended) return 0;
+    return Number.isFinite(video.currentTime) ? video.currentTime : 0;
+  }, []);
+
+  const applyMuted = useCallback((next: boolean) => {
+    setMutedState(next);
+    if (videoRef.current) videoRef.current.muted = next;
+  }, []);
+
+  useImperativeHandle(
+    ref,
+    () => ({
+      play,
+      pause,
+      seek,
+      getPlayableTime,
+      isMuted: () => muted,
+      setMuted: applyMuted,
+    }),
+    [applyMuted, getPlayableTime, muted, pause, play, seek],
+  );
+
   const togglePlay = () => {
     const video = videoRef.current;
     if (!video) return;
@@ -228,11 +303,7 @@ export function VideoPlayer({
   };
 
   const handleSeek = (value: number) => {
-    const video = videoRef.current;
-    if (!video) return;
-    const next = Math.min(duration || value, Math.max(0, value));
-    video.currentTime = next;
-    setCurrent(next);
+    seek(value);
   };
 
   const handleDetach = () => {
@@ -436,7 +507,7 @@ export function VideoPlayer({
         </span>
         <button
           type="button"
-          onClick={() => setMuted((m) => !m)}
+          onClick={() => applyMuted(!muted)}
           title={muted ? "Unmute" : "Mute"}
           aria-label={muted ? "Unmute" : "Mute"}
           className="rounded p-1 text-white/90 hover:bg-white/10"
@@ -455,4 +526,4 @@ export function VideoPlayer({
       </div>
     </div>
   );
-}
+});

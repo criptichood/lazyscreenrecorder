@@ -3479,6 +3479,23 @@ dialog::backdrop {
   gap: 6px;
 }
 
+.lsr-studio .preview-master-play {
+  min-width: 112px;
+  justify-content: center;
+  color: var(--text-soft);
+}
+
+.lsr-studio .preview-master-play.is-playing {
+  border-color: rgba(var(--accent-rgb), 0.4);
+  background: linear-gradient(
+    180deg,
+    rgba(var(--accent-rgb), 0.2),
+    rgba(var(--accent-rgb), 0.08)
+  );
+  color: var(--text);
+  box-shadow: inset 0 1px 0 rgba(var(--ink-rgb), 0.12);
+}
+
 .lsr-studio .toast {
   position: fixed;
   z-index: 50;
@@ -4742,28 +4759,6 @@ dialog::backdrop {
   background: rgba(var(--ink-rgb), 0.032);
   font-size: 12.5px;
   color: var(--muted);
-}
-
-.lsr-crop-bar.is-follow {
-  border-color: rgba(var(--accent-rgb), 0.24);
-  background: rgba(var(--accent-rgb), 0.06);
-}
-
-.lsr-crop-bar .icon {
-  width: 13px;
-  height: 13px;
-  color: var(--rose);
-  flex-shrink: 0;
-}
-
-.lsr-crop-bar-copy {
-  min-width: 0;
-  flex: 1;
-}
-
-.lsr-crop-bar-copy strong {
-  color: var(--accent-text);
-  font-weight: 620;
 }
 
 .lsr-crop-bar input[type="range"] {

@@ -1,9 +1,12 @@
+import { useEffect, useRef, useState } from "react";
 import {
   Columns2,
   FileAudio,
   Film,
   FolderOpen,
   MousePointer2,
+  Pause,
+  Play,
   Save,
   Trash2,
   Video,
@@ -13,7 +16,7 @@ import type { AppSettings, CompletedRecording, QualityPreset } from "../types";
 import { revealInFileManagerLabel } from "../platform";
 import type { VideoMotion } from "../videoMotion";
 import { useVideoThumbnail } from "./VideoThumbnail";
-import { VideoPlayer } from "./VideoPlayer";
+import { VideoPlayer, type VideoPlayerHandle } from "./VideoPlayer";
 
 export interface LibraryPreviewItem {
   filename: string;
@@ -70,9 +73,48 @@ export function ReviewWorkspace({
 }: ReviewWorkspaceProps) {
   const sourcePath = completed?.video_path ?? previewingItem?.path ?? "";
   const videoPoster = useVideoThumbnail(sourcePath || null);
+  const desktopPlayerRef = useRef<VideoPlayerHandle | null>(null);
+  const mobilePlayerRef = useRef<VideoPlayerHandle | null>(null);
+  const singlePlayerRef = useRef<VideoPlayerHandle | null>(null);
+  const [desktopPlaying, setDesktopPlaying] = useState(false);
+  const [mobilePlaying, setMobilePlaying] = useState(false);
+  const [singlePlaying, setSinglePlaying] = useState(false);
+
+  useEffect(() => {
+    setDesktopPlaying(false);
+    setMobilePlaying(false);
+    setSinglePlaying(false);
+  }, [previewUrl, sourcePath]);
+
   if (!completed && !previewingItem) return null;
 
   const dual = Boolean(completed?.is_dual_mode);
+  const masterPlaying = dual && completed ? desktopPlaying || mobilePlaying : singlePlaying;
+  const handleMasterPlay = () => {
+    if (dual && completed) {
+      if (masterPlaying) {
+        desktopPlayerRef.current?.pause();
+        mobilePlayerRef.current?.pause();
+        return;
+      }
+      const desktop = desktopPlayerRef.current;
+      const mobile = mobilePlayerRef.current;
+      const startAt = desktop?.getPlayableTime() ?? 0;
+      mobile?.seek(startAt);
+      if (desktop?.isMuted() === false && mobile?.isMuted() === false) {
+        mobile.setMuted(true);
+      }
+      desktop?.play();
+      mobile?.play();
+      return;
+    }
+    const single = singlePlayerRef.current;
+    if (singlePlaying) {
+      single?.pause();
+    } else {
+      single?.play();
+    }
+  };
   const isStaged = previewingItem?.isStaged ?? Boolean(completed);
   const title = completed
     ? completed.is_dual_mode
@@ -215,12 +257,14 @@ export function ReviewWorkspace({
                 </div>
                 <div className="video-frame">
                   <VideoPlayer
+                    ref={desktopPlayerRef}
                     src={previewUrl}
                     poster={videoPoster ?? undefined}
                     title={desktopTitle}
                     badge="16:9"
                     crop="none"
                     initialMuted
+                    onPlayStateChange={setDesktopPlaying}
                     onDetach={() => onOpenDetached("none", desktopTitle, sourcePath)}
                   />
                 </div>
@@ -238,6 +282,7 @@ export function ReviewWorkspace({
                 </div>
                 <div className="video-frame">
                   <VideoPlayer
+                    ref={mobilePlayerRef}
                     src={previewUrl}
                     poster={videoPoster ?? undefined}
                     title={mobileTitle}
@@ -246,6 +291,7 @@ export function ReviewWorkspace({
                     motion={completed.follow_mouse ? previewMotion : null}
                     staticCropPos={completed.follow_mouse ? 0.5 : (mobileOffsetRatio + 1) / 2}
                     initialMuted
+                    onPlayStateChange={setMobilePlaying}
                     onDetach={() => onOpenDetached("portrait", mobileTitle, sourcePath)}
                   />
                 </div>
@@ -259,12 +305,14 @@ export function ReviewWorkspace({
               </div>
               <div className="video-frame">
                 <VideoPlayer
+                  ref={singlePlayerRef}
                   src={previewUrl}
                   poster={videoPoster ?? undefined}
                   title={title}
                   badge={completed ? `${completed.width}×${completed.height}` : undefined}
                   crop="none"
                   initialMuted={false}
+                  onPlayStateChange={setSinglePlaying}
                   onDetach={() => onOpenDetached("none", title, sourcePath)}
                 />
               </div>
@@ -272,35 +320,25 @@ export function ReviewWorkspace({
           )}
         </div>
 
-        {dual && completed && isStaged && (
-          completed.follow_mouse ? (
-            <div className="lsr-crop-bar is-follow">
-              <MousePointer2 className="h-3.5 w-3.5" />
-              <div className="lsr-crop-bar-copy">
-                <strong>Mobile 9:16 follows the mouse.</strong> The crop pans with the cursor
-                recorded across the desktop frame.
-              </div>
-            </div>
-          ) : (
-            <div className="lsr-crop-bar">
-              <span className="shrink-0 font-semibold text-[#e7e9ef]">
-                Mobile 9:16 horizontal crop
-              </span>
-              <input
-                type="range"
-                min={-1}
-                max={1}
-                step={0.02}
-                value={mobileOffsetRatio}
-                onChange={(e) => onMobileOffsetRatioChange(Number(e.target.value))}
-              />
-              <span className="font-mono text-[12px] text-[var(--muted)]">
-                {mobileOffsetRatio === 0
-                  ? "Center (0%)"
-                  : `${mobileOffsetRatio > 0 ? "+" : ""}${Math.round(mobileOffsetRatio * 100)}%`}
-              </span>
-            </div>
-          )
+        {dual && completed && isStaged && !completed.follow_mouse && (
+          <div className="lsr-crop-bar">
+            <span className="shrink-0 font-semibold text-[#e7e9ef]">
+              Mobile 9:16 horizontal crop
+            </span>
+            <input
+              type="range"
+              min={-1}
+              max={1}
+              step={0.02}
+              value={mobileOffsetRatio}
+              onChange={(e) => onMobileOffsetRatioChange(Number(e.target.value))}
+            />
+            <span className="font-mono text-[12px] text-[var(--muted)]">
+              {mobileOffsetRatio === 0
+                ? "Center (0%)"
+                : `${mobileOffsetRatio > 0 ? "+" : ""}${Math.round(mobileOffsetRatio * 100)}%`}
+            </span>
+          </div>
         )}
       </div>
 
@@ -322,6 +360,30 @@ export function ReviewWorkspace({
             </>
           ) : null}
         </div>
+
+        <button
+          type="button"
+          onClick={handleMasterPlay}
+          className={`preview-master-play button button-glass button-small ${
+            masterPlaying ? "is-playing" : ""
+          }`}
+          aria-label={
+            dual
+              ? masterPlaying
+                ? "Pause both videos"
+                : "Play both videos"
+              : masterPlaying
+                ? "Pause video"
+                : "Play video"
+          }
+        >
+          {masterPlaying ? (
+            <Pause className="h-3.5 w-3.5 fill-current" />
+          ) : (
+            <Play className="ml-0.5 h-3.5 w-3.5 fill-current" />
+          )}
+          {dual ? (masterPlaying ? "Pause both" : "Play both") : masterPlaying ? "Pause" : "Play"}
+        </button>
 
         <div className="preview-footer-actions">
           {isStaged && (
